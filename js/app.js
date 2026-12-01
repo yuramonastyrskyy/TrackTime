@@ -435,17 +435,23 @@ function showCameraView() {
 // Lap times come from the video's own clock (rVFC mediaTime). Pick the
 // session's log .json too and its finish-line markers are used for this run.
 let demoVideo = null;
+let demoRiders = null;       // RecordedRiders when rider frames were picked with the video
 els.videoBtn.addEventListener('click', () => { els.videoFile.value = ''; els.videoFile.click(); });
 els.videoFile.addEventListener('change', async () => {
   const files = [...els.videoFile.files];
   const file = files.find((f) => f.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(f.name));
-  const logFile = files.find((f) => /json/.test(f.type) || /\.json$/i.test(f.name));
+  const logFile = files.find((f) => /\.json$/i.test(f.name) || (f.type === 'application/json' && !/\.jsonl$/i.test(f.name)));
+  const ridersFile = files.find((f) => /\.jsonl$/i.test(f.name));
   if (!file) { showCameraError('No video picked', 'Pick a video file (for example a Record + time part).'); return; }
   if (logFile) {
     try {
       const log = JSON.parse(await logFile.text());
       if (log.info?.line?.top && log.info.line.inner) settings.line = log.info.line; // this run only, not saved
     } catch { /* not a TrackTime log: keep the markers */ }
+  }
+  demoRiders = null;
+  if (ridersFile) {
+    try { demoRiders = new RecordedRiders(await ridersFile.text()); } catch { /* not rider frames: timing works without */ }
   }
   startVideoFile(file);
 });
@@ -473,6 +479,32 @@ els.video.addEventListener('ended', () => {
   if (!stream?.demo) return;
   els.lapInfo.textContent = 'The video ended.';
 });
+
+/**
+ * Demo: rider frames described on a computer by the app's own models
+ * (android/tools/RiderReplay.java, one JSON line per frame, times in video ms)
+ * stand in for the app's rider plugin, so js/riders.js runs as it does live:
+ * leaders after Stop, the review sheet, Send. Frames are handed over as the
+ * video reaches them.
+ */
+class RecordedRiders {
+  constructor(text) {
+    this.frames = text.split('\n').filter((l) => l.trim()).map((l) => { const o = JSON.parse(l); return o.r || o; })
+      .filter((f) => typeof f.t === 'number').sort((a, b) => a.t - b.t);
+    if (!this.frames.length) throw new Error('no frames');
+    this.i = 0; this.until = Infinity;
+  }
+  get hasRiders() { return true; }
+  ridersStart() { this.i = 0; this.until = Infinity; return true; }
+  ridersLap() {}
+  ridersStop() { this.until = lastFrameT; }
+  ridersPull() {
+    const out = [], lim = Math.min(this.until, lastFrameT);
+    while (this.i < this.frames.length && this.frames[this.i].t <= lim) out.push(this.frames[this.i++]);
+    return out;
+  }
+  ridersInfo() { return { queued: 0, working: 0, recorded: this.frames.length }; }
+}
 
 async function startNativeCamera() {
   const cam = new NativeCamera(native);
@@ -625,12 +657,13 @@ function scheduleFrame() {
 function frameTime(now, meta) {
   // Pick one clock per session and stick to it; lap times are differences.
   if (!timeSource) {
-    if (meta && typeof meta.captureTime === 'number' && meta.captureTime > 0) timeSource = 'capture';
+    if (stream?.demo && typeof meta?.mediaTime === 'number') timeSource = 'media'; // a video file: its own clock
+    else if (meta && typeof meta.captureTime === 'number' && meta.captureTime > 0) timeSource = 'capture';
     else if (meta && typeof meta.mediaTime === 'number' && meta.mediaTime > 0) timeSource = 'media';
     else timeSource = 'now';
   }
   if (timeSource === 'capture' && meta?.captureTime) return meta.captureTime;
-  if (timeSource === 'media' && meta?.mediaTime) return meta.mediaTime * 1000;
+  if (timeSource === 'media' && typeof meta?.mediaTime === 'number') return meta.mediaTime * 1000;
   return now;
 }
 
@@ -674,6 +707,7 @@ function onFrame(now, meta) {
     els.fps.textContent = resting ? `${fps}${of} fps · rest` : `${fps}${of} fps${glSampler && !readTimes ? ' · gpu' : ''}`;
     if ($('settings').open) $('camInfo').textContent = `${describeCamera()} Now: ${ratesText()}`;
     fpsFrames = 0; fpsSince = now;
+    if (riderRun && session && stream?.demo) pollRiders(lastFrameT);
     if (recorder) {
       recorder.log('second', {
         fps, cam: rates.capture || undefined, shown: rates.presented || undefined, screen: rates.screen || undefined, detFrames: sec.frames, track: +sec.track.toFixed(3), apron: +sec.apron.toFixed(3),
@@ -870,6 +904,8 @@ function startTiming() {
     const i = ncam.info();
     camStats = { minFps: Infinity, dropped0: i.dropped || 0 };
     startRiders(i);
+  } else if (demoRiders && stream?.demo) {
+    startRiders(null);
   }
   setState('learning');
   requestWakeLock();
@@ -935,7 +971,7 @@ function onCrossing(t) {
   }
   if ((r.type === 'start' || r.type === 'lap') && riderRun) {
     riderRun.addCrossing(r.type === 'start' ? 0 : r.lap, t);
-    ncam?.ridersLap(t);
+    riderSource()?.ridersLap(t);
   }
   if (r.type === 'start' || r.type === 'lap') {
     const at = frameEpoch(t);
@@ -1631,6 +1667,8 @@ let riderBook = loadRiderBook();
 let riderRun = null;        // this session's (or, after Stop, the last session's) rider matching
 let riderWaiting = false;   // after Stop, until the app has described the last frames
 let riderWaitTimer = null;
+/** Who describes the frames: the app's camera, or (demo) frames recorded with the video. */
+const riderSource = () => ncam || (stream?.demo ? demoRiders : null);
 const ridersAvailable = () => !!native && (() => { try { return native.version() >= RIDERS_MIN; } catch { return false; } })();
 
 function loadRiderBook() {
@@ -1644,10 +1682,11 @@ function startRiders(info) {
   clearTimeout(riderWaitTimer);
   riderWaiting = false;
   riderRun = null;
-  if (!ncam?.hasRiders || settings.riders === false) return;
+  const src = riderSource();
+  if (!src?.hasRiders || settings.riders === false) return;
   // At 60 fps every other frame is enough (the models then see 30 a second).
   const every = (info?.fpsTarget || 60) >= 50 ? 2 : 1;
-  if (ncam.ridersStart(settings.line, every)) {
+  if (src.ridersStart(settings.line, every)) {
     riderRun = new RiderRun(settings.line, riderBook);
     riderRun.sessionId = session?.id;
   }
@@ -1655,17 +1694,19 @@ function startRiders(info) {
 
 /** Frames the app has described: into their crossing windows; windows that are complete get matched. */
 function pollRiders(now) {
-  if (!riderRun || !ncam) return true;
-  const info = ncam.ridersInfo();             // first: idle now means every frame so far is in the pull below
-  riderRun.addFrames(ncam.ridersPull());
+  const src = riderSource();
+  if (!riderRun || !src) return true;
+  const info = src.ridersInfo();              // first: idle now means every frame so far is in the pull below
+  riderRun.addFrames(src.ridersPull());
   const idle = !info.queued && !info.working;
   if (idle) riderRun.finishUpTo(now);
   return idle;
 }
 
 function stopRiders() {
-  if (!riderRun || !ncam) return;
-  ncam.ridersStop();
+  const src = riderSource();
+  if (!riderRun || !src) return;
+  src.ridersStop();
   const s = lastSession;
   if (!s || s.id !== riderRun.sessionId) { riderRun = null; return; }
   riderWaiting = true;
