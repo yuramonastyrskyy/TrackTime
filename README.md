@@ -34,6 +34,8 @@ Tips:
 - Settings → **Record sound with the video** also records the microphone (handy for the coach's calls). On iPhone this can make the Bluetooth speaker quieter, so try it before relying on it.
 - The log has every crossing the detector saw (counted, ignored by the 14-second rule), every lap, mark, undo, the markers and settings, and once a second the frame rate and how covered the line was. Times are given both from the start of the session and as the time inside each video part.
 
+**Play a recorded video** (under Turn on camera) runs a saved video part through the app instead of the camera: detection, laps, voice, plan colours, photo-finish and the summary all work as at the track, with lap times from the video's own clock. Pick the session's log `.json` together with the video to use that session's markers for this run (they are not saved). Pick a rider-frames `.jsonl` too (the output of `android/tools/RiderReplay.java` for that video, times in video seconds from 0) and rider identification runs as in the Android app: leaders under the summary and the Riders review after Stop. Handy for demos and for checking a change on real footage. Record + time is off in this mode.
+
 Replaying a recording with the same markers and settings:
 
 ```sh
