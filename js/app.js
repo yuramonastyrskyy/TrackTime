@@ -47,7 +47,7 @@ const els = {
   sendLabel: $('sendLabel'), sendIcon: $('sendIcon'), sumTitle: $('sumTitle'), cameraBtnLabel: $('cameraBtnLabel'),
   sessionsSub: $('sessionsSub'), recordingsSub: $('recordingsSub'),
   riders: $('riders'), ridersGroup: $('ridersGroup'), ridersOn: $('ridersOn'), ridersKnown: $('ridersKnown'), ridersForget: $('ridersForget'),
-  openAppBtn: $('openAppBtn'), nativeGroup: $('nativeGroup'), camRate: $('camRate'), camExposure: $('camExposure'),
+  openAppBtn: $('openAppBtn'), videoBtn: $('videoBtn'), videoFile: $('videoFile'), nativeGroup: $('nativeGroup'), camRate: $('camRate'), camExposure: $('camExposure'),
   expDarker: $('expDarker'), expBrighter: $('expBrighter'),
   recStorage: $('recStorage'), recStorageText: $('recStorageText'), recStorageFill: $('recStorageFill'),
 };
@@ -369,7 +369,7 @@ function setState(s) {
   els.startIcon.setAttribute('href', active ? '#i-stop' : '#i-play');
   els.startBtn.className = active ? 'btn main stop' : 'btn main primary full';
   els.actions.classList.toggle('timing', active);
-  els.recBtn.hidden = active || !!ncam; // Record + time stays in the browser for now
+  els.recBtn.hidden = active || !!ncam || !!stream?.demo; // Record + time stays in the browser for now; nothing to record from a video
   els.settingsBtn.className = active ? 'btn main icon ghost' : 'btn ghost';
   els.markBtn.hidden = !(active && recorder);
   els.sendBtn.hidden = active || !lastSession?.laps.length;
@@ -413,9 +413,7 @@ async function startCamera() {
   els.video.hidden = false;
   els.video.srcObject = stream;
   await els.video.play().catch(() => {});
-  els.intro.hidden = true;
-  els.hud.hidden = false;
-  els.panel.hidden = false;
+  showCameraView();
   stream.getVideoTracks()[0].addEventListener('ended', () => {
     stopTiming();
     showCameraError('The camera stopped', 'Tap Turn on camera to start it again.');
@@ -426,6 +424,56 @@ async function startCamera() {
   setState('setup');
   scheduleFrame();
 }
+function showCameraView() {
+  els.intro.hidden = true;
+  els.hud.hidden = false;
+  els.panel.hidden = false;
+}
+
+// Demo: a recorded video (e.g. a Record + time part) plays in place of the
+// camera and goes through the same detection, laps, voice and photo-finish.
+// Lap times come from the video's own clock (rVFC mediaTime). Pick the
+// session's log .json too and its finish-line markers are used for this run.
+let demoVideo = null;
+els.videoBtn.addEventListener('click', () => { els.videoFile.value = ''; els.videoFile.click(); });
+els.videoFile.addEventListener('change', async () => {
+  const files = [...els.videoFile.files];
+  const file = files.find((f) => f.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(f.name));
+  const logFile = files.find((f) => /json/.test(f.type) || /\.json$/i.test(f.name));
+  if (!file) { showCameraError('No video picked', 'Pick a video file (for example a Record + time part).'); return; }
+  if (logFile) {
+    try {
+      const log = JSON.parse(await logFile.text());
+      if (log.info?.line?.top && log.info.line.inner) settings.line = log.info.line; // this run only, not saved
+    } catch { /* not a TrackTime log: keep the markers */ }
+  }
+  startVideoFile(file);
+});
+async function startVideoFile(file) {
+  els.cameraError.hidden = true;
+  if (demoVideo) URL.revokeObjectURL(demoVideo);
+  demoVideo = URL.createObjectURL(file);
+  // Stands in for the camera stream: no tracks, so camera controls stay off.
+  stream = { demo: true, getVideoTracks: () => [], getTracks: () => [] };
+  els.video.srcObject = null;
+  els.video.muted = true;
+  els.video.loop = false;
+  els.video.src = demoVideo;
+  els.video.hidden = false;
+  try { await els.video.play(); } catch (err) {
+    stream = null;
+    showCameraError("The video didn't play", `${err?.name || 'Unknown error'}. Try an .mp4 file.`);
+    return;
+  }
+  showCameraView();
+  setState('setup');
+  scheduleFrame();
+}
+els.video.addEventListener('ended', () => {
+  if (!stream?.demo) return;
+  els.lapInfo.textContent = 'The video ended.';
+});
+
 async function startNativeCamera() {
   const cam = new NativeCamera(native);
   els.cameraBtn.disabled = true;
@@ -446,9 +494,7 @@ async function startNativeCamera() {
   }
   ncam = cam;
   document.documentElement.classList.add('native-cam');
-  els.intro.hidden = true;
-  els.hud.hidden = false;
-  els.panel.hidden = false;
+  showCameraView();
   setState('setup');
   scheduleFrame();
 }
