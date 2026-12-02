@@ -14,7 +14,8 @@
 // --only, then --install. Needs Node 18+ and macOS (afconvert makes the AAC).
 //
 // Options: --model eleven_v4 (default; v3 also follows the tags), --stability 0.5,
-// --similarity 0.85, --force (regenerate clips that already exist),
+// --similarity 0.85, --language uk (default; otherwise the model guesses the
+// language of such short calls), --force (regenerate clips that already exist),
 // --new-voice (clone again from --sample instead of reusing the saved voice).
 
 import fs from 'node:fs';
@@ -65,7 +66,7 @@ async function check() {
 
 function parseArgs(list) {
   // eleven_v4 follows the [loud][fast][screaming] tags in calls.txt; eleven_multilingual_v2 would read them out.
-  const out = { model: 'eleven_v4', stability: 0.5, similarity: 0.85 };
+  const out = { model: 'eleven_v4', language: 'uk', stability: 0.5, similarity: 0.85 };
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     if (!a.startsWith('--')) throw new Error(`Unexpected argument: ${a}`);
@@ -129,6 +130,8 @@ async function speak(key, voiceId, text) {
   const body = JSON.stringify({
     text,
     model_id: args.model,
+    // The older multilingual model has no language setting.
+    ...(args.model === 'eleven_multilingual_v2' ? {} : { language_code: args.language }),
     voice_settings: { stability: Number(args.stability), similarity_boost: Number(args.similarity), style: 0, use_speaker_boost: true },
   });
   for (let attempt = 1; ; attempt++) {
