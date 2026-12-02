@@ -70,6 +70,12 @@
 //   countdown { unit: 'min'|'laps', n }, completed { reason: 'done'|'finish' }.
 
 import { checkTolerance, shorthand } from './workout.js';
+// The workout given to runWorkout is the unrolled one (unrollWorkout in
+// workout.js): repeats are written out round by round, so the engine only
+// sees plain intervals. An interval is time-long (durationMs, a minimum) or
+// laps-long (laps): a laps interval ends at the crossing that completes its
+// last lap, gives its advance notice one lap before, and counts down from the
+// laps actually left. A rest interval has no target, so no checks.
 import { targetAt } from './plan.js';
 
 export const STATES = ['idle', 'waiting', 'running', 'paused', 'completed'];
@@ -119,6 +125,9 @@ export function runWorkout(workout, events = [], now = null) {
   let ivPauses = [], lapsSaid = Infinity; // this interval's pauses; lowest lap count said
   const done = [];         // intervals that ended: { index, startT, endT, activeMs, skipped }
 
+  const lapsInInterval = () => laps.reduce((k, l) => k + (l.interval === index ? 1 : 0), 0);
+  // Has the current interval reached its length (time, or laps ridden)?
+  const lengthReached = (t) => (ivs[index].laps ? lapsInInterval() >= ivs[index].laps : ivActiveAt(t) >= ivs[index].durationMs);
   const ivActiveAt = (t) => (ivStartT === null ? 0 : t - ivStartT - ivPausedMs);
   const forecastMs = () => {
     const recent = laps.slice(-FORECAST_LAPS);
@@ -129,10 +138,13 @@ export function runWorkout(workout, events = [], now = null) {
   const lapCountdown = (t) => {
     const iv = ivs[index];
     if (!iv.countdown) return;
-    const f = forecastMs(), left = iv.durationMs - ivActiveAt(t);
     let n = null;
     if (skipAt !== null) n = 1;
-    else if (f !== null && f > 0) n = Math.max(1, Math.ceil(left / f));
+    else if (iv.laps) n = iv.laps - lapsInInterval(); // the laps actually left
+    else {
+      const f = forecastMs(), left = iv.durationMs - ivActiveAt(t);
+      if (f !== null && f > 0) n = Math.max(1, Math.ceil(left / f));
+    }
     if (n === null || n > COUNTDOWN_LAPS || n >= lapsSaid) return;
     lapsSaid = n;
     cues.push({ id: `laps:${index}:${n}`, type: 'countdown', t, unit: 'laps', n, interval: index });
@@ -140,7 +152,7 @@ export function runWorkout(workout, events = [], now = null) {
   // Minutes left in a countdown interval, on its clock, up to time `untilT`.
   const minuteCues = (untilT, openPauseFrom = null) => {
     const iv = ivs[index];
-    if (!iv.countdown || ivStartT === null) return;
+    if (!iv.countdown || ivStartT === null || !iv.durationMs) return; // minutes only on time-long intervals
     for (const m of COUNTDOWN_MINUTES) {
       const at = iv.durationMs - m * 60000; // interval active time when m minutes are left
       if (at < 0) continue;                 // already less left when it started
@@ -178,8 +190,8 @@ export function runWorkout(workout, events = [], now = null) {
         // 1. The lap this crossing completes, in the interval it was ridden in.
         if (lapFrom !== null) {
           const ms = e.t - lapFrom, iv = ivs[index];
-          // Only steady intervals are checked; a progressive one has no tolerance.
-          const check = iv.type === 'steady' ? checkTolerance(ms, iv.targetMs, iv.toleranceMs) : null;
+          // Only steady rides are checked; a progressive one or a rest has no tolerance.
+          const check = iv.kind !== 'rest' && iv.type === 'steady' ? checkTolerance(ms, iv.targetMs, iv.toleranceMs) : null;
           const lap = { n: laps.length + 1, ms, at: e.t, interval: index, check };
           laps.push(lap);
           cues.push({ id: `lap:${lap.n}`, type: 'lap', t: e.t, lap: lap.n, ms });
@@ -188,10 +200,11 @@ export function runWorkout(workout, events = [], now = null) {
         lapFrom = e.t; // after a resume: just starts the lap
         // 2. Does the interval end here?
         const activeAtT = ivActiveAt(e.t);
-        if (activeAtT >= ivs[index].durationMs || skipAt !== null) {
+        const reachedHere = lengthReached(e.t);
+        if (reachedHere || skipAt !== null) {
           minuteCues(e.t);
           cueNext(e.t, false); // the notice was missed: say it now, after the lap
-          done.push({ index, startT: ivStartT, endT: e.t, activeMs: activeAtT, skipped: skipAt !== null && activeAtT < ivs[index].durationMs });
+          done.push({ index, startT: ivStartT, endT: e.t, activeMs: activeAtT, skipped: skipAt !== null && !reachedHere });
           cues.push({ id: `transition:${index + 1}`, type: 'transition', t: e.t, from: index, to: index + 1 < ivs.length ? index + 1 : null });
           if (index + 1 >= ivs.length) {
             state = 'completed';
@@ -206,8 +219,12 @@ export function runWorkout(workout, events = [], now = null) {
           break;
         }
         // 3. Advance notice: will the next crossing end the interval?
-        const f = forecastMs();
-        if (f !== null && activeAtT + f >= ivs[index].durationMs) cueNext(e.t, true);
+        if (ivs[index].laps) {
+          if (lapsInInterval() + 1 >= ivs[index].laps) cueNext(e.t, true);
+        } else {
+          const f = forecastMs();
+          if (f !== null && activeAtT + f >= ivs[index].durationMs) cueNext(e.t, true);
+        }
         lapCountdown(e.t);
         break;
       }
@@ -263,7 +280,8 @@ export function runWorkout(workout, events = [], now = null) {
   const curIndex = finishedAll ? ivs.length - 1 : index;
   const iv = ivs[curIndex];
   const intervalActiveMs = shown ? shown.activeMs : Math.max(0, ivActiveAt(clockT));
-  const reached = ivStartT !== null && intervalActiveMs >= iv.durationMs;
+  const lapsHere = laps.filter((l) => l.interval === curIndex).length;
+  const reached = ivStartT !== null && (iv.laps ? lapsHere >= iv.laps : intervalActiveMs >= iv.durationMs);
   let status;
   if (shown) status = 'done';
   else if (ivStartT === null) status = 'pending';
@@ -293,7 +311,12 @@ export function runWorkout(workout, events = [], now = null) {
       total: ivs.length,
       startT: shown ? shown.startT : ivStartT,
       activeMs: intervalActiveMs,
-      remainingMs: Math.max(0, iv.durationMs - intervalActiveMs),
+      // Time-long: time left; laps-long: laps left (the other is null).
+      remainingMs: iv.laps ? null : Math.max(0, iv.durationMs - intervalActiveMs),
+      remainingLaps: iv.laps ? Math.max(0, iv.laps - lapsHere) : null,
+      laps: lapsHere,
+      kind: iv.kind ?? 'ride',
+      round: iv.round ?? null, rounds: iv.rounds ?? null, inRound: iv.inRound ?? null, ofRound: iv.ofRound ?? null,
       // 'eligible': the length is reached (or Skip tapped); it ends at the next crossing.
       status: !shown && skipAt !== null && status === 'active' ? 'eligible' : status,
       skipRequested: !shown && skipAt !== null,
@@ -302,8 +325,9 @@ export function runWorkout(workout, events = [], now = null) {
       // Steady target and tolerance, shown as "4.0 · 24.0 s"; null for progressive.
       targetMs: iv.type === 'steady' ? iv.targetMs : null,
       toleranceMs: iv.type === 'steady' ? iv.toleranceMs : null,
+      rangeMs: iv.type === 'steady' ? iv.rangeMs ?? null : null,
       // Progressive: the moving target. Kept for the engine; never shown or said.
-      progressionMs: progressionAt(iv, intervalActiveMs),
+      progressionMs: progressionAt(iv, intervalActiveMs, lapsHere),
     },
     next: !finishedAll && index + 1 < ivs.length ? { index: index + 1, interval: ivs[index + 1] } : null,
     intervals,
@@ -322,12 +346,21 @@ export function runWorkout(workout, events = [], now = null) {
 }
 
 /**
- * A progressive interval's target after `activeMs` of the interval's active
- * time: linear from fromMs to toMs, reaching toMs at the interval's length and
- * staying there. null for a steady interval.
+ * A progressive interval's target. Time-long: after `activeMs` of the
+ * interval's active time, linear from fromMs to toMs, reaching toMs at the
+ * interval's length and staying there. Laps-long: lap by lap, as in
+ * Pacemaker: lap i of n (0-based, `lapsDone` = laps finished) gets
+ * from + (to − from)·i/(n−1); a 1-lap interval uses toMs. null for a steady
+ * interval or a rest.
  */
-export function progressionAt(interval, activeMs) {
+export function progressionAt(interval, activeMs, lapsDone = 0) {
   if (!interval || interval.type !== 'progressive') return null;
+  if (interval.laps) {
+    const n = interval.laps;
+    if (n <= 1) return interval.toMs;
+    const i = Math.min(n - 1, Math.max(0, lapsDone));
+    return interval.fromMs + ((interval.toMs - interval.fromMs) * i) / (n - 1);
+  }
   const f = interval.durationMs > 0 ? Math.max(0, activeMs) / interval.durationMs : 1;
   return targetAt({ kind: 'ride', from: interval.fromMs, to: interval.toMs }, f);
 }

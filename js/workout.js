@@ -3,21 +3,27 @@
 // and the voice settings. No browser APIs (like detector.js and plan.js), so
 // it is tested in Node. Rules: docs/workouts.md.
 //
-// A workout:
-//   { v: 1, id, name, intervals: [interval, …], voice: { feature: bool, … } }
-// An interval:
-//   { name, durationMs, type: 'steady'|'progressive', position,
-//     targetMs (steady), fromMs + toMs (progressive), toleranceMs,
-//     countdown, instruction, voice: { feature: bool, … } (overrides) }
-// Only the fields that apply are required: an interval needs a length and a
-// type; a progressive one needs both ends. Everything else may be null.
+// A workout (built like a Pacemaker track plan):
+//   { v: 1, id, name, intervals: [step, …], voice: { feature: bool, … } }
+// A step is an interval or a repeat:
+//   { kind: 'set', times: 2–20, intervals: [interval, …] }  (no repeat inside a repeat)
+// An interval (a block):
+//   { kind: 'ride'|'rest', name, durationMs | laps, type: 'steady'|'progressive',
+//     position, targetMs + toleranceMs (steady hold), rangeMs [lo, hi] (steady
+//     between two times: target = middle, tolerance = half the gap),
+//     fromMs + toMs (progressive, "build up"), countdown, instruction,
+//     voice: { feature: bool, … } (overrides) }
+// An interval is either durationMs long (a minimum, see below) or `laps`
+// laps long. A rest has a length only: no target, no position, no warnings.
+// The engine rides unrollWorkout(workout): repeats written out round by round.
 //
 // All times are whole milliseconds. Targets are the full lap time the coach
 // enters (24.0 s = 24000). The shorthand ("4.0") is only for showing and
 // saying; it is never used to compare, interpolate or time anything.
 //
 // durationMs is a minimum: an interval ends at the first accepted crossing at
-// or after it, never mid-lap (that logic lives in the workout engine).
+// or after it, never mid-lap; a laps interval ends at the crossing that
+// completes its last lap (that logic lives in the workout engine).
 
 /**
  * Track positions, in the order the editor offers them. ids shared with
@@ -26,23 +32,41 @@
  * at the end; unknown ids from storage are kept and shown as they came.
  */
 export const TRACK_POSITIONS = [
-  // uk: the spoken label. next: the coach's command for moving there, said
-  // as the next interval's instruction (clip audio/coach/next-<id>.m4a).
-  { id: 'corridor', en: 'Corridor', uk: 'коридор', next: 'Наступне - вниз!' },   // between the black and the red line
-  { id: 'aboveRed', en: 'Above red', uk: 'над червоною', next: 'Наступне - вгору!' },
-  { id: 'middle', en: 'Middle of the track', uk: 'по середині', next: 'Наступне - на середину!' },
-  { id: 'blue', en: 'Below blue', uk: 'під синьою', next: 'Наступне - під синю!' },
-  { id: 'above', en: 'Above blue', uk: 'над синьою', next: 'Наступне - вгору!' },
-  { id: 'belowBoards', en: 'Below the boards', uk: 'під бордом', next: 'Наступне - під борт!' },
+  // As in Pacemaker, top of the track to the bottom. uk: the label;
+  // next: the coach's command for moving there, said as the next interval's
+  // instruction (clip audio/coach/next-<id>.m4a); lapM: the lap length on
+  // that line, for km/h (Pacemaker's numbers; 250 m on the black line).
+  { id: 'above', en: 'Above blue', uk: 'Під бортом', next: 'Наступне - вгору!', lapM: 268 },
+  { id: 'blue', en: 'Below blue', uk: 'Під синьою', next: 'Наступне - під синю!', lapM: 259 },
+  { id: 'corridor', en: 'Corridor', uk: 'Коридор', next: 'Наступне - вниз!', lapM: 251 }, // between the black and the red line
 ];
 
 export const INTERVAL_TYPES = ['steady', 'progressive'];
 
-/** Configured targets (not measured laps): 15.0–27.0 s inclusive, in 0.1 s steps. */
-export const TARGET_MIN_MS = 15000;
+/** Configured targets (not measured laps): 13.0–27.0 s inclusive, in 0.1 s steps. */
+export const TARGET_MIN_MS = 13000;
 export const TARGET_MAX_MS = 27000;
 /** Tolerance: 0.0–5.0 s inclusive, in 0.1 s steps; none means no warnings. */
 export const TOLERANCE_MAX_MS = 5000;
+/** Tolerance a new Hold block starts with, as in Pacemaker (±0.3 s). */
+export const DEFAULT_TOLERANCE_MS = 300;
+/** Laps a block may be long, and the rounds of a repeat (as in Pacemaker). */
+export const MAX_LAPS = 500;
+export const SET_TIMES = [2, 20];
+export const SET_MAX_BLOCKS = 10;
+/**
+ * Plans opened from a Pacemaker link keep Pacemaker's own limits (8–120 s,
+ * 0.01 s steps) instead of the editor's.
+ */
+const PLAN_LIMITS = { minMs: 8000, maxMs: 120000, step: 10 };
+const EDITOR_LIMITS = { minMs: TARGET_MIN_MS, maxMs: TARGET_MAX_MS, step: 100 };
+
+/** km/h for a lap on a line, or null for an unknown line. 23.0 s in the corridor -> 39.3. */
+export function kmh(ms, position) {
+  const p = positionById(position);
+  if (!p || !Number.isFinite(ms) || ms <= 0) return null;
+  return (p.lapM * 3600) / ms;
+}
 
 /**
  * Voice features a workout sets for all intervals and an interval may
@@ -147,79 +171,169 @@ function parseSeconds(input, minMs, maxMs, what) {
 }
 const fmtRange = (ms) => (ms / 1000).toFixed(1);
 
-/** A stored target or tolerance: whole ms, in 0.1 s steps, in range. */
-function validMs(x, minMs, maxMs) {
-  return Number.isInteger(x) && x % 100 === 0 && x >= minMs && x <= maxMs;
+/** A stored target or tolerance: whole ms, in `step` ms steps, in range. */
+function validMs(x, minMs, maxMs, step = 100) {
+  return Number.isInteger(x) && x % step === 0 && x >= minMs && x <= maxMs;
 }
 
 /**
  * Checks a workout object and keeps only the fields TrackTime uses. Returns
  * { workout } or { error } with a short note for the person.
+ * opts.plan: a plan from a Pacemaker link (Pacemaker's target limits).
  */
-export function parseWorkout(obj) {
+export function parseWorkout(obj, opts = {}) {
   const bad = (why) => ({ error: `This workout ${why}.` });
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return bad('could not be read');
   if (obj.v !== undefined && obj.v !== 1) return bad('is from a newer version');
-  if (!Array.isArray(obj.intervals) || obj.intervals.length === 0) return bad('has no intervals');
-  const intervals = [];
-  for (let i = 0; i < obj.intervals.length; i++) {
-    const r = parseInterval(obj.intervals[i]);
-    if (r.error) return bad(`has a problem in interval ${i + 1}: ${r.error}`);
-    intervals.push(r.interval);
+  if (!Array.isArray(obj.intervals) || obj.intervals.length === 0) return bad('has no blocks');
+  const steps = [];
+  let n = 0, rides = 0;
+  for (const st of obj.intervals) {
+    if (st && st.kind === 'set') {
+      const times = st.times;
+      if (!Number.isInteger(times) || times < SET_TIMES[0] || times > SET_TIMES[1]) return bad(`has a repeat that is not ridden ${SET_TIMES[0]}–${SET_TIMES[1]} times`);
+      if (!Array.isArray(st.intervals) || st.intervals.length === 0) return bad(`has an empty repeat`);
+      if (st.intervals.length > SET_MAX_BLOCKS) return bad(`has a repeat with more than ${SET_MAX_BLOCKS} blocks`);
+      const inner = [];
+      for (const b of st.intervals) {
+        n++;
+        if (b && b.kind === 'set') return bad('has a repeat inside a repeat');
+        const r = parseInterval(b, opts);
+        if (r.error) return bad(`has a problem in block ${n}: ${r.error}`);
+        inner.push(r.interval);
+      }
+      if (!inner.some((b) => b.kind === 'ride')) return bad(`has a repeat with no block to ride`);
+      rides++;
+      steps.push({ kind: 'set', times, intervals: inner });
+    } else {
+      n++;
+      const r = parseInterval(st, opts);
+      if (r.error) return bad(`has a problem in block ${n}: ${r.error}`);
+      if (r.interval.kind === 'ride') rides++;
+      steps.push(r.interval);
+    }
   }
+  if (!rides) return bad('has no block to ride');
   return {
     workout: {
       v: 1,
       id: typeof obj.id === 'string' && obj.id ? obj.id.slice(0, 100) : null,
       name: cleanText(obj.name, 80) ?? 'Workout',
-      intervals,
+      intervals: steps,
       voice: parseVoice(obj.voice),
     },
   };
 }
 
-/** One interval: { interval } or { error }. */
-export function parseInterval(b) {
+/** One interval (block): { interval } or { error }. */
+export function parseInterval(b, opts = {}) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) return { error: 'it could not be read' };
-  if (!Number.isInteger(b.durationMs) || b.durationMs <= 0) return { error: 'it has no length' };
-  const type = b.type ?? 'steady';
-  if (!INTERVAL_TYPES.includes(type)) return { error: `"${String(type).slice(0, 20)}" is not an interval type` };
-  const range = `${fmtRange(TARGET_MIN_MS)}–${fmtRange(TARGET_MAX_MS)} s in 0.1 s steps`;
+  const lim = opts.plan ? PLAN_LIMITS : EDITOR_LIMITS;
+  const kind = b.kind === 'rest' ? 'rest' : 'ride';
+  const hasMin = b.durationMs !== undefined && b.durationMs !== null;
+  const hasLaps = b.laps !== undefined && b.laps !== null;
+  if (hasLaps && !hasMin) {
+    if (!Number.isInteger(b.laps) || b.laps < 1 || b.laps > MAX_LAPS) return { error: `it must be 1–${MAX_LAPS} laps` };
+  } else if (!Number.isInteger(b.durationMs) || b.durationMs <= 0) return { error: 'it has no length' };
   const interval = {
+    kind,
     name: cleanText(b.name, 80),
-    durationMs: b.durationMs,
-    type,
-    position: cleanText(b.position, 30),
+    durationMs: hasLaps && !hasMin ? null : b.durationMs,
+    laps: hasLaps && !hasMin ? b.laps : null,
+    type: null,
+    position: null,
     targetMs: null,
+    toleranceMs: null,
+    rangeMs: null,
     fromMs: null,
     toMs: null,
-    toleranceMs: null,
     countdown: b.countdown === true,
     instruction: cleanText(b.instruction, 200), // null = the standard instruction
     voice: parseVoice(b.voice),                 // only the features this interval overrides
   };
+  if (kind === 'rest') return { interval }; // a length only
+  const type = b.type ?? 'steady';
+  if (!INTERVAL_TYPES.includes(type)) return { error: `"${String(type).slice(0, 20)}" is not an interval type` };
+  interval.type = type;
+  interval.position = cleanText(b.position, 30);
+  const range = `${fmtRange(lim.minMs)}–${fmtRange(lim.maxMs)} s${lim.step === 100 ? ' in 0.1 s steps' : ''}`;
+  const ok = (x) => validMs(x, lim.minMs, lim.maxMs, lim.step);
   if (type === 'steady') {
+    if (Array.isArray(b.rangeMs)) {
+      // Between two times: the middle is the target, half the gap the tolerance.
+      const [x, y] = b.rangeMs;
+      if (!ok(x) || !ok(y)) return { error: `the lap times must be ${range}` };
+      if (x === y) return { error: 'the two lap times must differ' };
+      const lo = Math.min(x, y), hi = Math.max(x, y);
+      interval.rangeMs = [lo, hi];
+      interval.targetMs = (lo + hi) / 2;
+      interval.toleranceMs = (hi - lo) / 2;
+      return { interval };
+    }
     if (b.targetMs !== undefined && b.targetMs !== null) {
-      if (!validMs(b.targetMs, TARGET_MIN_MS, TARGET_MAX_MS)) return { error: `the target must be ${range}` };
+      if (!ok(b.targetMs)) return { error: `the target must be ${range}` };
       interval.targetMs = b.targetMs;
     }
     if (b.toleranceMs !== undefined && b.toleranceMs !== null) {
-      if (!validMs(b.toleranceMs, 0, TOLERANCE_MAX_MS)) return { error: 'the tolerance must be 0.0–5.0 s in 0.1 s steps' };
+      if (!validMs(b.toleranceMs, 0, TOLERANCE_MAX_MS, lim.step)) return { error: 'the tolerance must be 0.0–5.0 s in 0.1 s steps' };
       interval.toleranceMs = b.toleranceMs;
     }
   } else {
-    // Progressive: the target moves from fromMs to toMs. It is never shown or
-    // checked against laps (no deviation events), so a tolerance does not apply.
+    // Progressive ("build up"): the target moves from fromMs to toMs. It is
+    // never shown or checked against laps (no deviation events), so a
+    // tolerance does not apply.
     if (b.fromMs === undefined || b.fromMs === null || b.toMs === undefined || b.toMs === null) {
       return { error: 'a progressive interval needs a start and an end target' };
     }
-    if (!validMs(b.fromMs, TARGET_MIN_MS, TARGET_MAX_MS) || !validMs(b.toMs, TARGET_MIN_MS, TARGET_MAX_MS)) {
-      return { error: `progressive targets must be ${range}` };
-    }
+    if (!ok(b.fromMs) || !ok(b.toMs)) return { error: `progressive targets must be ${range}` };
     interval.fromMs = b.fromMs;
     interval.toMs = b.toMs;
   }
   return { interval };
+}
+
+/**
+ * The workout as the engine rides it: every repeat written out round by
+ * round. Each interval gets `step` (its place in the workout as built) and,
+ * inside a repeat, `round`/`rounds` and `inRound`/`ofRound` (1-based), for
+ * "Repeat · round 2 of 4 · block 1 of 3". Voice settings stay per interval.
+ */
+export function unrollWorkout(workout) {
+  const out = [];
+  workout.intervals.forEach((st, step) => {
+    if (st.kind === 'set') {
+      for (let r = 1; r <= st.times; r++) {
+        st.intervals.forEach((iv, k) => out.push({ ...iv, step, round: r, rounds: st.times, inRound: k + 1, ofRound: st.intervals.length }));
+      }
+    } else out.push({ ...st, step, round: null, rounds: null, inRound: null, ofRound: null });
+  });
+  return { ...workout, intervals: out };
+}
+
+/**
+ * A plan from a Pacemaker link (js/plan.js) as a workout, so it rides with
+ * the same engine and voice and can be saved. Pacemaker's own limits apply.
+ * Hold goals get Pacemaker's ±0.3 s; "red" (under red) rides as the corridor;
+ * "any" or an unknown line has no position. The last block, when it builds
+ * up, gets the countdown (the PRD's final progressive interval).
+ * Returns { workout } or { error }.
+ */
+export function workoutFromPlan(plan) {
+  if (!plan || !Array.isArray(plan.blocks)) return { error: 'This plan could not be read.' };
+  const ms = (s) => Math.round(s * 100) * 10; // seconds to ms in 0.01 s steps
+  const where = { corridor: 'corridor', red: 'corridor', blue: 'blue', above: 'above' };
+  const intervals = plan.blocks.map((b) => {
+    const len = b.min !== undefined ? { durationMs: Math.round(b.min * 60000) } : { laps: b.laps };
+    if (b.kind === 'rest') return { kind: 'rest', ...len };
+    const iv = { kind: 'ride', ...len, position: where[b.where] ?? null };
+    if (b.from !== undefined) Object.assign(iv, { type: 'progressive', fromMs: ms(b.from), toMs: ms(b.to) });
+    else if (b.range) Object.assign(iv, { type: 'steady', rangeMs: b.range.map(ms) });
+    else if (b.target !== undefined) Object.assign(iv, { type: 'steady', targetMs: ms(b.target), toleranceMs: DEFAULT_TOLERANCE_MS });
+    return iv;
+  });
+  const last = intervals[intervals.length - 1];
+  if (last && last.type === 'progressive') last.countdown = true;
+  return parseWorkout({ v: 1, id: plan.id ?? null, name: plan.name, intervals }, { plan: true });
 }
 
 /** Keeps only known voice features with true/false values. */
@@ -243,11 +357,32 @@ export function effectiveVoice(workout, index, muted = false) {
 }
 
 /**
- * Estimated total duration: the sum of the interval minimums. The real workout
- * runs a little longer, since each interval waits for the next crossing.
+ * Estimated length, as Pacemaker shows it ("about 49m · 101 laps"), over the
+ * unrolled blocks: the assumed lap is the goal's middle (target, range or
+ * build-up), 30 s for a rest or a block with no goal. Returns { ms, laps }.
+ * The real workout runs a little longer, since each block waits for the
+ * next crossing.
  */
+export function estimate(workout) {
+  let ms = 0, laps = 0;
+  for (const iv of unrollWorkout(workout).intervals) {
+    const lap = iv.kind === 'ride' ? goalMiddleMs(iv) ?? 30000 : 30000;
+    if (iv.laps) { ms += iv.laps * lap; if (iv.kind === 'ride') laps += iv.laps; }
+    else { ms += iv.durationMs; if (iv.kind === 'ride') laps += iv.durationMs / lap; }
+  }
+  return { ms: Math.round(ms), laps: Math.round(laps) };
+}
+
+/** Sum of the interval minimums (laps blocks estimated), for older callers. */
 export function estimatedDurationMs(workout) {
-  return workout.intervals.reduce((n, i) => n + i.durationMs, 0);
+  return estimate(workout).ms;
+}
+
+/** The middle of a block's lap-time goal in ms, or null without one. */
+export function goalMiddleMs(iv) {
+  if (!iv || iv.kind === 'rest') return null;
+  if (iv.type === 'progressive') return (iv.fromMs + iv.toMs) / 2;
+  return iv.targetMs ?? null;
 }
 
 /**

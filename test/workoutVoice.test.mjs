@@ -32,10 +32,8 @@ test('the coach example: «Три-вісім.» then the warning for 23.2', () =
 test('the next instruction: standard, custom, and after the lap time', () => {
   assert.deepEqual(standardInstruction(W.intervals[1]), [{ key: 'coach/next-blue', text: 'Наступне - під синю!' }]);
   assert.equal(text(standardInstruction({ position: 'corridor' })), 'Наступне - вниз!');
-  assert.equal(text(standardInstruction({ position: 'aboveRed' })), 'Наступне - вгору!');
-  assert.equal(text(standardInstruction({ position: 'middle' })), 'Наступне - на середину!');
   assert.equal(text(standardInstruction({ position: 'above' })), 'Наступне - вгору!');
-  assert.equal(text(standardInstruction({ position: 'belowBoards' })), 'Наступне - під борт!');
+  assert.equal(standardInstruction({ kind: 'rest' }), null); // nothing before a rest
   // Without a command: the label or the name, by the phone's voice.
   assert.deepEqual(standardInstruction({ position: 'lap_zone', name: null }), [{ key: null, text: 'Наступне - lap_zone!' }]);
   assert.equal(text(standardInstruction({ position: null, name: 'Спринт' })), 'Наступне - Спринт!');

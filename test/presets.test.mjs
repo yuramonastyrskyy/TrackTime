@@ -18,7 +18,7 @@ function memStorage(init = {}, { failWrites = false } = {}) {
     map: m,
   };
 }
-const sprint = { name: 'Sprint', intervals: [{ durationMs: 120000, targetMs: 18000, toleranceMs: 300, position: 'aboveRed' }] };
+const sprint = { name: 'Sprint', intervals: [{ durationMs: 120000, targetMs: 18000, toleranceMs: 300, position: 'above' }] };
 const ok = (r) => { assert.ok(!r.error, r.error); return r; };
 
 test('the first time there is the Warm-up, selected', () => {
@@ -84,7 +84,7 @@ test('create: named, checked, made unique and selected', () => {
   assert.equal(ok(createPreset(r.book, sprint, { id: 'w2' })).book.presets[2].name, 'Sprint 2');
   assert.match(createPreset(seedBook(), sprint, { name: '  ' }).error, /name/);
   assert.match(createPreset(seedBook(), sprint, { name: 'x'.repeat(81) }).error, /80/);
-  assert.match(createPreset(seedBook(), { name: 'Bad', intervals: [{ durationMs: 60000, targetMs: 14900 }] }).error, /target must be/);
+  assert.match(createPreset(seedBook(), { name: 'Bad', intervals: [{ durationMs: 60000, targetMs: 12900 }] }).error, /target must be/);
 });
 
 test('unique names count up and ignore case', () => {

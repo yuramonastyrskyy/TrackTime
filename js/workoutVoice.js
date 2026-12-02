@@ -48,11 +48,12 @@ export const WORKOUT_CLIPS = Object.keys(WORKOUT_WORDS).concat(TRACK_POSITIONS.m
 
 /**
  * The standard instruction for an interval: the coach's command for its
- * position («Наступне - під синю!»). A position without a command (added
+ * position («Наступне - під синю!»); none before a rest. A position without a command (added
  * later, or from older data) or no position: its label or the interval's
  * name, by the phone's voice.
  */
 export function standardInstruction(interval) {
+  if (interval.kind === 'rest') return null; // a rest has no command; only a custom instruction is said
   const pos = positionById(interval.position);
   if (pos?.next) return [{ key: `coach/next-${pos.id}`, text: pos.next }];
   const where = positionLabel(interval.position, 'uk') || interval.name || '';

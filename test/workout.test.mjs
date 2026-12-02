@@ -51,15 +51,15 @@ test('the coach call is the shorthand digits', () => {
   assert.deepEqual(coachDigitsFor(shorthand(23200)), [3, 2]); // три-два
 });
 
-test('target input: 15.0–27.0 s inclusive, one decimal, refused never clamped', () => {
-  assert.deepEqual(parseTargetSeconds('15.0'), { ms: 15000 });
+test('target input: 13.0–27.0 s inclusive, one decimal, refused never clamped', () => {
+  assert.deepEqual(parseTargetSeconds('13.0'), { ms: 13000 });
   assert.deepEqual(parseTargetSeconds('24.0'), { ms: 24000 });
   assert.deepEqual(parseTargetSeconds(24), { ms: 24000 });
   assert.deepEqual(parseTargetSeconds(24.5), { ms: 24500 });
   assert.deepEqual(parseTargetSeconds(' 24,5 '), { ms: 24500 });
   assert.deepEqual(parseTargetSeconds('27.0'), { ms: 27000 });
-  assert.match(parseTargetSeconds('14.9').error, /between 15\.0–27\.0 s/);
-  assert.match(parseTargetSeconds('27.1').error, /between 15\.0–27\.0 s/);
+  assert.match(parseTargetSeconds('12.9').error, /between 13\.0–27\.0 s/);
+  assert.match(parseTargetSeconds('27.1').error, /between 13\.0–27\.0 s/);
   assert.match(parseTargetSeconds('24.05').error, /one decimal/);
   assert.match(parseTargetSeconds(24.05).error, /one decimal/);
   for (const bad of ['-24', -24, 'abc', '', '24.', '.5', null, undefined, NaN, Infinity, {}, '2e1']) {
@@ -111,9 +111,10 @@ test('no target or no tolerance means nothing is checked', () => {
 
 test('track positions keep the Ukrainian spoken labels', () => {
   assert.deepEqual(TRACK_POSITIONS.map((p) => p.uk),
-    ['коридор', 'над червоною', 'по середині', 'під синьою', 'над синьою', 'під бордом']);
+    ['Під бортом', 'Під синьою', 'Коридор']); // Pacemaker's three lines, top to bottom
   assert.equal(new Set(TRACK_POSITIONS.map((p) => p.id)).size, TRACK_POSITIONS.length);
-  assert.equal(positionLabel('blue', 'uk'), 'під синьою');
+  assert.equal(positionLabel('blue', 'uk'), 'Під синьою');
+  assert.equal(positionLabel('above'), 'Above blue');
   assert.equal(positionLabel('blue'), 'Below blue');
   assert.equal(positionLabel('lap_zone'), 'lap_zone'); // unknown kept as it came
   assert.equal(positionLabel(null), '');
@@ -150,15 +151,15 @@ test('parseWorkout requires only the fields that apply', () => {
 });
 
 test('stored targets outside the range or off the 0.1 s grid are refused', () => {
-  assert.ok(parseInterval({ durationMs: 60000, targetMs: 15000 }).interval);
+  assert.ok(parseInterval({ durationMs: 60000, targetMs: 13000 }).interval);
   assert.ok(parseInterval({ durationMs: 60000, targetMs: 27000 }).interval);
-  assert.match(parseInterval({ durationMs: 60000, targetMs: 14900 }).error, /target must be/);
+  assert.match(parseInterval({ durationMs: 60000, targetMs: 12900 }).error, /target must be/);
   assert.match(parseInterval({ durationMs: 60000, targetMs: 27100 }).error, /target must be/);
   assert.match(parseInterval({ durationMs: 60000, targetMs: 24050 }).error, /target must be/);
   assert.match(parseInterval({ durationMs: 60000, targetMs: '24000' }).error, /target must be/);
   // A shorthand value from an older draft is refused, never turned into 24.0 s.
   assert.match(parseInterval({ durationMs: 60000, targetMs: 4 }).error, /target must be/);
-  assert.match(parseInterval({ durationMs: 60000, type: 'progressive', fromMs: 23000, toMs: 14000 }).error, /progressive targets/);
+  assert.match(parseInterval({ durationMs: 60000, type: 'progressive', fromMs: 23000, toMs: 12000 }).error, /progressive targets/);
   assert.match(parseInterval({ durationMs: 60000, toleranceMs: 5100 }).error, /tolerance/);
   assert.match(parseInterval({ durationMs: 60000, toleranceMs: -100 }).error, /tolerance/);
 });
@@ -166,8 +167,8 @@ test('stored targets outside the range or off the 0.1 s grid are refused', () =>
 test('parseWorkout refuses what it cannot use', () => {
   assert.match(parseWorkout(null).error, /could not be read/);
   assert.match(parseWorkout({ v: 2, intervals: [{ durationMs: 1 }] }).error, /newer/);
-  assert.match(parseWorkout({ intervals: [] }).error, /no intervals/);
-  assert.match(parseWorkout({ intervals: [{ durationMs: 0 }] }).error, /interval 1: it has no length/);
+  assert.match(parseWorkout({ intervals: [] }).error, /no blocks/);
+  assert.match(parseWorkout({ intervals: [{ durationMs: 0 }] }).error, /block 1: it has no length/);
   assert.match(parseInterval({ durationMs: 1.5 }).error, /no length/);
   assert.match(parseInterval({ durationMs: 60000, type: 'sprint' }).error, /not an interval type/);
   assert.match(parseInterval({ durationMs: 60000, type: 'progressive', fromMs: 23000 }).error, /start and an end/);
