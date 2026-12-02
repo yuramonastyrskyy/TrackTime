@@ -79,6 +79,8 @@ jobs:
         with:
           name: apk
           path: ${{ env.APK }}
+          # The APK is also on the release; keep the artifact only briefly (storage quota).
+          retention-days: 3
       - name: Release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
