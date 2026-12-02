@@ -24,7 +24,7 @@ Nothing here changes video lap detection or the existing stopwatch.
 - **Tolerance**: 0.0–5.0 s, one decimal. Empty means no deviation warnings.
 - **Measured laps** have no range: 14.0 s and 28.0 s laps are recorded as they
   are. The existing ignore window (14 s by default, Settings) still applies,
-  so a lap faster than it cannot be counted, automatically or by hand.
+  so a lap faster than it cannot be counted.
 
 ## Pace and deviation
 
@@ -77,6 +77,16 @@ Nothing here changes video lap detection or the existing stopwatch.
   completed clocks stand still.
 - Crossings while paused or after finish do not count.
 
+## Lap timing: edit and undo (`LapCounter`, `js/detector.js`)
+
+- Laps come only from video detection. There is **no Manual lap button**
+  (product owner, 2026-12-02: left out so nothing is mixed up; it may be
+  added later). So there is no manual/automatic merging either.
+- Undo removes the latest crossing (the next lap absorbs its time). Edit sets
+  the latest lap's time by moving the crossing that ended it, never past now;
+  the next lap is timed from there. Older laps cannot be changed. The workout
+  engine replays the corrected crossings, so everything after follows.
+
 ## Other settled decisions
 
 - The workout clock starts at the first crossing. Interval lengths are
@@ -84,9 +94,6 @@ Nothing here changes video lap detection or the existing stopwatch.
 - Progression is linear over active time from the interval's first recorded
   lap, frozen during pause, and reaches its end by the interval's minimum
   length. Ramps across a tens boundary (23.0 → 19.0) are not needed yet.
-- Manual and automatic events for one crossing count once: window
-  clamp(0.25 × expected lap, 1.5 s, 5 s); the automatic (frame) time wins;
-  a manual lap is announced at once.
 - Undo or edit only the latest lap, before the next crossing; either may roll
   back a transition that lap caused.
 - After resume, the first crossing restarts the lap with no lap recorded.

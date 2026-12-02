@@ -34,6 +34,16 @@
 // length; a length reached before the pause stays reached.
 
 export const STATES = ['idle', 'waiting', 'running', 'paused', 'completed'];
+
+/**
+ * The counted crossings of the lap timing (a LapCounter: startTime and laps,
+ * already merged and corrected) as crossing events. After an undo or an edit
+ * the list simply changes, and replaying it updates everything that follows.
+ */
+export function crossingEvents({ startTime, laps }) {
+  if (startTime === null || startTime === undefined) return [];
+  return [{ type: 'crossing', t: startTime }, ...laps.map((l) => ({ type: 'crossing', t: l.at }))];
+}
 const ORDER = { start: 0, crossing: 1, pause: 2, resume: 3, finish: 4 };
 
 /**

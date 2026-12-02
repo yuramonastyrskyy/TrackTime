@@ -346,6 +346,23 @@ export class LapCounter {
     this.lastTime = time;
     return { type: 'lap', ...lap };
   }
+  /**
+   * Sets the latest lap to `ms` by moving the crossing that ended it (the
+   * next lap is then timed from there). Only the latest lap, and not past
+   * `now` when given. Returns the lap with `was` { ms, at }, or null.
+   */
+  editLast(ms, now = null) {
+    const last = this.laps[this.laps.length - 1];
+    if (!last || !Number.isFinite(ms) || ms <= 0) return null;
+    const from = last.at - last.ms;
+    if (now !== null && from + ms > now) return null;
+    const was = { ms: last.ms, at: last.at };
+    last.ms = ms;
+    last.at = from + ms;
+    last.edited = true;
+    this.lastTime = last.at;
+    return { ...last, was };
+  }
   undoLast() {
     // Removes the most recent lap, as if that crossing never happened.
     const last = this.laps.pop();
