@@ -36,6 +36,13 @@ const bool LINE_TEST = false;
 
 const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|1:02.3", "p|9.9", "--"};
 
+// Quiet radio: TrackTime sends one short message per lap, so the board asks
+// for a slow Bluetooth schedule. Connected: one radio check-in every ~0.5 s
+// (a lap time reaches the board up to ~0.5 s later). Waiting: "find me" once
+// a second. Fewer radio bursts = less noise on the panel wires.
+// Set false to go back to the fast default schedule.
+const bool QUIET_RADIO = true;
+
 const uint8_t DEFAULT_BRIGHTNESS = 60;   // keeps the panel well under 2 A
 
 MatrixPanel_I2S_DMA *panel = nullptr;
@@ -126,7 +133,12 @@ void drawTime(const char *msg) {
 
 // ---------- Bluetooth ----------
 class ServerCb : public BLEServerCallbacks {
-  void onConnect(BLEServer *) override { connected = true; dirty = true; linkChangeMs = millis(); }
+  void onConnect(BLEServer *s, esp_ble_gatts_cb_param_t *param) override {
+    connected = true; dirty = true; linkChangeMs = millis();
+    // Units of 1.25 ms: interval 400-480 = 0.5-0.6 s, no skipped events,
+    // link timeout 6 s (units of 10 ms). The phone may pick a faster one.
+    if (QUIET_RADIO) s->updateConnParams(param->connect.remote_bda, 400, 480, 0, 600);
+  }
   void onDisconnect(BLEServer *s) override {
     connected = false; dirty = true; linkChangeMs = millis();
     delay(200);
@@ -179,6 +191,7 @@ void setup() {
   BLEAdvertising *adv = BLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE_UUID);
   adv->setScanResponse(true);
+  if (QUIET_RADIO) { adv->setMinInterval(1600); adv->setMaxInterval(1760); }   // 1-1.1 s (units of 0.625 ms)
   BLEDevice::startAdvertising();
   Serial.println("Advertising as " BOARD_NAME);
   makeBoxArt();
