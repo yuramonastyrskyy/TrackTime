@@ -29,6 +29,11 @@ const int D_PIN   = 17;  // TX2  (32 if you wired D32)
 const bool IDLE_BOUNCE = true;
 // Demo: instead of the idle screen, cycle sample lap times in every colour.
 const bool DEMO = false;
+// Wiring check: a still pattern of 1-pixel lines and dots. If the lines smear
+// sideways or dots go missing here too, the cause is the wires/clock, not the
+// drawing code. Set true, upload, look, set back to false.
+const bool LINE_TEST = false;
+
 const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|1:02.3", "p|9.9", "--"};
 
 const uint8_t DEFAULT_BRIGHTNESS = 60;   // keeps the panel well under 2 A
@@ -176,10 +181,16 @@ void setup() {
   adv->setScanResponse(true);
   BLEDevice::startAdvertising();
   Serial.println("Advertising as " BOARD_NAME);
+  makeBoxArt();
+  if (LINE_TEST) drawLineTest();
 }
 
 // ---------- idle bounce ----------
+// The box is drawn once into a small off-screen bitmap; every step the whole
+// panel is rewritten pixel by pixel from it. No partial erase and none of the
+// library's fast line/rect paths, so nothing can be left behind or stretched.
 const int BOX_W = 19, BOX_H = 11;
+GFXcanvas1 boxArt(BOX_W, BOX_H);
 float bx = 5, by = 4, bdx = 0.6, bdy = 0.4;
 int bcol = 0;
 bool idling = false;
@@ -189,32 +200,56 @@ uint16_t bounceColor() {
   return colorFor(order[bcol % 5]);
 }
 
-void drawBox(int x, int y, uint16_t c) {
-  panel->drawRoundRect(x, y, BOX_W, BOX_H, 3, c);
-  panel->setTextSize(1);
-  panel->setTextColor(c);
-  panel->setCursor(x + 4, y + 2);
-  panel->print("TT");
+void makeBoxArt() {
+  boxArt.fillScreen(0);
+  boxArt.drawRoundRect(0, 0, BOX_W, BOX_H, 3, 1);
+  boxArt.setTextSize(1);
+  boxArt.setTextColor(1);
+  boxArt.setCursor(4, 2);
+  boxArt.print("TT");
+}
+
+void drawIdleFrame() {
+  int x0 = (int)bx, y0 = (int)by;
+  uint16_t c = bounceColor();
+  for (int y = 0; y < 32; y++)
+    for (int x = 0; x < 64; x++) {
+      int u = x - x0, v = y - y0;
+      bool on = u >= 0 && u < BOX_W && v >= 0 && v < BOX_H && boxArt.getPixel(u, v);
+      panel->drawPixel(x, y, on ? c : 0);
+    }
 }
 
 void idleStep() {
   int ox = (int)bx, oy = (int)by;
   bx += bdx; by += bdy;
   bool hit = false;
-  if (bx <= 0 || bx >= 64 - BOX_W) { bdx = -bdx; bx = constrain(bx, 0, 64 - BOX_W); hit = true; }
-  if (by <= 0 || by >= 32 - BOX_H) { bdy = -bdy; by = constrain(by, 0, 32 - BOX_H); hit = true; }
+  if (bx <= 0 || bx >= 64 - BOX_W) { bdx = -bdx; bx = constrain(bx, 0.0f, (float)(64 - BOX_W)); hit = true; }
+  if (by <= 0 || by >= 32 - BOX_H) { bdy = -bdy; by = constrain(by, 0.0f, (float)(32 - BOX_H)); hit = true; }
   if (hit) bcol++;
   if ((int)bx == ox && (int)by == oy && !hit) return;   // nothing moved on screen
-  panel->fillRect(ox, oy, BOX_W, BOX_H, 0);
-  drawBox((int)bx, (int)by, bounceColor());
+  drawIdleFrame();
+}
+
+void drawLineTest() {
+  uint16_t c = colorFor('p');
+  for (int y = 0; y < 32; y++)
+    for (int x = 0; x < 64; x++) {
+      bool on = (y == 0 || y == 31 || x == 0 || x == 63)       // frame on the edges
+             || (y == 10 && x >= 20 && x < 40)                 // short line mid-panel
+             || (x == 30 && y >= 14 && y < 26)                 // short upright
+             || (y == 20 && x % 4 == 2);                       // lone dots
+      panel->drawPixel(x, y, on ? c : 0);
+    }
 }
 
 void loop() {
   bool wantIdle = IDLE_BOUNCE && !DEMO && !connected &&
                   (linkChangeMs == 0 || millis() - linkChangeMs > 5000);
+  if (LINE_TEST) { delay(50); return; }
   if (wantIdle) {
     static uint32_t lastStep = 0;
-    if (!idling) { idling = true; panel->fillScreen(0); }
+    if (!idling) { idling = true; drawIdleFrame(); }
     if (millis() - lastStep >= 30) { lastStep = millis(); idleStep(); }
     delay(5);
     return;
