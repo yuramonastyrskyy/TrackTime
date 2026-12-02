@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=48">
+  <link rel="stylesheet" href="styles.css?v=49">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -59,7 +59,37 @@
     <video id="video" playsinline muted autoplay hidden></video>
     <canvas id="overlay" class="overlay" aria-hidden="true"></canvas>
 
-    <section id="intro" class="intro">
+    <section id="home" class="intro page" aria-labelledby="homeTitle">
+      <div class="brand">
+        <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
+        <div><h1 id="homeTitle">TrackTime</h1><p class="tagline">What are we riding today?</p></div>
+      </div>
+      <div id="homeList" class="home-list"></div>
+      <button id="homeNewBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>New workout</button>
+      <button id="homeManageBtn" class="btn sm ghost" type="button">Rename, duplicate or delete workouts</button>
+      <a id="openAppBtn" class="btn ghost full open-app" hidden>Open the plan in the TrackTime app</a>
+    </section>
+
+    <section id="ride" class="intro page" aria-labelledby="rideTitle" hidden>
+      <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Workouts</button>
+      <div><h1 id="rideTitle">Ride settings</h1><p id="rideSub" class="tagline"></p></div>
+      <h3 class="group-h">Voice</h3>
+      <div class="card">
+        <label class="row"><span class="lbl"><b>Coach voice</b><small>Lap times like the coach: 23.7 is «три-сім». Off: the phone's voice.</small></span><input id="rideCoach" class="sw" type="checkbox"></label>
+        <label class="row" data-wk><span class="lbl"><b>Pace warnings</b><small>«Поточний темп … Треба …» when a lap is outside the target</small></span><input id="rideWarn" class="sw" type="checkbox"></label>
+        <label class="row" data-wk><span class="lbl"><b>Next block and countdown</b><small>The next line one lap ahead, minutes and laps left</small></span><input id="rideNext" class="sw" type="checkbox"></label>
+      </div>
+      <h3 class="group-h">Extras</h3>
+      <div class="card">
+        <label class="row" id="rideRecRow"><span class="lbl"><b>Record video</b><small>Records the ride while timing (Record + time)</small></span><input id="rideRec" class="sw" type="checkbox"></label>
+        <label class="row" id="rideRidersRow"><span class="lbl"><b>Who led each lap</b><small>Recognises riders by their colours (app)</small></span><input id="rideRiders" class="sw" type="checkbox"></label>
+        <div class="row" id="rideBoardRow"><span class="lbl"><b>Time board</b><small id="rideBoardText">Not connected</small></span><button id="rideBoardBtn" class="btn sm ghost" type="button">Connect</button></div>
+      </div>
+      <button id="rideMoreBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg>More settings</button>
+      <button id="rideGoBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="rideGoLabel">Turn on camera</span></button>
+    </section>
+
+    <section id="intro" class="intro" hidden>
       <div class="brand">
         <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
         <div>
@@ -101,7 +131,6 @@
       </ol>
       <div class="spacer"></div>
       <button id="cameraBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="cameraBtnLabel">Turn on camera</span></button>
-      <a id="openAppBtn" class="btn ghost full open-app" hidden>Open the plan in the TrackTime app</a>
     </section>
 
     <header class="hud compact" id="hud" hidden>
@@ -522,16 +551,10 @@
           </div>
           <p id="wkErr" class="wk-err" role="alert" hidden></p>
         </div>
-        <footer class="sheet-foot"><button id="wkSaveBtn" class="btn main primary full" type="button">Save workout</button></footer>
-      </form>
-    </dialog>
-
-    <dialog id="wkChoice" class="sheet" aria-labelledby="wkChoiceTitle">
-      <form method="dialog" class="sheet-form">
-        <div class="grab"></div>
-        <header class="sheet-head"><h2 id="wkChoiceTitle">Save changes?</h2></header>
-        <div class="sheet-body tight"><div id="wkChoiceList" class="wk-choices"></div></div>
-        <footer class="sheet-foot"><button class="btn main ghost full" value="close">Keep editing</button></footer>
+        <footer class="sheet-foot stacked">
+          <button id="wkRideBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg>Ride with these numbers</button>
+          <div class="wk-saves"><button id="wkSaveBtn" class="btn ghost" type="button">Save</button><button id="wkSaveNewBtn" class="btn ghost" type="button">Save as new</button></div>
+        </footer>
       </form>
     </dialog>
 
@@ -551,6 +574,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=48"></script>
+  <script type="module" src="js/app.js?v=49"></script>
 </body>
 </html>

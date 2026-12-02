@@ -47,6 +47,11 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   as the blocks written out round by round. The workout strip shows
   "Repeat · round 2 of 4 · block 1 of 3".
 - Workouts have no date.
+- **Flow** (product owner, 2026-12-02): the app opens on the workout list
+  (saved workouts + Free riding). Tapping a workout opens the full builder;
+  **Ride with these numbers** rides it (changes for today only), or Save /
+  Save as new. Then Ride settings, then the camera. Line swatches: Below blue
+  is blue over red, Above blue is yellow over blue, Corridor red over black.
 - When the last block ends, the workout is done and timing stops by itself.
 - **Pacemaker link plans** (#pm=) run through the workout engine (Hold blocks
   get ±0.3) and can be saved as workouts. Their limits stay Pacemaker's

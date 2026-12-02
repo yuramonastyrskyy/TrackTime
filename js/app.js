@@ -374,7 +374,7 @@ function lapBands() {
 function startWorkout(def) {
   const source = workouts.source();
   wk = {
-    def, source, run: unrollWorkout(def), live: true, paused: false, muted: false, snap: null, stopping: false,
+    def, source, run: unrollWorkout(rideDef(def)), live: true, paused: false, muted: false, snap: null, stopping: false,
     taps: [{ type: 'start', t: lastFrameT }], // before any crossing still to come
     voice: new VoiceQueue({ play: (parts) => announcer.playParts(parts), stop: () => announcer.stopParts(), clock: nowDet }),
   };
@@ -470,9 +470,82 @@ function renderWorkoutSetup() {
 workouts = initWorkouts({
   showToast, arm, disarm, storage: localStore(),
   canChange: () => !isActive(),
-  onChange: () => { renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
+  onChange: () => { workouts?.renderHome(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
+  onRide: showRide,
+  onHome: showHome,
 });
 if (plan) workouts.setPlan(planWorkout(plan));
+
+// ---------- opening pages: workout first, then ride settings, then the camera ----------
+const pg = Object.fromEntries(['home', 'ride', 'homeNewBtn', 'homeManageBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
+  'rideRec', 'rideRecRow', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
+  .map((id) => [id, $(id)]));
+const cameraOn = () => !!(stream || ncam);
+function showHome() {
+  if (isActive()) return;
+  workouts.closeAll();
+  workouts.renderHome();
+  pg.ride.hidden = true;
+  pg.home.hidden = false;
+  els.intro.hidden = true;
+}
+function showRide() {
+  pg.home.hidden = true;
+  fillRide();
+  pg.ride.hidden = false;
+  pg.ride.scrollTop = 0;
+}
+function fillRide() {
+  const wkOn = !!workouts.current();
+  setText(pg.rideSub, workouts.label());
+  pg.rideCoach.checked = settings.voice === 'coach';
+  pg.rideWarn.checked = settings.rideWarnings !== false;
+  pg.rideNext.checked = settings.rideNext !== false;
+  for (const r of pg.ride.querySelectorAll('[data-wk]')) r.hidden = !wkOn;
+  pg.rideRec.checked = !!settings.rideRecord;
+  pg.rideRecRow.hidden = !!ncam && !ncam.canRecord();
+  pg.rideRidersRow.hidden = !ridersAvailable();
+  pg.rideRiders.checked = settings.riders !== false;
+  pg.rideBoardRow.hidden = !els.boardBtn || els.boardBtn.closest('[hidden]') !== null;
+  setText(pg.rideBoardText, els.boardStatusText?.textContent || 'Not connected');
+  setText(pg.rideBoardBtn, els.boardBtn?.textContent.startsWith('Disconnect') ? 'Disconnect' : 'Connect');
+  setText(pg.rideGoLabel, cameraOn() ? 'Done' : 'Turn on camera');
+}
+pg.homeNewBtn.addEventListener('click', () => workouts.newWorkout());
+pg.homeManageBtn.addEventListener('click', () => workouts.openList());
+pg.rideBack.addEventListener('click', showHome);
+pg.rideCoach.addEventListener('change', () => {
+  settings.voice = pg.rideCoach.checked ? 'coach' : 'auto';
+  announcer.mode = settings.voice; save();
+});
+pg.rideWarn.addEventListener('change', () => { settings.rideWarnings = pg.rideWarn.checked; save(); });
+pg.rideNext.addEventListener('change', () => { settings.rideNext = pg.rideNext.checked; save(); });
+pg.rideRec.addEventListener('change', () => { settings.rideRecord = pg.rideRec.checked; save(); renderStartLabel(); });
+pg.rideRiders.addEventListener('change', () => { settings.riders = pg.rideRiders.checked; save(); });
+pg.rideBoardBtn.addEventListener('click', () => { els.boardBtn.click(); setTimeout(fillRide, 1500); });
+pg.rideMoreBtn.addEventListener('click', () => els.settingsBtn.click());
+pg.rideGoBtn.addEventListener('click', () => {
+  pg.ride.hidden = true;
+  if (cameraOn()) return;
+  els.intro.hidden = false; // shows the camera's errors, if any; hidden once it runs
+  startCamera();
+});
+/** The ride's voice switches, over the workout's own voice settings. */
+function rideDef(def) {
+  const off = {};
+  if (settings.rideWarnings === false) off.deviation = false;
+  if (settings.rideNext === false) Object.assign(off, { nextInterval: false, minutesLeft: false, lapsCountdown: false });
+  if (!Object.keys(off).length) return def;
+  const quiet = (st) => (st.kind === 'set' ? { ...st, intervals: st.intervals.map(quiet) } : { ...st, voice: { ...st.voice, ...off } });
+  return { ...def, voice: { ...def.voice, ...off }, intervals: def.intervals.map(quiet) };
+}
+/** Start timing, or Record + time when Ride settings asks for video. */
+const recordsRide = () => !!settings.rideRecord && !(ncam && !ncam.canRecord());
+function renderStartLabel() {
+  if (isActive()) return;
+  els.startLabel.textContent = recordsRide() ? 'Start + record' : 'Start timing';
+}
+workouts.renderHome();
 
 // ---------- timing sessions (kept in IndexedDB as they go) ----------
 let session = null;          // the session being timed
@@ -516,7 +589,7 @@ function setState(s) {
   [...els.statusSteps.children].forEach((i, k) => i.classList.toggle('on', k < st.step));
   const active = isActive();
   disarm(els.startBtn, () => {});
-  els.startLabel.textContent = active ? (recorder ? 'Stop recording' : 'Stop') : 'Start timing';
+  els.startLabel.textContent = active ? (recorder ? 'Stop recording' : 'Stop') : recordsRide() ? 'Start + record' : 'Start timing';
   els.startIcon.setAttribute('href', active ? '#i-stop' : '#i-play');
   els.startBtn.className = active ? 'btn main stop' : 'btn main primary full';
   els.actions.classList.toggle('timing', active);
@@ -963,6 +1036,7 @@ els.startBtn.addEventListener('click', async () => {
     if (second) stopTiming();
     return;
   }
+  if (recordsRide()) { els.recBtn.click(); return; }
   startTiming();
 });
 

@@ -140,6 +140,14 @@ section "Blocks, like Pacemaker's track builder".
 - `#pm=` plans become a workout (`workoutFromPlan`), picked by default and
   savable; "No workout" in the list brings back the old plan strip.
 
+- Opening flow: `#home` (list, `renderHome` in workoutView.js; Free riding
+  card `#homeFree`) → builder (Ride with these numbers / Save / Save as new)
+  → `#ride` Ride settings (`fillRide`, `rideDef` turns off warnings or next
+  block/countdown for the ride; `settings.rideRecord` makes Start record)
+  → Turn on camera. The old intro shows only for camera errors.
+  `scripts/screenshot.mjs --click cameraBtn` still works (it goes through
+  Free riding).
+
 Not done yet:
 - A workout running across a page reload is not resumed (the session and
   its taps are saved, so it could be; prime the VoiceQueue with the old cues).

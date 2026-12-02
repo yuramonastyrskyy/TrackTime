@@ -1,7 +1,8 @@
 // Workouts on screen: the Workout card in Set up, the workout list, the
-// Pacemaker-style builder (blocks, rests, repeats, drag to reorder), the save
-// choice, the running workout strip and controls, Edit last lap, and the
-// intervals in the summary. The rules live in js/workout.js and
+// opening page (every workout + Free riding), the Pacemaker-style builder
+// (blocks, rests, repeats, drag to reorder) with Ride / Save / Save as new,
+// the running workout strip and controls, Edit last lap, and the intervals in
+// the summary. The rules live in js/workout.js and
 // js/workoutEngine.js; app.js keeps the events and calls render().
 //
 // The builder works like Pacemaker's track builder (docs/workouts.md):
@@ -206,7 +207,7 @@ export function initWorkouts(ctx) {
     list: $('wkList'), listBody: $('wkListBody'), newBtn: $('wkNewBtn'),
     edit: $('wkEdit'), editTitle: $('wkEditTitle'), editName: $('wkName'), blocks: $('wkBlocks'), sumName: $('wkSumName'), sumMeta: $('wkSumMeta'),
     sumChart: $('wkSumChart'), editErr: $('wkErr'), saveBtn: $('wkSaveBtn'), addRow: $('wkAddRow'), dragHint: $('wkDragHint'),
-    choice: $('wkChoice'), choiceTitle: $('wkChoiceTitle'), choiceList: $('wkChoiceList'),
+    rideBtn: $('wkRideBtn'), saveNewBtn: $('wkSaveNewBtn'),
     lapEdit: $('lapEdit'), lapEditTitle: $('lapEditTitle'), lapEditVal: $('lapEditVal'), lapEditWas: $('lapEditWas'), lapEditSave: $('lapEditSave'),
     lapEditDown: $('lapEditDown'), lapEditUp: $('lapEditUp'),
   };
@@ -239,13 +240,13 @@ export function initWorkouts(ctx) {
     els.card.hidden = !show || !def;
     els.pick.hidden = !show || !!def;
     if (!def) return;
-    els.cardName.textContent = def.name + (current.source === 'session' ? ' (this session)' : current.source === 'plan' ? ' (Pacemaker)' : '');
+    els.cardName.textContent = def.name + (current.source === 'session' ? ' (changed for today)' : current.source === 'plan' ? ' (Pacemaker)' : '');
     els.cardMeta.textContent = workoutMeta(def);
     els.cardChart.innerHTML = profileSvg(def, 40);
     els.cardLine.textContent = def.intervals.map((st) => (st.kind === 'set' ? `${st.times}× (${st.intervals.length} blocks)` : intervalLine(st))).join(' · ');
   }
-  els.cardChange.addEventListener('click', openList);
-  els.pick.addEventListener('click', openList);
+  els.cardChange.addEventListener('click', () => ctx.onHome?.());
+  els.pick.addEventListener('click', () => ctx.onHome?.());
 
   // ----- list -----
   let menuOpen = null, renaming = null;
@@ -337,7 +338,7 @@ export function initWorkouts(ctx) {
     editing = what;
     const src = what.preset ?? what.def ?? null;
     form = src ? toForm(src) : { name: '', voice: {}, steps: [newRide()] };
-    els.editTitle.textContent = src ? 'Edit workout' : 'New workout';
+    els.editTitle.textContent = src ? src.name : 'New workout';
     els.editName.value = form.name;
     els.editErr.hidden = true;
     renderBlocks();
@@ -592,55 +593,87 @@ export function initWorkouts(ctx) {
     renderSummary();
   }
 
-  // ----- save -----
+  // ----- ride / save (builder footer) -----
+  // The builder opens straight from the workout list: ride these numbers
+  // now (a saved workout stays as it was), or Save / Save as new first.
+  function formWorkout() {
+    const r = fromForm(form);
+    if (r.error) { els.editErr.textContent = r.error; els.editErr.hidden = false; els.editErr.scrollIntoView({ block: 'nearest' }); return null; }
+    els.editErr.hidden = true;
+    return r.workout;
+  }
+  const savedOne = () => (editing.preset ? getPreset(book, editing.preset.id) : null);
+  els.rideBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    const w = formWorkout();
+    if (!w) return;
+    const saved = savedOne();
+    none = false;
+    if (saved && !isChanged({ ...w, id: saved.id }, saved)) {
+      const r = selectPreset(book, saved.id); if (!r.error) { book = r.book; save(); }
+      current = null; refreshCurrent();
+    } else if (editing.plan && plan && !isChanged({ ...w, id: plan.id ?? 'plan' }, { ...plan, id: plan.id ?? 'plan' })) {
+      current = { def: sessionCopy({ ...plan, id: plan.id ?? 'plan' }), presetId: null, source: 'plan' };
+    } else {
+      current = { def: { ...w, id: null }, presetId: saved?.id ?? null, source: editing.plan ? 'plan' : 'session' };
+    }
+    els.edit.close();
+    ctx.onChange();
+    ctx.onRide?.();
+  });
   els.saveBtn.addEventListener('click', (e) => {
     e.preventDefault();
-    const r = fromForm(form);
-    if (r.error) { els.editErr.textContent = r.error; els.editErr.hidden = false; return; }
-    els.editErr.hidden = true;
-    const w = r.workout;
-    if (editing.preset) {
-      const saved = getPreset(book, editing.preset.id);
-      if (saved && !isChanged({ ...w, id: saved.id }, saved)) { els.edit.close(); return; }
-      askChoice(w, saved);
-    } else if (editing.def) askChoice(w, null);
-    else {
-      const c = createPreset(book, w);
-      if (c.error) { els.editErr.textContent = c.error; els.editErr.hidden = false; return; }
-      book = c.book; save(); none = false; current = null; refreshCurrent();
-      els.edit.close();
-      ctx.showToast(`Saved: ${getPreset(book, c.id).name}`);
-      ctx.onChange();
-    }
+    const w = formWorkout();
+    if (!w) return;
+    const saved = savedOne();
+    if (saved) {
+      if (!isChanged({ ...w, id: saved.id }, saved)) { ctx.showToast('No changes to save', 'info'); return; }
+      const o = overwritePreset(book, saved.id, w);
+      if (o.error) { els.editErr.textContent = o.error; els.editErr.hidden = false; return; }
+      book = o.book; save();
+      editing = { preset: getPreset(book, saved.id) };
+      ctx.showToast(`Saved: ${saved.name}`);
+    } else saveNew(w);
+    ctx.onChange();
   });
-  function askChoice(w, saved) {
-    els.choiceTitle.textContent = saved ? `Save changes to ${saved.name}?` : 'Save this workout?';
-    const opts = [
-      ['This session only', saved ? `Ride the changed version now; ${saved.name} stays as it was` : 'Ride it now without saving it', () => {
-        none = false; current = { def: { ...w, id: null }, presetId: saved?.id ?? null, source: 'session' };
-      }],
-    ];
-    if (saved) opts.push([`Overwrite ${saved.name}`, 'Replace the saved workout', () => {
-      const o = overwritePreset(book, saved.id, w); if (o.error) return o;
-      book = o.book; save(); none = false; current = null; refreshCurrent();
-    }]);
-    opts.push(['Save as new', 'Keep both; the new one is selected', () => {
-      const c = createPreset(book, w); if (c.error) return c;
-      book = c.book; save(); none = false; current = null; refreshCurrent();
-    }]);
-    els.choiceList.replaceChildren(...opts.map(([title, sub, fn], i) => {
-      const b = h('button', `wk-choice${i === 0 ? ' pri' : ''}`);
-      b.type = 'button';
-      b.append(h('b', null, title), h('span', null, sub));
-      b.addEventListener('click', () => {
-        const err = fn();
-        if (err?.error) { ctx.showToast(err.error, 'info'); return; }
-        els.choice.close(); els.edit.close(); ctx.onChange();
-      });
-      return b;
-    }));
-    els.choice.showModal();
+  els.saveNewBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    const w = formWorkout();
+    if (w) { saveNew(w); ctx.onChange(); }
+  });
+  function saveNew(w) {
+    const c = createPreset(book, w);
+    if (c.error) { els.editErr.textContent = c.error; els.editErr.hidden = false; return; }
+    book = c.book; save();
+    const p = getPreset(book, c.id);
+    editing = { preset: p };
+    form.name = p.name; els.editName.value = p.name;
+    els.editTitle.textContent = p.name;
+    renderSummary();
+    ctx.showToast(`Saved: ${p.name}`);
   }
+
+  // ----- the opening page: every workout, and Free riding -----
+  function renderHome() {
+    const card = (title, sub, chartOf, onOpen, pill) => {
+      const b = h('button', 'home-card');
+      b.type = 'button';
+      const top = h('span', 'home-top');
+      top.append(h('b', null, title), pill ? h('span', 'home-pill', pill) : h('span', 'home-go', '›'));
+      b.append(top, h('small', null, sub));
+      if (chartOf) { const c = h('span', 'wk-chart'); c.innerHTML = profileSvg(chartOf, 32); b.append(c); }
+      b.addEventListener('click', onOpen);
+      return b;
+    };
+    const free = card('Free riding', 'Lap times only, no plan', null, () => { none = true; current = null; ctx.onChange(); ctx.onRide?.(); }, 'No plan');
+    free.id = 'homeFree';
+    const rows = [free];
+    if (plan) rows.push(card(plan.name, `From Pacemaker · ${workoutMeta(plan)}`, plan, () => openBuilder({ def: plan, plan: true })));
+    if (book.presets.length) rows.push(h('h3', 'group-h', 'Saved workouts'));
+    for (const p of book.presets) rows.push(card(p.name, workoutMeta(p), p, () => openBuilder({ preset: p })));
+    $('homeList').replaceChildren(...rows);
+  }
+  els.edit.addEventListener('close', () => ctx.onChange());
 
   // ----- Edit last lap -----
   let lapEditing = null;
@@ -681,7 +714,12 @@ export function initWorkouts(ctx) {
       ctx.onChange();
     },
     openLapEdit,
-    closeAll() { for (const d of [els.list, els.edit, els.choice]) if (d.open) d.close(); },
+    closeAll() { for (const d of [els.list, els.edit]) if (d.open) d.close(); },
+    renderHome,
+    openList,
+    newWorkout: () => openBuilder({}),
+    /** Name of what the next Start rides, for the Ride settings page. */
+    label: () => (current?.def ? current.def.name + (current.source === 'session' ? ' (changed for today)' : '') : 'Free riding'),
   };
 }
 

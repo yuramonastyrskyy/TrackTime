@@ -81,7 +81,9 @@ try {
   await page.goto(base + hash, { waitUntil: 'load' });
   await page.waitForTimeout(300);
   for (const id of clicks) {
-    try { await page.locator(`#${id}`).click({ timeout: 5000 }); } catch {
+    // The app opens on the workout list: cameraBtn means Free riding, then Turn on camera.
+    const ids = id === 'cameraBtn' && !(await page.locator('#cameraBtn').isVisible()) ? ['homeFree', 'rideGoBtn'] : [id];
+    try { for (const one of ids) await page.locator(`#${one}`).click({ timeout: 5000 }); } catch {
       errors.push(`could not tap #${id} (not visible?)`);
       break;
     }
