@@ -62,6 +62,7 @@ dependencies {
     implementation "androidx.camera:camera-camera2:$cameraxVersion"
     implementation "androidx.camera:camera-lifecycle:$cameraxVersion"
     implementation "androidx.camera:camera-view:$cameraxVersion"
+    implementation "androidx.camera:camera-video:$cameraxVersion"
     // Rider identification models (assets/riders): detector + re-ID.
     implementation "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
     testImplementation "junit:junit:$junitVersion"

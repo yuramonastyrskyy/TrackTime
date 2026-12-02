@@ -6,7 +6,7 @@ import { Announcer } from './speech.js';
 import { GLSampler } from './glsampler.js';
 import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF } from './photofinish.js';
 import { PhotoFinishViewer } from './finishView.js';
-import { SessionRecorder, store, formatBytes } from './recorder.js';
+import { SessionRecorder, NativeSessionRecorder, store, formatBytes } from './recorder.js';
 import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
 import { LapBoard, boardSupported } from './board.js';
 import { planFromHash, planToHash, planProgress, boardParts, bandTag, summarize } from './plan.js';
@@ -369,7 +369,7 @@ function setState(s) {
   els.startIcon.setAttribute('href', active ? '#i-stop' : '#i-play');
   els.startBtn.className = active ? 'btn main stop' : 'btn main primary full';
   els.actions.classList.toggle('timing', active);
-  els.recBtn.hidden = active || !!ncam; // Record + time stays in the browser for now
+  els.recBtn.hidden = active || (!!ncam && !ncam.canRecord()); // app: version 6+, not slow-motion
   els.settingsBtn.className = active ? 'btn main icon ghost' : 'btn ghost';
   els.markBtn.hidden = !(active && recorder);
   els.sendBtn.hidden = active || !lastSession?.laps.length;
@@ -607,6 +607,14 @@ function onNativeTick(now) {
     if (riderRun && session) pollRiders(lastFrameT);
     els.fps.textContent = `${i.fps || 0} fps · app${resting ? ' · rest' : ''}`;
     if (els.settings.open) fillCamera(i);
+    if (recorder) {
+      recorder.log('second', {
+        fps: i.fps || 0, dropped: i.dropped || 0, detFrames: sec.frames, track: +sec.track.toFixed(3), apron: +sec.apron.toFixed(3),
+        learning: !!detector?.learning, ...(resting ? { resting: true } : {}),
+      });
+      sec = { frames: 0, track: 0, apron: 0 };
+      showRecInfo();
+    }
   }
   if (detector && frames.length) {
     for (const f of frames) {
@@ -1745,6 +1753,7 @@ els.countSingles.addEventListener('change', () => {
 });
 
 els.recBtn.addEventListener('click', async () => {
+  if (ncam) { startNativeRecording(); return; }
   if (!stream || !els.video.videoWidth || recorder) return;
   if (!('MediaRecorder' in window)) {
     els.lapInfo.textContent = 'This browser cannot record video. Update the phone, or use Start timing.';
@@ -1794,6 +1803,42 @@ els.recBtn.addEventListener('click', async () => {
   }
 });
 
+// Record + time in the Android app: the app films 720p at the timing rate
+// (60 fps) into Movies/TrackTime; the log is kept here as in the browser.
+async function startNativeRecording() {
+  if (recorder || !ncam || !vidW()) return;
+  announcer.unlock(); // keep this inside the tap
+  els.recBtn.disabled = true;
+  els.lapInfo.textContent = 'Starting the video…';
+  try {
+    const i = ncam.info();
+    recorder = new NativeSessionRecorder(native, {
+      settings: { ignoreSec: settings.ignoreSec, decimals: settings.decimals, voice: settings.voice, recordSound: false, restBetweenLaps: settings.restBetweenLaps !== false },
+      line: settings.line,
+      tuning: detectorTuning(),
+      camera: { app: true, fps: i.fpsTarget, ranges: i.fpsRanges, exposureNs: i.exposureNs, iso: i.iso, mode: i.mode },
+      video: { width: vidW(), height: vidH() },
+      screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
+      userAgent: navigator.userAgent,
+      timeNote: 'Filmed by the Android app. ms = milliseconds since Record + time was tapped; each part\'s startMs comes from the app '
+        + '(about ±0.05 s). part_time_s = seconds into that video part. frameT = camera sensor clock (ms); lap times are differences of frameT.',
+    }, partMinutesOverride());
+    recorder.onchange = showRecInfo;
+    await recorder.start(); // restarts the camera for a moment with the video added
+    if (!recorder.recording) throw new Error(recorder.rec.problems.map((p) => p.msg).join('; ') || 'video did not start');
+    ncam.snapshot().then((b) => b && snapshotSetup(b)).then((b) => b && recorder?.setSetupImage(b));
+    if (!startTiming()) { await stopRecording({ show: false }); return; }
+    showRecInfo();
+  } catch (e) {
+    els.lapInfo.textContent = `Recording did not start (${e?.message || e}). You can still use Start timing.`;
+    if (recorder) { try { await recorder.stop(); } catch { /* ignored */ } }
+    recorder = null;
+    els.recInfo.hidden = true;
+  } finally {
+    els.recBtn.disabled = false;
+  }
+}
+
 // ?part=0.5 makes video parts 30 s long, for testing the switch between parts.
 function partMinutesOverride() {
   const v = Number(new URLSearchParams(location.search).get('part'));
@@ -1832,14 +1877,17 @@ async function stopRecording({ show = true } = {}) {
   const rec = await r.stop();
   stopMic();
   if (show) openRecordings(rec.id, r.memChunks);
-  setCameraFps(wantedFps());
+  if (!ncam) setCameraFps(wantedFps());
 }
 
-async function snapshotSetup() {
+/** Setup photo with the line drawn in: from the video, or from a JPEG the app took. */
+async function snapshotSetup(jpeg = null) {
   try {
-    const v = els.video, s = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+    const v = jpeg ? await createImageBitmap(jpeg) : els.video;
+    const vw = jpeg ? v.width : v.videoWidth, vh = jpeg ? v.height : v.videoHeight;
+    const s = Math.min(1, 1280 / Math.max(vw, vh));
     const c = document.createElement('canvas');
-    c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s);
+    c.width = Math.round(vw * s); c.height = Math.round(vh * s);
     const g = c.getContext('2d');
     g.drawImage(v, 0, 0, c.width, c.height);
     const a = { x: settings.line.top.x * c.width, y: settings.line.top.y * c.height };

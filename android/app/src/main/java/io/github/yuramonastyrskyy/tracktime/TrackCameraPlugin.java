@@ -88,7 +88,7 @@ import java.util.concurrent.Executors;
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
 public class TrackCameraPlugin extends Plugin {
 
-    static final int VERSION = 5; // 2: rider identification (riders*); 3: info().highSpeed; 4: rider colour features v2 (fv); 5: start({slowmo}), info().mode
+    static final int VERSION = 6; // 6: Record + time (rec*, saveFile, snap*); 2: rider identification (riders*); 3: info().highSpeed; 4: rider colour features v2 (fv); 5: start({slowmo}), info().mode
     static final int PERM_CODE = 7101;
     private static final int MAX_QUEUE = 360; // 3 s at 120 fps if the page stops pulling
 
@@ -99,6 +99,12 @@ public class TrackCameraPlugin extends Plugin {
     private ProcessCameraProvider provider;
     private Camera camera;
     private ImageAnalysis analysis;
+    private Preview preview;
+    private CameraSelector backSel;
+    private ClipRecorder clips;          // Record + time (video parts), while bound
+    private int recBitrate = 6_000_000;  // 720p60: about 45 MB a minute
+    private volatile boolean snapWanted = false;
+    private volatile byte[] snapJpeg = null;
     private boolean running = false;
     private String error = null;
     private String permission = "prompt";
@@ -251,7 +257,7 @@ public class TrackCameraPlugin extends Plugin {
                 lastAeState = res.get(CaptureResult.CONTROL_AE_STATE);
             }
         });
-        Preview preview = pb.build();
+        preview = pb.build();
 
         ImageAnalysis.Builder ab = new ImageAnalysis.Builder()
             .setResolutionSelector(sel)
@@ -265,7 +271,8 @@ public class TrackCameraPlugin extends Plugin {
         showPreview();
         preview.setSurfaceProvider(previewView.getSurfaceProvider());
         provider.unbindAll();
-        camera = provider.bindToLifecycle(getActivity(), back.getCameraSelector(), preview, analysis);
+        backSel = back.getCameraSelector();
+        camera = provider.bindToLifecycle(getActivity(), backSel, preview, analysis);
         running = true;
         locked = false;
         applyLock(); // the nudge, if any, as compensation
@@ -361,10 +368,67 @@ public class TrackCameraPlugin extends Plugin {
         if (analysis != null && previewView.getDisplay() != null) {
             analysis.setTargetRotation(previewView.getDisplay().getRotation());
         }
+        if (clips != null) clips.setRotation(displayRotation());
+    }
+
+    private int displayRotation() {
+        return previewView != null && previewView.getDisplay() != null ? previewView.getDisplay().getRotation() : Surface.ROTATION_0;
+    }
+
+    // ---------- Record + time ----------
+    // The video use case is bound only while recording, so timing without it
+    // runs exactly as before. Binding it restarts the camera for a moment;
+    // the page starts timing (and learns the empty line) after that.
+
+    /** Main thread. Binds preview + analysis (+ video). False if the video could not be bound. */
+    private boolean rebind(boolean withVideo) {
+        if (provider == null || backSel == null || preview == null || analysis == null || hs != null) return false;
+        provider.unbindAll();
+        boolean ok = true;
+        try {
+            if (withVideo) {
+                camera = provider.bindToLifecycle(getActivity(), backSel, preview, analysis,
+                    clips.makeUseCase(fpsRange, recBitrate, displayRotation()));
+            } else {
+                camera = provider.bindToLifecycle(getActivity(), backSel, preview, analysis);
+            }
+        } catch (Exception e) {
+            ok = false;
+            if (clips != null) clips.fail("camera could not film and time at once: " + e.getMessage());
+            provider.unbindAll();
+            camera = provider.bindToLifecycle(getActivity(), backSel, preview, analysis);
+        }
+        applyLock();
+        return ok;
+    }
+
+    private void recStart(String name, double minutes, int bitrate) {
+        if (clips == null) clips = new ClipRecorder(getContext());
+        if (!ClipRecorder.supported()) { clips.fail("recording needs Android 10 or newer"); return; }
+        if (hs != null) { clips.fail("no recording in slow-motion mode"); return; }
+        if (!running || camera == null) { clips.fail("camera is off"); return; }
+        if (clips.busy()) return;
+        if (bitrate > 0) recBitrate = bitrate;
+        if (rebind(true)) clips.start(name, minutes);
+    }
+
+    private void recStop() {
+        if (clips == null) return;
+        clips.stop();
+        // Drop the video stream once the last part is written.
+        final long until = SystemClock.elapsedRealtime() + 10_000;
+        Runnable check = new Runnable() {
+            @Override public void run() {
+                if (clips.busy() && SystemClock.elapsedRealtime() < until) { getBridge().getWebView().postDelayed(this, 200); return; }
+                if (running && hs == null && clips.useCase() != null) rebind(false);
+            }
+        };
+        getBridge().getWebView().postDelayed(check, 200);
     }
 
     private void stopCamera() {
         getActivity().runOnUiThread(() -> {
+            if (clips != null) clips.stop();
             if (provider != null) provider.unbindAll();
             camera = null;
             stopSlowmo();
@@ -573,6 +637,13 @@ public class TrackCameraPlugin extends Plugin {
                 out[i] = p < lim ? buf.get(p) : 0;
             }
             if (ridersOn) riderFrame(imageSource(image, rot), ts);
+            if (snapWanted) {
+                // Setup photo for a recording: this frame, upright, half size.
+                snapWanted = false;
+                int[] size = new int[2];
+                byte[] rgb = toRgbHalf(image, rot, size);
+                snapJpeg = jpeg(rgb, size[0], size[1]);
+            }
             deliver(ts, out);
         } catch (Exception e) {
             error = "frame: " + e;
@@ -1054,6 +1125,59 @@ public class TrackCameraPlugin extends Plugin {
 
         @JavascriptInterface
         public String fpsRangesText() { return fpsRanges; }
+
+        // ---------- Record + time ----------
+
+        /** Whether this phone and camera mode can record (Android 10+, not slow-motion). */
+        @JavascriptInterface
+        public boolean recSupported() { return ClipRecorder.supported() && hs == null; }
+
+        /** options: {"name":"tracktime-2026-12-03_1810","partMinutes":10,"bitrate":6000000}. Poll recInfo(). */
+        @JavascriptInterface
+        public void recStart(String options) {
+            String name; double minutes; int bitrate;
+            try {
+                JSONObject o = new JSONObject(options == null || options.isEmpty() ? "{}" : options);
+                name = o.optString("name", "tracktime");
+                minutes = o.optDouble("partMinutes", 10);
+                bitrate = o.optInt("bitrate", 0);
+            } catch (Exception e) { name = "tracktime"; minutes = 10; bitrate = 0; }
+            final String n = name; final double m = minutes; final int b = bitrate;
+            getActivity().runOnUiThread(() -> TrackCameraPlugin.this.recStart(n, m, b));
+        }
+
+        @JavascriptInterface
+        public void recStop() { getActivity().runOnUiThread(TrackCameraPlugin.this::recStop); }
+
+        /** {"state":"off|starting|recording|stopping|error","error","folder","rtEpochOffsetMs","parts":[{n,name,uri,startRt,durMs,bytes,done,error}]} */
+        @JavascriptInterface
+        public String recInfo() {
+            ClipRecorder c = clips;
+            return c == null ? "{\"state\":\"off\",\"parts\":[]}" : c.info();
+        }
+
+        /** Saves a file (base64) into Download/TrackTime; returns where, or "" on failure. */
+        @JavascriptInterface
+        public String saveFile(String name, String mime, String base64) {
+            try {
+                return ClipRecorder.saveDownload(getContext(), name, mime, Base64.decode(base64, Base64.DEFAULT));
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        /** Asks for a JPEG of the next frame; collect it with snapTake(). */
+        @JavascriptInterface
+        public void snapRequest() { snapJpeg = null; snapWanted = true; }
+
+        /** The requested frame as base64 JPEG, or "" while not ready. */
+        @JavascriptInterface
+        public String snapTake() {
+            byte[] j = snapJpeg;
+            if (j == null) return "";
+            snapJpeg = null;
+            return Base64.encodeToString(j, Base64.NO_WRAP);
+        }
 
         /** options: {"line":[topU,topV,innerU,innerV],"every":2}. Starts rider identification (models load in the background). */
         @JavascriptInterface

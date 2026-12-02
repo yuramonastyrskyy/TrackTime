@@ -136,11 +136,17 @@ function renderSession(rec, files) {
   const laps = rec.log.events.filter((e) => e.type === 'lap').length;
   const marks = rec.log.events.filter((e) => e.type === 'mark').length;
   const videos = files.filter((f) => f.type.startsWith('video/'));
-  const total = videos.reduce((n, f) => n + f.size, 0);
-  const meta = textP(`${videos.length} ${videos.length === 1 ? 'part' : 'parts'} · ${formatDuration(lastMs)} · ${formatBytes(total)} · ${marks} ${marks === 1 ? 'mark' : 'marks'}${laps ? ` · ${laps} laps` : ''}`, 'meta');
+  const onPhone = rec.where === 'phone' ? rec.parts.filter((p) => p.bytes > 0) : [];
+  const total = videos.reduce((n, f) => n + f.size, 0) + onPhone.reduce((n, p) => n + p.bytes, 0);
+  const partCount = videos.length + onPhone.length;
+  const meta = textP(`${partCount} ${partCount === 1 ? 'part' : 'parts'} · ${formatDuration(lastMs)} · ${formatBytes(total)} · ${marks} ${marks === 1 ? 'mark' : 'marks'}${laps ? ` · ${laps} laps` : ''}`, 'meta');
   box.append(h, meta);
   if (!rec.endedAt) box.append(warnP('Stopped unexpectedly. Everything up to then is saved.'));
   for (const p of rec.problems || []) box.append(warnP(p.msg));
+  if (onPhone.length) {
+    // Filmed by the Android app: the videos are files on the phone already.
+    box.append(textP(`Video in ${rec.folder || 'Movies/TrackTime'} on this phone (Gallery, or the Files app): ${onPhone.map((p) => p.file).join(', ')}. Connect the phone to a computer by USB to copy them.`, 'meta'));
+  }
   for (const f of videos) {
     const part = f.name.match(/part(\d+)/)?.[1];
     box.append(fileButton(`Save video${part ? ` part ${part}` : ''}`, formatBytes(f.size), [f]));
@@ -169,6 +175,8 @@ function fileButton(label, size, files) {
   b.addEventListener('click', () => {
     shareOrDownload(files).then((how) => {
       if (how === 'shared' || how === 'downloaded') { b.classList.add('saved'); sz.textContent = size ? `${size} ✓` : 'Saved ✓'; }
+      if (how === 'saved') { b.classList.add('saved'); sz.textContent = 'In Download/TrackTime ✓'; }
+      if (how === 'partly' || how === 'failed') sz.textContent = how === 'partly' ? 'Some files not saved' : 'Not saved';
     });
   });
   return b;
