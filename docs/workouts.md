@@ -4,7 +4,7 @@ The rules for coach workouts (named, ordered intervals with targets, voice and
 transitions). Sources: the Velodrome PRD and Technical Implementation Brief
 (v1.0), the product owner's addendum on D1, D2 and voice settings, and the
 answers to the open questions (all 2026-12-02). Where they differ, the later
-one wins. Code: `js/workout.js` (model) and, from phase 3, the workout engine.
+one wins. Code, status and next steps: [workouts-handoff.md](workouts-handoff.md).
 
 Nothing here changes video lap detection or the existing stopwatch.
 
