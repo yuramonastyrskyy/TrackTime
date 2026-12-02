@@ -17,6 +17,7 @@ It runs in the phone's browser on iPhone and Android, works offline after the fi
 Tips:
 - Keep the phone plugged into a power bank. The app keeps the screen on while timing.
 - **Settings → Rest between laps** (on by default): after each lap the app stops analysing the line until 1.5 s before the ignore time ends, which saves most of the detection work and keeps the phone cooler. The camera and any recording keep running, so nothing has to restart. Turn it off if you want every crossing in the log, including the team behind.
+- A lap shorter than the ignore time (14 s by default, **Settings → Ignore the line after each lap**) can't be counted, because that crossing falls inside the window.
 - If a lap was wrong (for example someone stepped onto the line), tap **Undo** (left of the lap times) twice: the first tap shows which lap it will remove.
 - **Stop**, **Undo**, **Clear laps**, closing a plan and deleting a session or recording all take two taps within 3 seconds, so a brush with a glove does nothing.
 - After **Stop**, a summary shows the best and average lap (long rest laps left out) and a bar per lap.

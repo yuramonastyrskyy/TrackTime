@@ -1,0 +1,85 @@
+# Workouts: confirmed rules
+
+The rules for coach workouts (named, ordered intervals with targets, voice and
+transitions). Sources: the Velodrome PRD and Technical Implementation Brief
+(v1.0), the product owner's addendum on D1, D2 and voice settings, and the
+answers to the open questions (all 2026-12-02). Where they differ, the later
+one wins. Code: `js/workout.js` (model) and, from phase 3, the workout engine.
+
+Nothing here changes video lap detection or the existing stopwatch.
+
+## Times, targets and the shorthand
+
+- All times are whole milliseconds. The coach enters the **full** target lap
+  time (24.0 s). It is the only source for timing, comparing and
+  interpolating.
+- The **shorthand** ("4.0") is for showing and saying only: round the time to
+  tenths half up, then keep the units digit and the tenths digit.
+  24.51 → 4.5, 24.55 → 4.6, 16.5 → 6.5, 26.5 → 6.5, 19.98 → 0.0, 27.0 → 7.0.
+  There is no fixed offset (no "+20 s") anywhere.
+- **Targets** (steady target, progressive start and end): 15.0–27.0 s
+  inclusive, one decimal. Anything else is refused with a message, never
+  clamped or rounded. The range applies only to workouts entered in
+  TrackTime, not to Pacemaker link plans.
+- **Tolerance**: 0.0–5.0 s, one decimal. Empty means no deviation warnings.
+- **Measured laps** have no range: 14.0 s and 28.0 s laps are recorded as they
+  are. The existing ignore window (14 s by default, Settings) still applies,
+  so a lap faster than it cannot be counted, automatically or by hand.
+
+## Pace and deviation
+
+- **Current pace** is the latest valid completed lap in shorthand. No
+  averaging. Every recorded lap is valid (there is no break rule in
+  workouts).
+- **Deviation**: each lap on its own, raw time against the full target. Out
+  only when |lap − target| > tolerance; both edges are inside (24.0 ± 0.5:
+  23.50 and 24.50 ok, 23.49 and 24.51 out). Every out-of-tolerance lap gives
+  its own warning, also several in a row.
+- **Progressive intervals** produce no deviation events at all.
+- Warning, for target 24.0 ± 0.5 and a 23.2 lap:
+  «Три-два. Поточний темп три-два. Треба чотири-нуль!» A 23.8 lap: «Три-вісім.»
+
+## Voice
+
+- Ukrainian. A lap call is the two shorthand digits, in the coach's recorded
+  clips (`audio/coach/00…99`). Her own pronunciation stays («ноль», not
+  «нуль»); the written form in documents does not change the clips.
+- Lap time comes before the next interval's instruction.
+- **Settings**: a workout sets defaults, an interval may override any of
+  them, without changing the workout's defaults. Features, each on unless
+  switched off: lap time, deviation warnings, upcoming interval, minutes
+  left, laps countdown, completion, custom phrases.
+- **Mute** silences audio only and beats every setting. Laps, pace,
+  deviation, timers, progression, forecasts, transitions and completion all
+  carry on unchanged. Nothing said while muted is replayed after unmuting.
+
+## Warm-up (Розминка), the default preset
+
+| Interval | Length | Position | Type | Target | Tolerance |
+|---|---|---|---|---|---|
+| 1 | 10 min | Corridor | Steady | 24.0 s | ±0.5 s |
+| 2 | 10 min | Below blue | Steady | 24.5 s | none |
+| 3 | 5 min | Corridor | Progressive | 23.0 → 20.0 s, final countdown | — |
+
+## Other settled decisions
+
+- The workout clock starts at the first crossing. Interval lengths are
+  minimums: an interval ends at the first accepted crossing at or after it.
+- Progression is linear over active time from the interval's first recorded
+  lap, frozen during pause, and reaches its end by the interval's minimum
+  length. Ramps across a tens boundary (23.0 → 19.0) are not needed yet.
+- Manual and automatic events for one crossing count once: window
+  clamp(0.25 × expected lap, 1.5 s, 5 s); the automatic (frame) time wins;
+  a manual lap is announced at once.
+- Undo or edit only the latest lap, before the next crossing; either may roll
+  back a transition that lap caused.
+- After resume, the first crossing restarts the lap with no lap recorded.
+- Forecasts use the mean of the last 3 laps. If the one-lap-ahead warning is
+  missed, the next instruction is said at the transition, after the lap call.
+- The countdown only moves forward: no repeats; if several thresholds pass at
+  once, only the latest is said. Minutes on the clock, laps at crossings.
+- Finish takes two taps; the summary includes the unfinished interval, marked
+  partial.
+- Pacemaker link plans stay; one plan or workout is active at a time.
+- New coach phrases are generated in her cloned voice, each approved before
+  use.
