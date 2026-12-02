@@ -333,6 +333,15 @@ export class LapCounter {
     this.startTime = null;
     this.lastTime = null;
     this.laps = []; // {lap, ms, at}
+    this.restarts = []; // crossings that restarted the lap after a workout pause
+    this.restartPending = false;
+  }
+  /**
+   * A workout was paused: the next counted crossing starts a new lap and
+   * records none (type 'restart'), so the lap across the pause counts nowhere.
+   */
+  restartNext() {
+    if (this.lastTime !== null) this.restartPending = true;
   }
   crossing(time) {
     if (this.lastTime === null) {
@@ -341,6 +350,12 @@ export class LapCounter {
     }
     const since = time - this.lastTime;
     if (since < this.ignoreMs) return { type: 'ignored', at: time, since };
+    if (this.restartPending) {
+      this.restartPending = false;
+      this.lastTime = time;
+      this.restarts.push(time);
+      return { type: 'restart', at: time };
+    }
     const lap = { lap: this.laps.length + 1, ms: since, at: time };
     this.laps.push(lap);
     this.lastTime = time;
@@ -364,7 +379,16 @@ export class LapCounter {
     return { ...last, was };
   }
   undoLast() {
-    // Removes the most recent lap, as if that crossing never happened.
+    // Removes the most recent crossing, as if it never happened.
+    const lastRestart = this.restarts[this.restarts.length - 1];
+    const lastLap = this.laps[this.laps.length - 1];
+    if (lastRestart !== undefined && (!lastLap || lastRestart > lastLap.at)) {
+      // The latest crossing restarted the lap: undo that, and wait for it again.
+      this.restarts.pop();
+      this.lastTime = lastLap ? lastLap.at : this.startTime;
+      this.restartPending = true;
+      return { restart: true, at: lastRestart };
+    }
     const last = this.laps.pop();
     if (!last) {
       if (this.startTime !== null) this.reset();

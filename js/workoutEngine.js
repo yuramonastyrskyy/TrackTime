@@ -91,9 +91,10 @@ export const COUNTDOWN_LAPS = 4;
  * already corrected) as crossing events. After an undo or an edit the list
  * simply changes, and replaying it updates everything that follows.
  */
-export function crossingEvents({ startTime, laps }) {
+export function crossingEvents({ startTime, laps, restarts = [] }) {
   if (startTime === null || startTime === undefined) return [];
-  return [{ type: 'crossing', t: startTime }, ...laps.map((l) => ({ type: 'crossing', t: l.at }))];
+  return [{ type: 'crossing', t: startTime }, ...laps.map((l) => ({ type: 'crossing', t: l.at })),
+    ...restarts.map((t) => ({ type: 'crossing', t }))];
 }
 const ORDER = { start: 0, crossing: 1, skip: 2, pause: 3, resume: 4, finish: 5 };
 

@@ -54,3 +54,29 @@ test('the workout engine follows edits and undos (latest lap only)', () => {
   assert.equal(snap().lapStartT, 24 * S);
   assert.deepEqual(crossingEvents(new LapCounter()), []);
 });
+
+test('pause: the lap counter restarts the lap, like the workout engine', async () => {
+  const { LapCounter } = await import('../js/detector.js');
+  const { runWorkout, crossingEvents } = await import('../js/workoutEngine.js');
+  const { parseWorkout, unrollWorkout } = await import('../js/workout.js');
+  const c = new LapCounter(14000);
+  c.crossing(0); c.crossing(24000);
+  c.restartNext();                        // Pause tapped at 30 s
+  assert.equal(c.crossing(90000).type, 'restart');
+  assert.equal(c.crossing(114000).type, 'lap');
+  assert.deepEqual(c.laps.map((l) => l.ms), [24000, 24000]);
+  assert.deepEqual(c.restarts, [90000]);
+  const W = unrollWorkout(parseWorkout({ intervals: [{ durationMs: 600000, targetMs: 24000 }] }).workout);
+  const s = runWorkout(W, [{ type: 'start', t: 0 }, { type: 'pause', t: 30000 }, { type: 'resume', t: 80000 }, ...crossingEvents(c)]);
+  assert.deepEqual(s.laps.map((l) => l.ms), [24000, 24000]); // both sides agree
+  // Undo the lap, then the restart: the next crossing restarts again.
+  assert.equal(c.undoLast().lap, 2);
+  assert.deepEqual(c.undoLast(), { restart: true, at: 90000 });
+  assert.equal(c.lastTime, 24000);
+  assert.equal(c.crossing(95000).type, 'restart');
+  // Nothing to restart before the first crossing.
+  const d = new LapCounter(14000);
+  d.restartNext();
+  assert.equal(d.crossing(0).type, 'start');
+  assert.equal(d.crossing(20000).type, 'lap');
+});
