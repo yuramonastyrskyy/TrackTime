@@ -89,7 +89,7 @@ export class NativeCamera {
   }
 
   /** Asks for the camera permission if needed, starts the camera, resolves to info(). */
-  async start({ fps = 60 } = {}) {
+  async start({ fps = 60, slowmo = false } = {}) {
     let i = this.info();
     if (i.permission !== 'granted') {
       this.api.requestPermission();
@@ -101,7 +101,7 @@ export class NativeCamera {
         throw err;
       }
     }
-    this.api.start(JSON.stringify({ fps }));
+    this.api.start(JSON.stringify({ fps, slowmo }));
     i = await this.waitFor((x) => (x.running && x.width > 0) || x.error, 10000);
     if (!i.running || !i.width) throw new Error(i.error || 'The camera did not start');
     this.update(i);
@@ -149,6 +149,23 @@ export class NativeCamera {
   nudge(thirds) { try { return this.api.nudge(thirds); } catch { return 0; } }
   takeLaunchHash() { try { return this.api.takeLaunchHash() || ''; } catch { return ''; } }
   openSettings() { try { this.api.openSettings(); } catch { /* ignored */ } }
+
+  /** Whether this app can film (Record + time): app version 6+, Android 10+, not slow-motion. */
+  canRecord() {
+    try { return typeof this.api.recSupported === 'function' && !!this.api.recSupported(); } catch { return false; }
+  }
+
+  /** A JPEG (Blob) of the next camera frame, upright, or null after 2 s. */
+  async snapshot() {
+    try { this.api.snapRequest(); } catch { return null; }
+    for (let k = 0; k < 20; k++) {
+      await sleep(100);
+      let b64 = '';
+      try { b64 = this.api.snapTake(); } catch { return null; }
+      if (b64) return new Blob([base64Bytes(b64)], { type: 'image/jpeg' });
+    }
+    return null;
+  }
 }
 
 /** "1/500 s · ISO 800 · locked · +0.3 EV" for Settings. */
@@ -164,4 +181,21 @@ export function openInAppLink(pmHash, fallbackUrl, pkg = 'io.github.yuramonastyr
   const pm = String(pmHash).replace(/^#?pm=/, '');
   return `intent://open?pm=${encodeURIComponent(pm)}#Intent;scheme=tracktime;package=${pkg};`
     + `S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
+}
+
+/** Bytes of a base64 string. */
+export function base64Bytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/**
+ * Where each recorded part starts on the recorder's clock (ms since its t0),
+ * from the app's elapsedRealtime estimate: realtime -> epoch -> performance.now().
+ */
+export function partStartMs(startRt, rtEpochOffsetMs, timeOrigin, t0) {
+  if (!(startRt >= 0)) return null;
+  return Math.round(startRt + rtEpochOffsetMs - (timeOrigin + t0));
 }

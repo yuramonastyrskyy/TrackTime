@@ -33,6 +33,10 @@ android {
             }
         }
     }
+    // Native helper for the slow-motion camera (HwTexture).
+    externalNativeBuild {
+        cmake { path "src/main/cpp/CMakeLists.txt" }
+    }
     buildTypes {
         release {
             // Without the key (no secret yet) the release build is signed with the debug key.
@@ -58,6 +62,7 @@ dependencies {
     implementation "androidx.camera:camera-camera2:$cameraxVersion"
     implementation "androidx.camera:camera-lifecycle:$cameraxVersion"
     implementation "androidx.camera:camera-view:$cameraxVersion"
+    implementation "androidx.camera:camera-video:$cameraxVersion"
     // Rider identification models (assets/riders): detector + re-ID.
     implementation "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
     testImplementation "junit:junit:$junitVersion"

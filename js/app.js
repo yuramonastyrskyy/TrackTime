@@ -6,7 +6,7 @@ import { Announcer } from './speech.js';
 import { GLSampler } from './glsampler.js';
 import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF } from './photofinish.js';
 import { PhotoFinishViewer } from './finishView.js';
-import { SessionRecorder, store, formatBytes } from './recorder.js';
+import { SessionRecorder, NativeSessionRecorder, store, formatBytes } from './recorder.js';
 import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
 import { LapBoard, boardSupported } from './board.js';
 import { planFromHash, planToHash, planProgress, boardParts, bandTag, summarize } from './plan.js';
@@ -33,7 +33,7 @@ const els = {
   recBtn: $('recBtn'), markBtn: $('markBtn'), recInfo: $('recInfo'), recordSound: $('recordSound'), countSingles: $('countSingles'),
   stopwatchCode: $('stopwatchCode'), linkStatus: $('linkStatus'), linkStatusText: $('linkStatusText'), linkPill: $('linkPill'),
   boardBtn: $('boardBtn'), boardStatus: $('boardStatus'), boardStatusText: $('boardStatusText'), boardBright: $('boardBright'),
-  restBetweenLaps: $('restBetweenLaps'), fps60: $('fps60'), fpsMax: $('fpsMax'), finish: $('finish'),
+  restBetweenLaps: $('restBetweenLaps'), fps60: $('fps60'), fpsMax: $('fpsMax'), slowmo: $('slowmo'), finish: $('finish'),
   planStrip: $('planStrip'), planName: $('planName'), planBlock: $('planBlock'), planMain: $('planMain'),
   planSwatch: $('planSwatch'), planWhere: $('planWhere'), planTarget: $('planTarget'), planLeft: $('planLeft'),
   planSub: $('planSub'), planDone: $('planDone'), planDoneSub: $('planDoneSub'),
@@ -60,7 +60,7 @@ function setText(el, text) { if (el.textContent !== text) el.textContent = text;
 // ---------- settings ----------
 const STORE_KEY = 'tracktime.settings.v1';
 const settings = Object.assign(
-  { ignoreSec: 14, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, line: structuredClone(DEFAULT_LINE) },
+  { ignoreSec: 14, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
   load(),
 );
 function load() {
@@ -369,7 +369,7 @@ function setState(s) {
   els.startIcon.setAttribute('href', active ? '#i-stop' : '#i-play');
   els.startBtn.className = active ? 'btn main stop' : 'btn main primary full';
   els.actions.classList.toggle('timing', active);
-  els.recBtn.hidden = active || !!ncam; // Record + time stays in the browser for now
+  els.recBtn.hidden = active || (!!ncam && !ncam.canRecord()); // app: version 6+, not slow-motion
   els.settingsBtn.className = active ? 'btn main icon ghost' : 'btn ghost';
   els.markBtn.hidden = !(active && recorder);
   els.sendBtn.hidden = active || !lastSession?.laps.length;
@@ -430,7 +430,7 @@ async function startNativeCamera() {
   const cam = new NativeCamera(native);
   els.cameraBtn.disabled = true;
   try {
-    await cam.start({ fps: nativeFps() });
+    await startNativeWithFallback(cam);
   } catch (err) {
     if (err?.name === 'NotAllowedError') {
       showCameraError('Camera access was blocked', err.permanent
@@ -463,6 +463,8 @@ function wantedFps() {
 }
 /** The app camera: 60, or 999 = its fastest range. */
 function nativeFps() { return settings.fpsMax ? 999 : 60; }
+/** App camera options; slowmo = 120 fps slow-motion (a test; falls back to normal when the phone has none). */
+function nativeStart() { return { fps: nativeFps(), slowmo: !!settings.slowmo }; }
 function cameraConstraints(fps) {
   return {
     facingMode: { ideal: 'environment' },
@@ -605,6 +607,14 @@ function onNativeTick(now) {
     if (riderRun && session) pollRiders(lastFrameT);
     els.fps.textContent = `${i.fps || 0} fps · app${resting ? ' · rest' : ''}`;
     if (els.settings.open) fillCamera(i);
+    if (recorder) {
+      recorder.log('second', {
+        fps: i.fps || 0, dropped: i.dropped || 0, detFrames: sec.frames, track: +sec.track.toFixed(3), apron: +sec.apron.toFixed(3),
+        learning: !!detector?.learning, ...(resting ? { resting: true } : {}),
+      });
+      sec = { frames: 0, track: 0, apron: 0 };
+      showRecInfo();
+    }
   }
   if (detector && frames.length) {
     for (const f of frames) {
@@ -1380,6 +1390,7 @@ function fillSettings() {
   els.sayGap.checked = !!settings.sayGap;
   els.fps60.checked = settings.fps60 !== false;
   els.fpsMax.checked = !!settings.fpsMax;
+  els.slowmo.checked = !!settings.slowmo;
   fillRidersSettings();
   if (!native) $('camInfo').textContent = `${describeCamera()} Now: ${ratesText()}`;
 }
@@ -1554,12 +1565,14 @@ function fillCamera(i = ncam?.info()) {
   if (!i) return;
   if (!ncam) { els.camRate.textContent = 'Turn on the camera to see it.'; return; }
   let rate = `${i.fps || 0} fps now, target ${i.fpsTarget ?? '?'}`;
+  if (i.mode === 'slowmo') rate += ` · ${i.slowmoNote}; camera gives ${i.camFps ?? '?'}/s, handled ${i.doneFps ?? '?'}/s, ${i.workMs ?? '?'} ms per frame (longest ${i.maxMs ?? '?'}); ${i.frameQueue ? 'frame queue' : `no frame queue${i.inputNote ? ` (${i.inputNote})` : ''}`}; locks exposure by itself`;
+  else if (settings.slowmo) rate += ` · slow-motion not used: ${i.slowmoNote || i.error || (i.version >= 5 ? 'did not start' : 'update the app')}`;
   if (settings.fpsMax) rate += ` · camera ranges: ${i.fpsRanges || '?'} · slow-motion: ${i.highSpeed || (i.version >= 3 ? 'none' : 'update the app to see')}`;
   if (camStats) {
     const low = Number.isFinite(camStats.minFps) ? camStats.minFps : i.fps;
     rate += ` · since Start: lowest ${low}, ${Math.max(0, (i.dropped || 0) - camStats.dropped0)} frames dropped`;
   }
-  if (!i.manualSensor) rate += ' · this camera has no manual exposure';
+  if (!i.manualSensor && i.mode !== 'slowmo') rate += ' · this camera has no manual exposure';
   setText(els.camRate, rate);
   setText(els.camExposure, exposureText(i));
 }
@@ -1599,8 +1612,8 @@ function startRiders(info) {
   riderWaiting = false;
   riderRun = null;
   if (!ncam?.hasRiders || settings.riders === false) return;
-  // At 60 fps every other frame is enough (the models then see 30 a second).
-  const every = (info?.fpsTarget || 60) >= 50 ? 2 : 1;
+  // About 30 frames a second is enough for the models: every 2nd at 60 fps, every 4th at 120.
+  const every = Math.max(1, Math.round((info?.fpsTarget || 60) / 30));
   if (ncam.ridersStart(settings.line, every)) {
     riderRun = new RiderRun(settings.line, riderBook);
     riderRun.sessionId = session?.id;
@@ -1704,19 +1717,35 @@ els.fps60.addEventListener('change', async () => {
 els.fpsMax.addEventListener('change', async () => {
   settings.fpsMax = els.fpsMax.checked; save();
   if (isActive()) return; // takes effect at the next Stop
-  if (ncam) {
-    // The app picks its rate when the camera starts: start it again.
-    ncam.stop();
-    await new Promise((r) => setTimeout(r, 400));
-    try { await ncam.start({ fps: nativeFps() }); } catch { /* the fps pill shows it */ }
-    if (detector) { try { prepareDetector({ keepClock: true }); setState('learning'); } catch { /* ignored */ } }
-    drawOverlay();
-    fillCamera();
-    return;
-  }
+  if (ncam) { await restartNativeCamera(); return; }
   if (stream) await setCameraFps(wantedFps());
   $('camInfo').textContent = `${describeCamera()} Now: ${ratesText()}`;
 });
+els.slowmo.addEventListener('change', async () => {
+  settings.slowmo = els.slowmo.checked; save();
+  if (ncam && !isActive()) await restartNativeCamera();
+  else fillCamera();
+});
+// The app picks its rate and mode when the camera starts: start it again.
+async function restartNativeCamera() {
+  ncam.stop();
+  await new Promise((r) => setTimeout(r, 400));
+  await startNativeWithFallback(ncam);
+  if (detector) { try { prepareDetector({ keepClock: true }); setState('learning'); } catch { /* ignored */ } }
+  drawOverlay();
+  fillCamera();
+}
+/** Slow-motion that fails to start falls back to the normal camera (the note says why). */
+async function startNativeWithFallback(cam) {
+  try {
+    return await cam.start(nativeStart());
+  } catch (err) {
+    if (!settings.slowmo || err?.name === 'NotAllowedError') throw err;
+    cam.stop();
+    await new Promise((r) => setTimeout(r, 400));
+    return cam.start({ fps: nativeFps() });
+  }
+}
 els.countSingles.addEventListener('change', () => {
   settings.countSingles = els.countSingles.checked;
   save();
@@ -1724,6 +1753,7 @@ els.countSingles.addEventListener('change', () => {
 });
 
 els.recBtn.addEventListener('click', async () => {
+  if (ncam) { startNativeRecording(); return; }
   if (!stream || !els.video.videoWidth || recorder) return;
   if (!('MediaRecorder' in window)) {
     els.lapInfo.textContent = 'This browser cannot record video. Update the phone, or use Start timing.';
@@ -1773,6 +1803,42 @@ els.recBtn.addEventListener('click', async () => {
   }
 });
 
+// Record + time in the Android app: the app films 720p at the timing rate
+// (60 fps) into Movies/TrackTime; the log is kept here as in the browser.
+async function startNativeRecording() {
+  if (recorder || !ncam || !vidW()) return;
+  announcer.unlock(); // keep this inside the tap
+  els.recBtn.disabled = true;
+  els.lapInfo.textContent = 'Starting the video…';
+  try {
+    const i = ncam.info();
+    recorder = new NativeSessionRecorder(native, {
+      settings: { ignoreSec: settings.ignoreSec, decimals: settings.decimals, voice: settings.voice, recordSound: false, restBetweenLaps: settings.restBetweenLaps !== false },
+      line: settings.line,
+      tuning: detectorTuning(),
+      camera: { app: true, fps: i.fpsTarget, ranges: i.fpsRanges, exposureNs: i.exposureNs, iso: i.iso, mode: i.mode },
+      video: { width: vidW(), height: vidH() },
+      screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
+      userAgent: navigator.userAgent,
+      timeNote: 'Filmed by the Android app. ms = milliseconds since Record + time was tapped; each part\'s startMs comes from the app '
+        + '(about ±0.05 s). part_time_s = seconds into that video part. frameT = camera sensor clock (ms); lap times are differences of frameT.',
+    }, partMinutesOverride());
+    recorder.onchange = showRecInfo;
+    await recorder.start(); // restarts the camera for a moment with the video added
+    if (!recorder.recording) throw new Error(recorder.rec.problems.map((p) => p.msg).join('; ') || 'video did not start');
+    ncam.snapshot().then((b) => b && snapshotSetup(b)).then((b) => b && recorder?.setSetupImage(b));
+    if (!startTiming()) { await stopRecording({ show: false }); return; }
+    showRecInfo();
+  } catch (e) {
+    els.lapInfo.textContent = `Recording did not start (${e?.message || e}). You can still use Start timing.`;
+    if (recorder) { try { await recorder.stop(); } catch { /* ignored */ } }
+    recorder = null;
+    els.recInfo.hidden = true;
+  } finally {
+    els.recBtn.disabled = false;
+  }
+}
+
 // ?part=0.5 makes video parts 30 s long, for testing the switch between parts.
 function partMinutesOverride() {
   const v = Number(new URLSearchParams(location.search).get('part'));
@@ -1811,14 +1877,17 @@ async function stopRecording({ show = true } = {}) {
   const rec = await r.stop();
   stopMic();
   if (show) openRecordings(rec.id, r.memChunks);
-  setCameraFps(wantedFps());
+  if (!ncam) setCameraFps(wantedFps());
 }
 
-async function snapshotSetup() {
+/** Setup photo with the line drawn in: from the video, or from a JPEG the app took. */
+async function snapshotSetup(jpeg = null) {
   try {
-    const v = els.video, s = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+    const v = jpeg ? await createImageBitmap(jpeg) : els.video;
+    const vw = jpeg ? v.width : v.videoWidth, vh = jpeg ? v.height : v.videoHeight;
+    const s = Math.min(1, 1280 / Math.max(vw, vh));
     const c = document.createElement('canvas');
-    c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s);
+    c.width = Math.round(vw * s); c.height = Math.round(vh * s);
     const g = c.getContext('2d');
     g.drawImage(v, 0, 0, c.width, c.height);
     const a = { x: settings.line.top.x * c.width, y: settings.line.top.y * c.height };
