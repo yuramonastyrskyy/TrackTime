@@ -7,7 +7,11 @@
 import fs from 'node:fs';
 
 export const NAMES = [...Array(100).keys()].map((n) => String(n).padStart(2, '0'))
-  .concat(['start', 'plus', 'minus', 'nextblock']);
+  .concat(['start', 'plus', 'minus', 'nextblock'])
+  // Workouts (js/workoutVoice.js WORKOUT_CLIPS): warning, countdown, finish,
+  // and the next-interval command for each track position.
+  .concat(['pace', 'need', 'min3', 'min2', 'laps4', 'laps3', 'laps2', 'last', 'done'])
+  .concat(['corridor', 'aboveRed', 'middle', 'blue', 'above', 'belowBoards'].map((p) => `next-${p}`));
 
 const FILE = new URL('./calls.txt', import.meta.url);
 

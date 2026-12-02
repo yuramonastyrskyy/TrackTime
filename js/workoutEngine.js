@@ -54,10 +54,20 @@
 //     starts its first lap (its start), and reaches toMs at its length. It
 //     stands still while paused. It is never shown or checked against laps.
 //
-// Cues: what happened, in order, for the voice and the screen (phase 7 turns
-// them into speech). Each has a stable id, so a cue already said is never
-// said again, and one whose lap was undone disappears:
-//   lap, deviation, nextInterval { interval, early }, transition, completed.
+// Completion countdown (intervals with countdown: true, the final
+// progressive one): «Три хвилини!» and «Дві хвилини!» when that much active
+// time is left (on the clock; one already passed when the interval starts is
+// skipped), then at crossings the laps left, predicted from the time left and
+// the mean of the last 3 laps: «Чотири кола!», «Три кола!», «Два кола!»,
+// «Останнє!». The lap countdown only moves down: no repeats, and if the
+// prediction jumps (4 to 2), only the newer one is said. «Закінчили!» is the
+// completed cue.
+//
+// Cues: what happened, in time order, for the voice and the screen. Each has
+// a stable id, so a cue already said is never said again, and one whose lap
+// was undone disappears:
+//   lap, deviation, nextInterval { interval, early }, transition,
+//   countdown { unit: 'min'|'laps', n }, completed { reason: 'done'|'finish' }.
 
 import { checkTolerance, shorthand } from './workout.js';
 import { targetAt } from './plan.js';
@@ -66,6 +76,9 @@ export const STATES = ['idle', 'waiting', 'running', 'paused', 'completed'];
 
 /** Laps used to predict the next crossing. */
 export const FORECAST_LAPS = 3;
+/** Countdown: minutes said on the clock, and the most laps counted down. */
+export const COUNTDOWN_MINUTES = [3, 2];
+export const COUNTDOWN_LAPS = 4;
 
 /**
  * The counted crossings of the lap timing (a LapCounter: startTime and laps,
@@ -103,6 +116,7 @@ export function runWorkout(workout, events = [], now = null) {
   const laps = [], pauses = [], cues = [];
   // The current interval.
   let index = 0, ivStartT = null, ivPausedMs = 0, skipAt = null, noticeGiven = false;
+  let ivPauses = [], lapsSaid = Infinity; // this interval's pauses; lowest lap count said
   const done = [];         // intervals that ended: { index, startT, endT, activeMs, skipped }
 
   const ivActiveAt = (t) => (ivStartT === null ? 0 : t - ivStartT - ivPausedMs);
@@ -110,7 +124,32 @@ export function runWorkout(workout, events = [], now = null) {
     const recent = laps.slice(-FORECAST_LAPS);
     return recent.length ? recent.reduce((n, l) => n + l.ms, 0) / recent.length : null;
   };
-  const startInterval = (t) => { ivStartT = t; ivPausedMs = 0; skipAt = null; noticeGiven = false; };
+  const startInterval = (t) => { ivStartT = t; ivPausedMs = 0; skipAt = null; noticeGiven = false; ivPauses = []; lapsSaid = Infinity; };
+  // Laps left in a countdown interval, said at a crossing when it goes down.
+  const lapCountdown = (t) => {
+    const iv = ivs[index];
+    if (!iv.countdown) return;
+    const f = forecastMs(), left = iv.durationMs - ivActiveAt(t);
+    let n = null;
+    if (skipAt !== null) n = 1;
+    else if (f !== null && f > 0) n = Math.max(1, Math.ceil(left / f));
+    if (n === null || n > COUNTDOWN_LAPS || n >= lapsSaid) return;
+    lapsSaid = n;
+    cues.push({ id: `laps:${index}:${n}`, type: 'countdown', t, unit: 'laps', n, interval: index });
+  };
+  // Minutes left in a countdown interval, on its clock, up to time `untilT`.
+  const minuteCues = (untilT, openPauseFrom = null) => {
+    const iv = ivs[index];
+    if (!iv.countdown || ivStartT === null) return;
+    for (const m of COUNTDOWN_MINUTES) {
+      const at = iv.durationMs - m * 60000; // interval active time when m minutes are left
+      if (at < 0) continue;                 // already less left when it started
+      let t = ivStartT + at;
+      for (const p of ivPauses) if (p.from < t) t += p.to - p.from;
+      if (openPauseFrom !== null && openPauseFrom < t) continue; // frozen before it
+      if (t <= untilT) cues.push({ id: `min:${index}:${m}`, type: 'countdown', t, unit: 'min', n: m, interval: index });
+    }
+  };
   const cueNext = (t, early) => {
     if (noticeGiven || index + 1 >= ivs.length) return;
     noticeGiven = true;
@@ -150,6 +189,7 @@ export function runWorkout(workout, events = [], now = null) {
         // 2. Does the interval end here?
         const activeAtT = ivActiveAt(e.t);
         if (activeAtT >= ivs[index].durationMs || skipAt !== null) {
+          minuteCues(e.t);
           cueNext(e.t, false); // the notice was missed: say it now, after the lap
           done.push({ index, startT: ivStartT, endT: e.t, activeMs: activeAtT, skipped: skipAt !== null && activeAtT < ivs[index].durationMs });
           cues.push({ id: `transition:${index + 1}`, type: 'transition', t: e.t, from: index, to: index + 1 < ivs.length ? index + 1 : null });
@@ -162,11 +202,13 @@ export function runWorkout(workout, events = [], now = null) {
           }
           index++;
           startInterval(e.t);
+          lapCountdown(e.t);
           break;
         }
         // 3. Advance notice: will the next crossing end the interval?
         const f = forecastMs();
         if (f !== null && activeAtT + f >= ivs[index].durationMs) cueNext(e.t, true);
+        lapCountdown(e.t);
         break;
       }
       case 'skip':
@@ -184,7 +226,7 @@ export function runWorkout(workout, events = [], now = null) {
         break;
       case 'resume':
         if (state !== 'paused') { reject(e, `not paused (${state})`); break; }
-        if (anchorT !== null) { pausedMs += e.t - pausedAt; ivPausedMs += e.t - pausedAt; }
+        if (anchorT !== null) { pausedMs += e.t - pausedAt; ivPausedMs += e.t - pausedAt; ivPauses.push({ from: pausedAt, to: e.t }); }
         pauses.push({ from: pausedAt, to: e.t });
         state = resumeTo;
         pausedAt = null;
@@ -193,6 +235,7 @@ export function runWorkout(workout, events = [], now = null) {
         if (state === 'idle' || state === 'completed') { reject(e, `nothing to finish (${state})`); break; }
         if (state === 'paused') pauses.push({ from: pausedAt, to: e.t });
         endT = state === 'paused' ? pausedAt : e.t;
+        minuteCues(endT);
         state = 'completed';
         lapFrom = null;
         cues.push({ id: 'completed', type: 'completed', t: e.t, reason: 'finish' });
@@ -206,6 +249,13 @@ export function runWorkout(workout, events = [], now = null) {
   else if (state === 'completed') clockT = endT;
   else clockT = Math.max(now ?? lastT ?? 0, lastT ?? 0);
   const activeMs = anchorT === null ? 0 : Math.max(0, clockT - anchorT - pausedMs);
+  // Minutes passed in the current interval up to now (frozen while paused).
+  if (state === 'running') minuteCues(clockT);
+  else if (state === 'paused') minuteCues(clockT, pausedAt);
+  // Time order; at the same time, the order they happened in.
+  cues.forEach((c, i) => { c.i = i; });
+  cues.sort((a, b) => a.t - b.t || a.i - b.i);
+  cues.forEach((c) => { delete c.i; });
 
   // The interval to show: the current one, or the last one once completed.
   const finishedAll = done.length === ivs.length;

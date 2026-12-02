@@ -135,8 +135,9 @@ export class Announcer {
     this.playClips(words);
   }
 
+  /** Plays clips back to back; returns how many seconds that takes. */
   playClips(words) {
-    if (!this.ctx) return;
+    if (!this.ctx) return 0;
     if (this.current) this.current.forEach((s) => { try { s.stop(); } catch { /* ignored */ } });
     let t = this.ctx.currentTime + 0.03;
     this.current = [];
@@ -151,6 +152,80 @@ export class Announcer {
       this.current.push(src);
       t += buf.duration + 0.02;
     }
+    return t - this.ctx.currentTime;
+  }
+
+  /**
+   * Loads more coach clips by name (audio/coach/<name>.m4a) for the workout
+   * voice. Not in the offline cache list until they are recorded; a missing
+   * one is skipped and its words go to the phone's voice instead.
+   */
+  async loadCoachWords(names) {
+    await this.loading;
+    if (!this.ctx) return;
+    await Promise.all(names.filter((n) => !this.buffers.has(`coach/${n}`)).map(async (n) => {
+      try {
+        const res = await fetch(`${this.coachBase}${n}.m4a`);
+        if (!res.ok) return;
+        const data = await res.arrayBuffer();
+        const buf = await new Promise((ok, fail) => this.ctx.decodeAudioData(data, ok, fail));
+        this.buffers.set(`coach/${n}`, buf);
+      } catch { /* missing: the phone's voice says it */ }
+    }));
+  }
+
+  /** True when the phone has a Ukrainian voice (or does not list its voices). */
+  hasUkrainianVoice() {
+    if (!this.hasPhoneVoice()) return false;
+    const voices = speechSynthesis.getVoices();
+    return voices.length === 0 || voices.some((v) => v.lang && v.lang.toLowerCase().startsWith('uk'));
+  }
+
+  /**
+   * Says a workout phrase, parts { key, text } (js/workoutVoice.js), and
+   * resolves when it has finished. In the coach's clips when all of them are
+   * there; otherwise the whole phrase in the phone's Ukrainian voice; with
+   * neither, the clips there are. Resolves at once when nothing can be said,
+   * and after 10 s at most, so a stuck sound never holds up the next one.
+   */
+  playParts(parts) {
+    this.stopParts();
+    return new Promise((resolve) => {
+      let timer = null;
+      const done = () => {
+        if (this.partsDone !== done) return;
+        this.partsDone = null;
+        clearTimeout(timer);
+        resolve();
+      };
+      this.partsDone = done;
+      timer = setTimeout(done, 10000);
+      try {
+        const allClips = parts.every((p) => p.key && this.buffers.has(p.key));
+        if (!allClips && this.hasUkrainianVoice()) {
+          const u = new SpeechSynthesisUtterance(parts.map((p) => p.text).join(' '));
+          u.lang = 'uk-UA';
+          u.rate = 1.1;
+          u.onend = done;
+          u.onerror = done;
+          speechSynthesis.cancel();
+          speechSynthesis.speak(u);
+          return;
+        }
+        const secs = this.playClips(parts.filter((p) => p.key && this.buffers.has(p.key)).map((p) => p.key));
+        if (!secs) { done(); return; }
+        clearTimeout(timer);
+        timer = setTimeout(done, secs * 1000 + 50);
+      } catch { done(); }
+    });
+  }
+
+  /** Cuts off a workout phrase being said. */
+  stopParts() {
+    if (this.current) this.current.forEach((s) => { try { s.stop(); } catch { /* ignored */ } });
+    this.current = [];
+    if (this.hasPhoneVoice()) { try { speechSynthesis.cancel(); } catch { /* ignored */ } }
+    this.partsDone?.();
   }
 }
 

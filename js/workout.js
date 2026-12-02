@@ -26,12 +26,14 @@
  * at the end; unknown ids from storage are kept and shown as they came.
  */
 export const TRACK_POSITIONS = [
-  { id: 'corridor', en: 'Corridor', uk: 'коридор' },            // between the black and the red line
-  { id: 'aboveRed', en: 'Above red', uk: 'над червоною' },
-  { id: 'middle', en: 'Middle of the track', uk: 'по середині' },
-  { id: 'blue', en: 'Below blue', uk: 'під синьою' },
-  { id: 'above', en: 'Above blue', uk: 'над синьою' },
-  { id: 'belowBoards', en: 'Below the boards', uk: 'під бордом' },
+  // uk: the spoken label. next: the coach's command for moving there, said
+  // as the next interval's instruction (clip audio/coach/next-<id>.m4a).
+  { id: 'corridor', en: 'Corridor', uk: 'коридор', next: 'Наступне - вниз!' },   // between the black and the red line
+  { id: 'aboveRed', en: 'Above red', uk: 'над червоною', next: 'Наступне - вгору!' },
+  { id: 'middle', en: 'Middle of the track', uk: 'по середині', next: 'Наступне - на середину!' },
+  { id: 'blue', en: 'Below blue', uk: 'під синьою', next: 'Наступне - під синю!' },
+  { id: 'above', en: 'Above blue', uk: 'над синьою', next: 'Наступне - вгору!' },
+  { id: 'belowBoards', en: 'Below the boards', uk: 'під бордом', next: 'Наступне - під борт!' },
 ];
 
 export const INTERVAL_TYPES = ['steady', 'progressive'];

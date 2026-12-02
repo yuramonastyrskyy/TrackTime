@@ -53,6 +53,44 @@ Nothing here changes video lap detection or the existing stopwatch.
   deviation, timers, progression, forecasts, transitions and completion all
   carry on unchanged. Nothing said while muted is replayed after unmuting.
 
+### How it is said (`js/workoutVoice.js`, `Announcer.playParts` in `js/speech.js`)
+
+- Each engine cue becomes a phrase:
+  - lap: the lap call («три-два»);
+  - deviation: «Поточний темп три-два. Треба чотири-нуль!» (the same lap);
+  - next interval: the next interval's custom instruction, or the coach's
+    command for its position. Said in the interval that ends, so that
+    interval's "upcoming interval" setting decides; "custom phrases" is the
+    next interval's. Commands (confirmed 2026-12-02):
+
+    | Position | Command |
+    |---|---|
+    | Corridor | «Наступне - вниз!» |
+    | Above red | «Наступне - вгору!» |
+    | Middle | «Наступне - на середину!» |
+    | Below blue | «Наступне - під синю!» |
+    | Above blue | «Наступне - вгору!» |
+    | Below the boards | «Наступне - під борт!» |
+
+  - countdown (interval marked countdown, the final progressive one):
+    «Три хвилини!», «Дві хвилини!» on the clock (one already passed when the
+    interval starts is skipped), then «Чотири кола!», «Три кола!»,
+    «Два кола!», «Останнє!» at crossings, from the time left and the mean of
+    the last 3 laps. Only downwards: no repeats; a jump says the newer count;
+  - completed: «Закінчили!» only when the last interval ends on its own, never
+    on Finish (confirmed 2026-12-02).
+- A queue says one phrase at a time in cue order (lap time first). It never
+  says a cue twice, drops one whose lap was undone, drops anything older
+  than 6 s, and says nothing while muted or paused; what came in meanwhile is
+  not replayed. A failed sound moves on; timing never waits for speech.
+- Words: the lap calls are the coach's clips. The other words are coach clips
+  too once recorded (`audio/coach/pace.m4a`, `need`, `min3`, `min2`, `laps4`,
+  `laps3`, `laps2`, `last`, `done`, `next-<position>`; texts in
+  `scripts/coach-voice/calls.txt`, same tags as the lap calls); until then the
+  whole phrase goes to the phone's Ukrainian voice, and without one only the
+  clips that exist are played. A custom instruction is always the phone's
+  voice.
+
 ## Warm-up (Розминка), the default preset
 
 | Interval | Length | Position | Type | Target | Tolerance |
