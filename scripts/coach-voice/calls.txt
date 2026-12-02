@@ -122,3 +122,23 @@ start = [loud][fast][screaming] Оп! Поїхали!
 plus = плюс
 minus = мінус
 nextblock = Наступний блок
+
+# Тренування (workouts). Попередження: «Поточний темп три-два. Треба чотири-нуль!»
+# складається з pace + час кола + need + ціль.
+pace = [loud][fast][screaming] Поточний темп
+need = [loud][fast][screaming] Треба
+# Відлік в останньому інтервалі
+min3 = [loud][fast][screaming] Три хвилини!
+min2 = [loud][fast][screaming] Дві хвилини!
+laps4 = [loud][fast][screaming] Чотири кола!
+laps3 = [loud][fast][screaming] Три кола!
+laps2 = [loud][fast][screaming] Два кола!
+last = [loud][fast][screaming] Останнє!
+done = [loud][fast][screaming] Закінчили!
+# Наступний інтервал, за місцем на треку
+next-corridor = [loud][fast][screaming] Наступне - вниз!
+next-aboveRed = [loud][fast][screaming] Наступне - вгору!
+next-middle = [loud][fast][screaming] Наступне - на середину!
+next-blue = [loud][fast][screaming] Наступне - під синю!
+next-above = [loud][fast][screaming] Наступне - вгору!
+next-belowBoards = [loud][fast][screaming] Наступне - під борт!

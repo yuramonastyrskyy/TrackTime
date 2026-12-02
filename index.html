@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=46">
+  <link rel="stylesheet" href="styles.css?v=50">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -45,6 +45,12 @@
       <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-3h8l2 3h3v12H3z"/><circle cx="12" cy="12.5" r="3.5"/></symbol>
       <symbol id="i-cam-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-3h8l2 3h3v12H3z"/><path d="M4 4l16 16"/></symbol>
       <symbol id="i-logo" viewBox="0 0 34 34"><rect x="15" y="3" width="4" height="28" rx="1" fill="#f4f1ea"/><rect x="3" y="11" width="28" height="3" rx="1.5" fill="#3e9bff"/><rect x="3" y="21" width="28" height="3" rx="1.5" fill="#e5484d"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-oval" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2.5" y="6" width="19" height="12" rx="6"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
+      <symbol id="i-skip" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l9-7z"/><rect x="16" y="5" width="3" height="14" rx="1"/></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l1-4 9-9 3 3-9 9z"/><path d="M11 6l3 3"/></symbol>
       <symbol id="i-markers" viewBox="0 0 40 60"><rect x="18.5" y="8" width="3" height="44" fill="#3e9bff"/><circle cx="20" cy="9" r="7.5" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="20" cy="51" r="7.5" fill="none" stroke="#fff" stroke-width="2.5"/></symbol>
     </defs>
   </svg>
@@ -53,7 +59,37 @@
     <video id="video" playsinline muted autoplay hidden></video>
     <canvas id="overlay" class="overlay" aria-hidden="true"></canvas>
 
-    <section id="intro" class="intro">
+    <section id="home" class="intro page" aria-labelledby="homeTitle">
+      <div class="brand">
+        <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
+        <div><h1 id="homeTitle">TrackTime</h1><p class="tagline">What are we riding today?</p></div>
+      </div>
+      <div id="homeList" class="home-list"></div>
+      <button id="homeNewBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>New workout</button>
+      <button id="homeManageBtn" class="btn sm ghost" type="button">Rename, duplicate or delete workouts</button>
+      <a id="openAppBtn" class="btn ghost full open-app" hidden>Open the plan in the TrackTime app</a>
+    </section>
+
+    <section id="ride" class="intro page" aria-labelledby="rideTitle" hidden>
+      <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Workouts</button>
+      <div><h1 id="rideTitle">Ride settings</h1><p id="rideSub" class="tagline"></p></div>
+      <h3 class="group-h">Voice</h3>
+      <div class="card">
+        <label class="row"><span class="lbl"><b>Coach voice</b><small>Lap times like the coach: 23.7 is «три-сім». Off: the phone's voice.</small></span><input id="rideCoach" class="sw" type="checkbox"></label>
+        <label class="row" data-wk><span class="lbl"><b>Pace warnings</b><small>«Поточний темп … Треба …» when a lap is outside the target</small></span><input id="rideWarn" class="sw" type="checkbox"></label>
+        <label class="row" data-wk><span class="lbl"><b>Next block and countdown</b><small>The next line one lap ahead, minutes and laps left</small></span><input id="rideNext" class="sw" type="checkbox"></label>
+      </div>
+      <h3 class="group-h">Extras</h3>
+      <div class="card">
+        <label class="row" id="rideRecRow"><span class="lbl"><b>Record video</b><small>Records the ride while timing (Record + time)</small></span><input id="rideRec" class="sw" type="checkbox"></label>
+        <label class="row" id="rideRidersRow"><span class="lbl"><b>Who led each lap</b><small>Recognises riders by their colours (app)</small></span><input id="rideRiders" class="sw" type="checkbox"></label>
+        <div class="row" id="rideBoardRow"><span class="lbl"><b>Time board</b><small id="rideBoardText">Not connected</small></span><button id="rideBoardBtn" class="btn sm ghost" type="button">Connect</button></div>
+      </div>
+      <button id="rideMoreBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg>More settings</button>
+      <button id="rideGoBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="rideGoLabel">Turn on camera</span></button>
+    </section>
+
+    <section id="intro" class="intro" hidden>
       <div class="brand">
         <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
         <div>
@@ -95,7 +131,6 @@
       </ol>
       <div class="spacer"></div>
       <button id="cameraBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="cameraBtnLabel">Turn on camera</span></button>
-      <a id="openAppBtn" class="btn ghost full open-app" hidden>Open the plan in the TrackTime app</a>
     </section>
 
     <header class="hud compact" id="hud" hidden>
@@ -134,6 +169,7 @@
           <div class="stat"><div id="sumThirdK" class="k">On target</div><div id="sumThird" class="v"></div></div>
         </div>
         <div id="sumBars" class="bars" aria-hidden="true"></div>
+        <div id="sumIntervals" class="wk-sum" hidden></div>
         <div id="sumRiders" class="sum-riders" hidden>
           <div id="sumLeaders" class="leaders" aria-label="Lap leaders"></div>
           <button id="ridersBtn" class="btn sm ghost" type="button"><span id="ridersBtnLabel">Check riders</span></button>
@@ -160,12 +196,36 @@
         <div id="planNext" class="plan-next"></div>
       </section>
 
+      <section id="wkCard" class="wk-card" aria-label="Workout" hidden>
+        <div class="wk-card-top"><span class="wk-card-k">Workout</span><b id="wkCardName"></b><button id="wkCardChange" class="btn sm ghost" type="button">Change</button></div>
+        <div id="wkCardMeta" class="wk-card-meta"></div>
+        <div id="wkCardChart" class="wk-chart"></div>
+        <div id="wkCardLine" class="wk-card-line"></div>
+      </section>
+      <button id="wkPickBtn" class="btn ghost full wk-pick" type="button" hidden><svg aria-hidden="true"><use href="#i-plus"/></svg>Ride a workout</button>
+
+      <section id="wkStrip" class="plan wk-strip" aria-label="Workout" hidden>
+        <div class="plan-top"><span id="wkHead" class="plan-block"></span><span id="wkMute" class="plan-name"></span></div>
+        <div class="plan-main">
+          <div>
+            <div class="plan-line"><i id="wkSwatch" class="wk-sw"></i><span id="wkWhere"></span></div>
+            <div id="wkTarget" class="plan-target"><span id="wkTargetV"></span> <small id="wkTargetS"></small></div>
+          </div>
+          <div class="pm-r">
+            <div id="wkLeft" class="plan-left"></div>
+            <div id="wkLeftSub" class="plan-sub"></div>
+          </div>
+        </div>
+        <div class="plan-next wk-foot"><span>Total <b id="wkTotal"></b></span><span>Laps <b id="wkLaps"></b></span><span id="wkNext" class="wk-next"></span></div>
+      </section>
+
       <div id="lapStrip" class="lap-strip" hidden>
         <button id="undoBtn" class="undo" type="button" disabled>
           <svg aria-hidden="true"><use href="#i-undo"/></svg>
           <span id="undoLabel">Undo</span>
           <small id="undoSub"></small>
         </button>
+        <button id="editLapBtn" class="undo" type="button" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span><small></small></button>
         <ol id="laps" class="laps" aria-label="Lap times, newest first"></ol>
       </div>
 
@@ -176,6 +236,12 @@
         <button id="startBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use id="startIcon" href="#i-play"/></svg><span id="startLabel">Start timing</span></button>
         <button id="recBtn" class="btn rec" type="button"><svg aria-hidden="true"><use href="#i-dot"/></svg>Record + time</button>
         <button id="settingsBtn" class="btn ghost" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
+      </div>
+      <div id="wkCtl" class="wk-ctl" hidden>
+        <button id="wkPause" class="btn" type="button"><svg aria-hidden="true"><use id="wkPauseIcon" href="#i-pause"/></svg><span id="wkPauseLabel">Pause</span></button>
+        <button id="wkSkip" class="btn" type="button"><svg aria-hidden="true"><use href="#i-skip"/></svg><span id="wkSkipLabel">Skip</span></button>
+        <button id="wkMuteBtn" class="btn" type="button"><svg aria-hidden="true"><use id="wkMuteIcon" href="#i-speaker"/></svg><span id="wkMuteLabel">Mute</span></button>
+        <button id="wkFinish" class="btn stop" type="button"><svg aria-hidden="true"><use href="#i-stop"/></svg><span id="wkFinishLabel">Finish</span></button>
       </div>
       <button id="markBtn" class="btn mark full" type="button" hidden><svg aria-hidden="true"><use href="#i-plus"/></svg>Mark crossing</button>
     </footer>
@@ -454,7 +520,60 @@
         </footer>
       </form>
     </dialog>
+    <dialog id="wkList" class="sheet" aria-labelledby="wkListTitle">
+      <form method="dialog" class="sheet-form">
+        <div class="grab"></div>
+        <header class="sheet-head"><h2 id="wkListTitle">Workouts</h2></header>
+        <div class="sheet-body tight">
+          <div id="wkListBody" class="wk-list"></div>
+          <button id="wkNewBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>New workout</button>
+        </div>
+        <footer class="sheet-foot"><button class="btn main primary full" value="close">Done</button></footer>
+      </form>
+    </dialog>
+
+    <dialog id="wkEdit" class="sheet wk-edit" aria-labelledby="wkEditTitle">
+      <form method="dialog" class="sheet-form">
+        <div class="grab"></div>
+        <header class="sheet-head"><h2 id="wkEditTitle">New workout</h2><button class="btn sm ghost wk-cancel" value="cancel">Cancel</button></header>
+        <div class="sheet-body tight">
+          <div class="wk-sum-card">
+            <input id="wkName" class="wk-input wk-name" maxlength="80" placeholder="Workout name" aria-label="Workout name">
+            <div class="wk-sum-line"><b id="wkSumName"></b><span id="wkSumMeta"></span></div>
+            <div id="wkSumChart" class="wk-chart"></div>
+          </div>
+          <p id="wkDragHint" class="wk-hint" hidden>Drop it where the line is. Into a repeat, or between blocks.</p>
+          <div id="wkBlocks" class="wk-blocks"></div>
+          <div id="wkAddRow" class="wk-add">
+            <button type="button" class="btn sm ghost" data-add="ride">+ Block</button>
+            <button type="button" class="btn sm ghost" data-add="rest">+ Rest</button>
+            <button type="button" class="btn sm ghost" data-add="set">+ Repeat</button>
+          </div>
+          <p id="wkErr" class="wk-err" role="alert" hidden></p>
+        </div>
+        <footer class="sheet-foot stacked">
+          <button id="wkRideBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg>Ride with these numbers</button>
+          <div class="wk-saves"><button id="wkSaveBtn" class="btn ghost" type="button">Save</button><button id="wkSaveNewBtn" class="btn ghost" type="button">Save as new</button></div>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="lapEdit" class="sheet" aria-labelledby="lapEditTitle">
+      <form method="dialog" class="sheet-form">
+        <div class="grab"></div>
+        <header class="sheet-head"><h2 id="lapEditTitle">Edit lap</h2></header>
+        <div class="sheet-body tight">
+          <div class="wk-lapedit">
+            <button id="lapEditDown" class="btn" type="button" aria-label="0.1 s less">−0.1</button>
+            <input id="lapEditVal" class="wk-input" inputmode="decimal" aria-label="Lap time in seconds">
+            <button id="lapEditUp" class="btn" type="button" aria-label="0.1 s more">+0.1</button>
+          </div>
+          <p id="lapEditWas" class="sheet-intro"></p>
+        </div>
+        <footer class="sheet-foot"><button id="lapEditSave" class="btn main primary full" type="button">Save</button></footer>
+      </form>
+    </dialog>
   </main>
-  <script type="module" src="js/app.js?v=46"></script>
+  <script type="module" src="js/app.js?v=50"></script>
 </body>
 </html>

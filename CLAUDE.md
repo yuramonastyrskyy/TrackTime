@@ -12,7 +12,7 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 - Bump `?v=N` on both `styles.css` and `js/app.js` in index.html, and `VERSION` in sw.js.
 - A new file the app loads goes into sw.js `SHELL`, or it won't work offline.
 - Storage keys keep the `'tracktime.` / `'tracktime-rec'` / `'tracktime-v` prefixes: build-pages.sh rewrites them for the preview copy.
-- `js/detector.js`, `js/plan.js`, `js/session.js`, `js/riders.js` use no browser APIs (tested in Node). Keep it that way.
+- `js/detector.js`, `js/plan.js`, `js/session.js`, `js/riders.js`, `js/workout.js`, `js/workoutEngine.js`, `js/workoutVoice.js`, `js/presets.js` use no browser APIs (tested in Node). Keep it that way.
 
 ## Where things live (read the part you need; app.js is ~50 KB, grep `// ----------` for its sections)
 - `js/app.js`: wiring: state, camera, frame loop, timing, laps, overlay/markers, settings dialog, record mode.
@@ -25,3 +25,5 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 - `js/board.js` LED time board over Web Bluetooth, or in the app via `window.TrackTimeBoard` (`TrackBoardPlugin.java`, own VERSION) (service 7a1e0001-…) · `board/time_board/time_board.ino` its ESP32 firmware (HUB75 64x32 panel, Arduino IDE), `board/pin_test/` wiring check. Keep the UUIDs in both in step.
 - `js/nativeCamera.js` the Android app's camera (window.TrackTimeNative) · `android/` Capacitor shell; native camera in `TrackCameraPlugin.java`. Gradle builds only in GitHub Actions (`android.yml`; Google's Maven is blocked in Claude's cloud container). Bump `TrackCameraPlugin.VERSION` + `NATIVE_MIN` when the interface changes.
 - `audio/en/*.m4a`: voice clips, binary; never read them.
+- Coach workouts: rules in `docs/workouts.md` (confirmed by the owner, don't change without them), status, design and next steps in `docs/workouts-handoff.md`. `js/workout.js` model + rules (blocks, rests, repeats like Pacemaker) · `js/workoutEngine.js` `runWorkout()` replays events into a snapshot · `js/workoutVoice.js` phrases + `VoiceQueue` · `js/presets.js` saved workouts · `js/workoutView.js` card, list, builder, running strip, summary · app.js section "coach workouts" (`wk`, `wkTick`).
+- `scripts/coach-voice/calls.txt`: the coach's words, written the way she speaks (surzhyk). Don't correct spelling without the owner's OK; generating clips spends their ElevenLabs credits.

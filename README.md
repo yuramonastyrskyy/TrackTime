@@ -17,6 +17,7 @@ It runs in the phone's browser on iPhone and Android, works offline after the fi
 Tips:
 - Keep the phone plugged into a power bank. The app keeps the screen on while timing.
 - **Settings → Rest between laps** (on by default): after each lap the app stops analysing the line until 1.5 s before the ignore time ends, which saves most of the detection work and keeps the phone cooler. The camera and any recording keep running, so nothing has to restart. Turn it off if you want every crossing in the log, including the team behind.
+- A lap shorter than the ignore time (14 s by default, **Settings → Ignore the line after each lap**) can't be counted, because that crossing falls inside the window.
 - If a lap was wrong (for example someone stepped onto the line), tap **Undo** (left of the lap times) twice: the first tap shows which lap it will remove.
 - **Stop**, **Undo**, **Clear laps**, closing a plan and deleting a session or recording all take two taps within 3 seconds, so a brush with a glove does nothing.
 - After **Stop**, a summary shows the best and average lap (long rest laps left out) and a bar per lap.
@@ -39,6 +40,16 @@ Replaying a recording with the same markers and settings:
 ```sh
 node test/run-clip.mjs tracktime-2026-11-14_0812-part1.mp4 --log tracktime-2026-11-14_0812-log.json
 ```
+
+## Workouts
+
+A workout is a list of blocks, built like Pacemaker's track builder: each block has a length (minutes or laps), where (Above blue, Below blue, Corridor) and a lap time: one time to hold (± tolerance), two with a dash for between, two with the arrow to build up. Add rests and repeats (×2–20), and drag blocks by their grip to reorder. Lap times 13–27 s.
+
+- **Opening the app** shows every saved workout and **Free riding** (lap times only, no plan). Tapping a workout opens it in the builder: **Ride with these numbers** (changes are for today only), or **Save** / **Save as new** first. Then **Ride settings** (coach voice, pace warnings, next block and countdown, record video, time board, who led each lap; More settings for the rest), then **Turn on camera**. The Warm-up (Розминка) comes with the app.
+- **Set up** shows the workout the next Start rides; **Change** goes back to the list.
+- **While riding** the strip shows the block, the line and target (shorthand "4.0 · 24.0 s"), the time or laps left, total time, laps and the next block. Laps are coloured against the target and said in the coach's voice, with warnings, the next block and the countdown. **Pause** stops the clocks (the first crossing after Resume starts a new lap), **Skip** ends the block at the next crossing, **Mute** silences the voice, **Finish** (two taps) ends it. **Edit** sets the last lap's time.
+- Timing stops by itself when the last block is done. The summary lists each block: done, skipped, partial or not started.
+- A Pacemaker plan link becomes a workout too, and can be saved.
 
 ## With Pacemaker
 

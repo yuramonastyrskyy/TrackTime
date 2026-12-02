@@ -46,7 +46,13 @@ test('calls.txt has a text for every clip', async () => {
   const { allClips, NAMES } = await import('../scripts/coach-voice/calls.mjs');
   const clips = allClips();
   assert.deepEqual(clips.map((c) => c.name), NAMES);
-  assert.equal(clips.length, 104);
+  assert.equal(clips.length, 119);
+});
+
+test('calls.txt has every clip the workout voice uses', async () => {
+  const { NAMES } = await import('../scripts/coach-voice/calls.mjs');
+  const { WORKOUT_CLIPS } = await import('../js/workoutVoice.js');
+  assert.deepEqual(WORKOUT_CLIPS.filter((n) => !NAMES.includes(n)), []);
 });
 
 test('calls.txt lines: comments skipped, dialect text kept as written', async () => {
