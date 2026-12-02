@@ -76,6 +76,11 @@ Nothing here changes video lap detection or the existing stopwatch.
   interval active time from the interval's start, without pauses. Paused or
   completed clocks stand still.
 - Crossings while paused or after finish do not count.
+- Each lap carries its tolerance check (steady intervals with a target and a
+  tolerance only). The snapshot gives the current pace (latest lap and its
+  shorthand), one deviation event per lap outside the tolerance, the steady
+  target and tolerance for showing, and the progressive target for the engine
+  only.
 
 ## Lap timing: edit and undo (`LapCounter`, `js/detector.js`)
 
@@ -93,7 +98,10 @@ Nothing here changes video lap detection or the existing stopwatch.
   minimums: an interval ends at the first accepted crossing at or after it.
 - Progression is linear over active time from the interval's first recorded
   lap, frozen during pause, and reaches its end by the interval's minimum
-  length. Ramps across a tens boundary (23.0 → 19.0) are not needed yet.
+  length, then stays there until the interval ends. Its anchor is the
+  crossing that **starts** that first lap, which is the interval's start
+  (decided 2026-12-02, option (a)). Ramps across a tens boundary
+  (23.0 → 19.0) are not needed yet.
 - Undo or edit only the latest lap, before the next crossing; either may roll
   back a transition that lap caused.
 - After resume, the first crossing restarts the lap with no lap recorded.

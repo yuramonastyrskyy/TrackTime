@@ -11,9 +11,9 @@
 // Events, each with t in ms on the detector clock (the clock crossings come
 // on, see onCrossing in app.js; it only moves forward):
 //   { type: 'start',    t }  Start tapped: wait for the first crossing.
-//   { type: 'crossing', t }  An accepted crossing from the lap timing (one
-//                             per real crossing; the 14 s window and the
-//                             manual/automatic merge happen before this).
+//   { type: 'crossing', t }  A counted crossing from the lap timing (the
+//                             14 s window and any undo or edit happen
+//                             before this; see crossingEvents).
 //   { type: 'pause',    t }
 //   { type: 'resume',   t }
 //   { type: 'finish',   t }  Ends the workout (manual Finish).
@@ -32,6 +32,19 @@
 //     the first crossing after resume starts a new lap and records none.
 // A paused clock stands still, so it can never newly reach an interval's
 // length; a length reached before the pause stays reached.
+//
+// Pace and targets (all raw ms; the shorthand is only for showing/saying):
+//   current pace: the latest completed lap. No averaging.
+//   deviation: every lap of a steady interval with a target and a tolerance
+//     is checked on its own (|lap - target| > tolerance is out). Each lap
+//     out gives its own deviation event. Progressive intervals give none.
+//   progression: a progressive interval's target moves linearly from fromMs
+//     to toMs over the interval's active time, starting at the crossing that
+//     starts its first lap (its start), and reaches toMs at its length. It
+//     stands still while paused. It is never shown or checked against laps.
+
+import { checkTolerance, shorthand } from './workout.js';
+import { targetAt } from './plan.js';
 
 export const STATES = ['idle', 'waiting', 'running', 'paused', 'completed'];
 
@@ -88,7 +101,12 @@ export function runWorkout(workout, events = [], now = null) {
           anchorT = lapFrom = e.t;
           break;
         }
-        if (lapFrom !== null) laps.push({ n: laps.length + 1, ms: e.t - lapFrom, at: e.t, interval: index });
+        if (lapFrom !== null) {
+          const ms = e.t - lapFrom, iv = workout.intervals[index];
+          // Only steady intervals are checked; a progressive one has no tolerance.
+          const check = iv.type === 'steady' ? checkTolerance(ms, iv.targetMs, iv.toleranceMs) : null;
+          laps.push({ n: laps.length + 1, ms, at: e.t, interval: index, check });
+        }
         lapFrom = e.t; // after a resume: just starts the lap
         break;
       case 'pause':
@@ -125,6 +143,7 @@ export function runWorkout(workout, events = [], now = null) {
   const iv = workout.intervals[index];
   const intervalActiveMs = activeMs; // the first interval starts with the workout
   const reached = anchorT !== null && intervalActiveMs >= iv.durationMs;
+  const lastLap = laps.length ? laps[laps.length - 1] : null;
   return {
     state,
     anchorT,
@@ -139,10 +158,33 @@ export function runWorkout(workout, events = [], now = null) {
       remainingMs: Math.max(0, iv.durationMs - intervalActiveMs),
       // 'eligible': the length is reached; it ends at the next crossing (phase 6).
       status: anchorT === null ? 'pending' : reached ? 'eligible' : 'active',
+      type: iv.type,
+      position: iv.position,
+      // Steady target and tolerance, shown as "4.0 · 24.0 s"; null for progressive.
+      targetMs: iv.type === 'steady' ? iv.targetMs : null,
+      toleranceMs: iv.type === 'steady' ? iv.toleranceMs : null,
+      // Progressive: the moving target. Kept for the engine; never shown or said.
+      progressionMs: progressionAt(iv, anchorT === null ? 0 : intervalActiveMs),
     },
     laps,
-    lastLap: laps.length ? laps[laps.length - 1] : null,
+    lastLap,
+    // Current pace: the latest completed lap, as its shorthand ("3.3").
+    pace: lastLap ? { ms: lastLap.ms, shorthand: shorthand(lastLap.ms) } : null,
+    // One event per lap outside the tolerance, also several in a row.
+    deviations: laps.filter((l) => l.check && !l.check.ok)
+      .map((l) => ({ lap: l.n, interval: l.interval, side: l.check.side, diffMs: l.check.diffMs, lapMs: l.ms })),
     lapStartT: lapFrom,
     rejected,
   };
+}
+
+/**
+ * A progressive interval's target after `activeMs` of the interval's active
+ * time: linear from fromMs to toMs, reaching toMs at the interval's length and
+ * staying there. null for a steady interval.
+ */
+export function progressionAt(interval, activeMs) {
+  if (!interval || interval.type !== 'progressive') return null;
+  const f = interval.durationMs > 0 ? Math.max(0, activeMs) / interval.durationMs : 1;
+  return targetAt({ kind: 'ride', from: interval.fromMs, to: interval.toMs }, f);
 }
