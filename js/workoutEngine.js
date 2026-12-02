@@ -5,8 +5,8 @@
 // The engine keeps no hidden state. The app keeps a list of events, and
 // runWorkout(workout, events, now) replays them from the start every time.
 // So the same events always give the same answer, an event that arrives late
-// still lands in its place, and undoing or editing the latest lap (phase 4)
-// is just a changed list.
+// still lands in its place, and undoing or editing the latest lap is just a
+// changed list (which also rolls back a transition that lap caused).
 //
 // Events, each with t in ms on the detector clock (the clock crossings come
 // on, see onCrossing in app.js; it only moves forward):
@@ -14,24 +14,35 @@
 //   { type: 'crossing', t }  A counted crossing from the lap timing (the
 //                             14 s window and any undo or edit happen
 //                             before this; see crossingEvents).
+//   { type: 'skip',     t }  End the current interval at the next crossing.
 //   { type: 'pause',    t }
 //   { type: 'resume',   t }
 //   { type: 'finish',   t }  Ends the workout (manual Finish).
-// Events are taken in time order. At the same t: start, crossing, pause,
-// resume, finish, then the order they were given in.
+// Events are taken in time order. At the same t: start, crossing, skip,
+// pause, resume, finish, then the order they were given in.
 //
 // States: idle (not started) -> waiting (started, no crossing yet) ->
 // running <-> paused -> completed. waiting can also be paused.
 //
 // Clocks:
 //   workout active time: from the first crossing, without pauses.
-//   interval active time: from the interval's start, without pauses. In this
-//     phase the workout stays in its first interval; moving on at a crossing
-//     comes in phase 6.
+//   interval active time: from the interval's start, without pauses.
 //   lap: between two counted crossings. A pause drops the lap in progress:
 //     the first crossing after resume starts a new lap and records none.
 // A paused clock stands still, so it can never newly reach an interval's
 // length; a length reached before the pause stays reached.
+//
+// Intervals and transitions:
+//   The first interval starts at the first crossing. An interval's length is
+//   a minimum: once reached (or once Skip is tapped), the interval ends at the
+//   next counted crossing, never mid-lap; that crossing starts the next
+//   interval. The lap it completes belongs to the interval that ends. After
+//   the last interval the workout is completed and the clocks stop.
+//   Advance notice: at each crossing the engine predicts the next one from the
+//   mean of the last 3 laps. If that lands at or after the interval's length,
+//   the next interval's instruction is cued now, one lap ahead. If the notice
+//   was missed (laps varied, or Skip mid-lap), it is cued at the transition,
+//   after the lap. A prediction never delays a transition.
 //
 // Pace and targets (all raw ms; the shorthand is only for showing/saying):
 //   current pace: the latest completed lap. No averaging.
@@ -42,22 +53,30 @@
 //     to toMs over the interval's active time, starting at the crossing that
 //     starts its first lap (its start), and reaches toMs at its length. It
 //     stands still while paused. It is never shown or checked against laps.
+//
+// Cues: what happened, in order, for the voice and the screen (phase 7 turns
+// them into speech). Each has a stable id, so a cue already said is never
+// said again, and one whose lap was undone disappears:
+//   lap, deviation, nextInterval { interval, early }, transition, completed.
 
 import { checkTolerance, shorthand } from './workout.js';
 import { targetAt } from './plan.js';
 
 export const STATES = ['idle', 'waiting', 'running', 'paused', 'completed'];
 
+/** Laps used to predict the next crossing. */
+export const FORECAST_LAPS = 3;
+
 /**
  * The counted crossings of the lap timing (a LapCounter: startTime and laps,
- * already merged and corrected) as crossing events. After an undo or an edit
- * the list simply changes, and replaying it updates everything that follows.
+ * already corrected) as crossing events. After an undo or an edit the list
+ * simply changes, and replaying it updates everything that follows.
  */
 export function crossingEvents({ startTime, laps }) {
   if (startTime === null || startTime === undefined) return [];
   return [{ type: 'crossing', t: startTime }, ...laps.map((l) => ({ type: 'crossing', t: l.at }))];
 }
-const ORDER = { start: 0, crossing: 1, pause: 2, resume: 3, finish: 4 };
+const ORDER = { start: 0, crossing: 1, skip: 2, pause: 3, resume: 4, finish: 5 };
 
 /**
  * Replays the events and returns a snapshot for time `now` (detector clock,
@@ -73,6 +92,7 @@ export function runWorkout(workout, events = [], now = null) {
   });
   sorted.sort((a, b) => a.e.t - b.e.t || ORDER[a.e.type] - ORDER[b.e.type] || a.i - b.i);
 
+  const ivs = workout.intervals;
   let state = 'idle';
   let anchorT = null;      // first crossing: the workout clock starts
   let pausedAt = null, resumeTo = null;
@@ -80,8 +100,22 @@ export function runWorkout(workout, events = [], now = null) {
   let endT = null;         // completed: where the clocks stopped
   let lapFrom = null;      // the crossing the lap in progress started at
   let lastCrossT = null, lastT = null;
-  const laps = [], pauses = [];
-  const index = 0;         // current interval (phase 6 moves on)
+  const laps = [], pauses = [], cues = [];
+  // The current interval.
+  let index = 0, ivStartT = null, ivPausedMs = 0, skipAt = null, noticeGiven = false;
+  const done = [];         // intervals that ended: { index, startT, endT, activeMs, skipped }
+
+  const ivActiveAt = (t) => (ivStartT === null ? 0 : t - ivStartT - ivPausedMs);
+  const forecastMs = () => {
+    const recent = laps.slice(-FORECAST_LAPS);
+    return recent.length ? recent.reduce((n, l) => n + l.ms, 0) / recent.length : null;
+  };
+  const startInterval = (t) => { ivStartT = t; ivPausedMs = 0; skipAt = null; noticeGiven = false; };
+  const cueNext = (t, early) => {
+    if (noticeGiven || index + 1 >= ivs.length) return;
+    noticeGiven = true;
+    cues.push({ id: `next:${index + 1}`, type: 'nextInterval', t, interval: index + 1, early });
+  };
 
   for (const { e } of sorted) {
     lastT = e.t;
@@ -90,7 +124,7 @@ export function runWorkout(workout, events = [], now = null) {
         if (state !== 'idle') { reject(e, 'already started'); break; }
         state = 'waiting';
         break;
-      case 'crossing':
+      case 'crossing': {
         if (state === 'idle') { reject(e, 'not started'); break; }
         if (state === 'paused') { reject(e, 'paused'); break; }
         if (state === 'completed') { reject(e, 'completed'); break; }
@@ -99,15 +133,47 @@ export function runWorkout(workout, events = [], now = null) {
         if (state === 'waiting') {
           state = 'running';
           anchorT = lapFrom = e.t;
+          startInterval(e.t);
           break;
         }
+        // 1. The lap this crossing completes, in the interval it was ridden in.
         if (lapFrom !== null) {
-          const ms = e.t - lapFrom, iv = workout.intervals[index];
+          const ms = e.t - lapFrom, iv = ivs[index];
           // Only steady intervals are checked; a progressive one has no tolerance.
           const check = iv.type === 'steady' ? checkTolerance(ms, iv.targetMs, iv.toleranceMs) : null;
-          laps.push({ n: laps.length + 1, ms, at: e.t, interval: index, check });
+          const lap = { n: laps.length + 1, ms, at: e.t, interval: index, check };
+          laps.push(lap);
+          cues.push({ id: `lap:${lap.n}`, type: 'lap', t: e.t, lap: lap.n, ms });
+          if (check && !check.ok) cues.push({ id: `deviation:${lap.n}`, type: 'deviation', t: e.t, lap: lap.n, side: check.side });
         }
         lapFrom = e.t; // after a resume: just starts the lap
+        // 2. Does the interval end here?
+        const activeAtT = ivActiveAt(e.t);
+        if (activeAtT >= ivs[index].durationMs || skipAt !== null) {
+          cueNext(e.t, false); // the notice was missed: say it now, after the lap
+          done.push({ index, startT: ivStartT, endT: e.t, activeMs: activeAtT, skipped: skipAt !== null && activeAtT < ivs[index].durationMs });
+          cues.push({ id: `transition:${index + 1}`, type: 'transition', t: e.t, from: index, to: index + 1 < ivs.length ? index + 1 : null });
+          if (index + 1 >= ivs.length) {
+            state = 'completed';
+            endT = e.t;
+            lapFrom = null;
+            cues.push({ id: 'completed', type: 'completed', t: e.t, reason: 'done' });
+            break;
+          }
+          index++;
+          startInterval(e.t);
+          break;
+        }
+        // 3. Advance notice: will the next crossing end the interval?
+        const f = forecastMs();
+        if (f !== null && activeAtT + f >= ivs[index].durationMs) cueNext(e.t, true);
+        break;
+      }
+      case 'skip':
+        if (state !== 'running' && state !== 'paused') { reject(e, `not running (${state})`); break; }
+        if (ivStartT === null) { reject(e, 'not started'); break; }
+        if (skipAt !== null) { reject(e, 'already skipping'); break; }
+        skipAt = e.t;
         break;
       case 'pause':
         if (state !== 'running' && state !== 'waiting') { reject(e, `not running (${state})`); break; }
@@ -118,7 +184,7 @@ export function runWorkout(workout, events = [], now = null) {
         break;
       case 'resume':
         if (state !== 'paused') { reject(e, `not paused (${state})`); break; }
-        if (anchorT !== null) pausedMs += e.t - pausedAt;
+        if (anchorT !== null) { pausedMs += e.t - pausedAt; ivPausedMs += e.t - pausedAt; }
         pauses.push({ from: pausedAt, to: e.t });
         state = resumeTo;
         pausedAt = null;
@@ -129,6 +195,7 @@ export function runWorkout(workout, events = [], now = null) {
         endT = state === 'paused' ? pausedAt : e.t;
         state = 'completed';
         lapFrom = null;
+        cues.push({ id: 'completed', type: 'completed', t: e.t, reason: 'finish' });
         break;
     }
   }
@@ -140,10 +207,31 @@ export function runWorkout(workout, events = [], now = null) {
   else clockT = Math.max(now ?? lastT ?? 0, lastT ?? 0);
   const activeMs = anchorT === null ? 0 : Math.max(0, clockT - anchorT - pausedMs);
 
-  const iv = workout.intervals[index];
-  const intervalActiveMs = activeMs; // the first interval starts with the workout
-  const reached = anchorT !== null && intervalActiveMs >= iv.durationMs;
+  // The interval to show: the current one, or the last one once completed.
+  const finishedAll = done.length === ivs.length;
+  const shown = finishedAll ? done[done.length - 1] : null;
+  const curIndex = finishedAll ? ivs.length - 1 : index;
+  const iv = ivs[curIndex];
+  const intervalActiveMs = shown ? shown.activeMs : Math.max(0, ivActiveAt(clockT));
+  const reached = ivStartT !== null && intervalActiveMs >= iv.durationMs;
+  let status;
+  if (shown) status = 'done';
+  else if (ivStartT === null) status = 'pending';
+  else if (state === 'completed') status = 'partial';
+  else status = reached ? 'eligible' : 'active';
   const lastLap = laps.length ? laps[laps.length - 1] : null;
+
+  // Every interval for the summary: done, partial (Finish tapped) or not started.
+  const intervals = ivs.map((_, i) => {
+    const d = done.find((x) => x.index === i);
+    const lapsIn = laps.filter((l) => l.interval === i).length;
+    if (d) return { index: i, status: d.skipped ? 'skipped' : 'done', startT: d.startT, endT: d.endT, activeMs: d.activeMs, laps: lapsIn };
+    if (i === index && ivStartT !== null) {
+      return { index: i, status: state === 'completed' ? 'partial' : 'current', startT: ivStartT, endT: state === 'completed' ? endT : null, activeMs: intervalActiveMs, laps: lapsIn };
+    }
+    return { index: i, status: 'not started', startT: null, endT: null, activeMs: 0, laps: 0 };
+  });
+
   return {
     state,
     anchorT,
@@ -151,21 +239,24 @@ export function runWorkout(workout, events = [], now = null) {
     pausedSince: state === 'paused' ? pausedAt : null,
     pauses,
     interval: {
-      index,
-      total: workout.intervals.length,
-      startT: anchorT,
+      index: curIndex,
+      total: ivs.length,
+      startT: shown ? shown.startT : ivStartT,
       activeMs: intervalActiveMs,
       remainingMs: Math.max(0, iv.durationMs - intervalActiveMs),
-      // 'eligible': the length is reached; it ends at the next crossing (phase 6).
-      status: anchorT === null ? 'pending' : reached ? 'eligible' : 'active',
+      // 'eligible': the length is reached (or Skip tapped); it ends at the next crossing.
+      status: !shown && skipAt !== null && status === 'active' ? 'eligible' : status,
+      skipRequested: !shown && skipAt !== null,
       type: iv.type,
       position: iv.position,
       // Steady target and tolerance, shown as "4.0 · 24.0 s"; null for progressive.
       targetMs: iv.type === 'steady' ? iv.targetMs : null,
       toleranceMs: iv.type === 'steady' ? iv.toleranceMs : null,
       // Progressive: the moving target. Kept for the engine; never shown or said.
-      progressionMs: progressionAt(iv, anchorT === null ? 0 : intervalActiveMs),
+      progressionMs: progressionAt(iv, intervalActiveMs),
     },
+    next: !finishedAll && index + 1 < ivs.length ? { index: index + 1, interval: ivs[index + 1] } : null,
+    intervals,
     laps,
     lastLap,
     // Current pace: the latest completed lap, as its shorthand ("3.3").
@@ -173,6 +264,8 @@ export function runWorkout(workout, events = [], now = null) {
     // One event per lap outside the tolerance, also several in a row.
     deviations: laps.filter((l) => l.check && !l.check.ok)
       .map((l) => ({ lap: l.n, interval: l.interval, side: l.check.side, diffMs: l.check.diffMs, lapMs: l.ms })),
+    forecastMs: forecastMs(),
+    cues,
     lapStartT: lapFrom,
     rejected,
   };

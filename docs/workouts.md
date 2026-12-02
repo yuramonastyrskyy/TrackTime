@@ -76,6 +76,25 @@ Nothing here changes video lap detection or the existing stopwatch.
   interval active time from the interval's start, without pauses. Paused or
   completed clocks stand still.
 - Crossings while paused or after finish do not count.
+- Transitions: the first interval starts at the first crossing. Once an
+  interval's length is reached (or Skip is tapped), it ends at the next
+  counted crossing, never mid-lap; that crossing starts the next interval.
+  The lap it completes belongs to the interval that ends. A crossing exactly
+  at the length counts as "at or after". The last interval's crossing
+  completes the workout and stops the clocks.
+- Skip: allowed while running or paused (then it applies at the first
+  crossing after resume), once per interval; refused before the first
+  crossing. The summary marks that interval "skipped".
+- Advance notice: at each crossing the next one is predicted from the mean of
+  the last 3 laps; if it lands at or after the length, the next interval's
+  instruction is cued now (after the lap time). Missed (laps varied, Skip
+  mid-lap, or no laps yet): it is cued at the transition, after the lap time.
+  Never repeated, and a prediction never delays a transition.
+- Cues (for the voice and screen, phase 7), each with a stable id so nothing
+  is said twice: lap, deviation, nextInterval, transition, completed. An undo
+  removes the cues of the undone crossing, and rolls back its transition.
+- Summary: each interval is done, skipped, partial (Finish tapped during it)
+  or not started, with its times and lap count.
 - Each lap carries its tolerance check (steady intervals with a target and a
   tolerance only). The snapshot gives the current pace (latest lap and its
   shorthand), one deviation event per lap outside the tolerance, the steady
