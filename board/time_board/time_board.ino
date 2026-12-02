@@ -5,7 +5,8 @@
 //
 // TrackTime (Settings > Time board > Connect) writes plain text to one
 // characteristic: the time to show, e.g. "23.8", "1:02.3" or "--".
-// A message starting with "!B" sets the brightness instead, e.g. "!B80" (0-255).
+// A message starting with "!B" sets the brightness instead, e.g. "!B80" (0-255),
+// optionally with the lap ignore time in seconds: "!B80N14" (see NAP_S).
 // Optional colour in front, letter + '|': "g|23.8" green (on target),
 // "o|24.6" orange (slow), "r|25.4" red (too slow), "p|22.9" purple (fast),
 // "w|..." white, "a|" or no prefix: amber. Optional riding line at the end:
@@ -45,7 +46,7 @@ const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|
 // While waiting for TrackTime: "find me" once a second.
 // Set QUIET_RADIO false to go back to the fast default schedule.
 const bool QUIET_RADIO = true;
-const uint32_t NAP_S = 14;        // match TrackTime's ignore time
+uint32_t NAP_S = 14;              // TrackTime's ignore time; TrackTime sends its own ("!B60N14")
 const uint32_t WAKE_EARLY_S = 5;
 
 const uint8_t DEFAULT_BRIGHTNESS = 60;   // keeps the panel well under 2 A
@@ -177,6 +178,8 @@ class TextCb : public BLECharacteristicCallbacks {
     if (v.startsWith("!B")) {
       int b = constrain(v.substring(2).toInt(), 0, 255);
       panel->setBrightness8(b);
+      int n = v.indexOf('N');
+      if (n > 0) NAP_S = constrain(v.substring(n + 1).toInt(), 3, 60);
       return;
     }
     portENTER_CRITICAL(&mux);
