@@ -7,6 +7,8 @@
 // which goes straight into IndexedDB: if the page crashes or the phone locks,
 // what was recorded so far is still there under Settings -> Recordings.
 
+import { partStartMs } from './nativeCamera.js';
+
 const DB_NAME = 'tracktime-rec';
 const DB_VERSION = 3; // 2: timing sessions ('timings'); 3: their photo-finish pictures ('finishes')
 
@@ -152,7 +154,9 @@ export class SessionRecorder {
   constructor(stream, info = {}, opts = {}) {
     this.stream = stream;
     this.opts = { ...REC_DEFAULTS, ...opts };
-    this.mimeType = pickMimeType((t) => MediaRecorder.isTypeSupported(t), stream.getAudioTracks().length > 0);
+    this.mimeType = stream
+      ? pickMimeType((t) => MediaRecorder.isTypeSupported(t), stream.getAudioTracks().length > 0)
+      : 'video/mp4'; // the Android app films itself (NativeSessionRecorder)
     const started = new Date();
     this.id = `rec-${started.getTime()}`;
     this.rec = {
@@ -310,12 +314,109 @@ export class SessionRecorder {
   get recording() { return !!this.active; }
 }
 
+// ---------- the recorder in the Android app ----------
+/**
+ * Record + time in the app: the app films MP4 parts (no sound) into the
+ * phone's Movies/TrackTime folder and rotates them itself; this keeps the same
+ * log and session record as the browser recorder, with each part's start
+ * time taken from the app. The parts are not in IndexedDB (rec.where = 'phone').
+ */
+export class NativeSessionRecorder extends SessionRecorder {
+  /** api: window.TrackTimeNative; opts.partMinutes, opts.bitrate. */
+  constructor(api, info = {}, opts = {}) {
+    super(null, info, opts);
+    this.api = api;
+    this.rec.where = 'phone';
+    this.rec.folder = 'Movies/TrackTime';
+    this.rec.ext = 'mp4';
+    this.started = false;
+    this.seenErrors = new Set();
+  }
+
+  info() {
+    try { return JSON.parse(this.api.recInfo()); } catch { return { state: 'error', error: 'no answer from the app', parts: [] }; }
+  }
+
+  async start() {
+    try { await store.saveSession(this.rec); } catch (e) { this._problem(`storage: ${e?.message || e}`); this.memoryOnly = true; }
+    this.t0 = performance.now();
+    this.api.recStart(JSON.stringify({ name: this.rec.name, partMinutes: this.opts.partMinutes, bitrate: this.opts.bitrate || 0 }));
+    let i = this.info();
+    const end = Date.now() + 8000;
+    while (i.state !== 'recording' && i.state !== 'error' && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 150));
+      i = this.info();
+    }
+    this._sync(i);
+    if (i.state !== 'recording') {
+      this._problem(`video: ${i.error || `did not start (${i.state})`}`);
+      try { this.api.recStop(); } catch { /* ignored */ }
+      return;
+    }
+    this.started = true;
+    this.active = true;
+    this.poll = setInterval(() => this._sync(), 1000);
+  }
+
+  /** Copies the app's part list into the record (start/end times on our clock, sizes). */
+  _sync(i = this.info()) {
+    const off = i.rtEpochOffsetMs ?? 0;
+    let bytes = 0;
+    for (const p of i.parts || []) {
+      let part = this.rec.parts.find((x) => x.n === p.n);
+      if (!part) {
+        part = { n: p.n, startMs: null, endMs: null, bytes: 0, chunks: 0, file: p.name };
+        this.rec.parts.push(part);
+      }
+      const start = partStartMs(p.startRt, off, performance.timeOrigin, this.t0);
+      if (start !== null) part.startMs = start;
+      part.bytes = p.bytes || 0;
+      part.durMs = Math.round(p.durMs || 0);
+      if (p.done && part.startMs !== null) part.endMs = part.startMs + part.durMs;
+      if (p.uri) part.uri = p.uri;
+      bytes += part.bytes;
+      if (p.error && !this.seenErrors.has(`p${p.n}`)) { this.seenErrors.add(`p${p.n}`); this._problem(`part ${p.n}: ${p.error}`); }
+    }
+    if (i.state === 'error' && i.error && !this.seenErrors.has(i.error)) {
+      this.seenErrors.add(i.error);
+      this._problem(`video: ${i.error}`);
+      this.active = false;
+    }
+    this.bytes = bytes;
+    this.onchange?.();
+    this._scheduleSave();
+    return i;
+  }
+
+  _rotate() { /* the app starts each new part itself */ }
+
+  async stop() {
+    this.stopping = true;
+    clearInterval(this.poll);
+    if (this.started) {
+      try { this.api.recStop(); } catch { /* ignored */ }
+      const end = Date.now() + 10000;
+      let i = this.info();
+      while ((i.state === 'recording' || i.state === 'stopping') && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 200));
+        i = this.info();
+      }
+      this._sync(i);
+    }
+    this.active = null;
+    this.rec.endedAt = new Date().toISOString();
+    this.log('end');
+    await this.flush();
+    return this.rec;
+  }
+}
+
 // ---------- turning a stored session into files ----------
 /** Builds File objects for a session: video parts, JSON log, CSV, setup photo. */
 export async function sessionFiles(rec, memChunks = null) {
   const files = [];
   const type = rec.mimeType || 'video/mp4';
-  for (const p of rec.parts) {
+  for (const p of rec.where === 'phone' ? [] : rec.parts) {
     let blob;
     const mem = memChunks?.get(p.n);
     try {
@@ -340,6 +441,9 @@ export async function sessionFiles(rec, memChunks = null) {
 /** Shares files with the phone's share sheet, or downloads them. Call straight from a tap. */
 export function shareOrDownload(files) {
   const list = Array.isArray(files) ? files : [files];
+  // In the Android app (no share sheet, no downloads in its web view): the app saves them.
+  const app = globalThis.TrackTimeNative;
+  if (app && typeof app.saveFile === 'function') return saveInApp(app, list);
   if (navigator.canShare && navigator.share) {
     let ok = false;
     try { ok = navigator.canShare({ files: list }); } catch { ok = false; }
@@ -353,6 +457,19 @@ export function shareOrDownload(files) {
   }
   list.forEach(download);
   return Promise.resolve('downloaded');
+}
+
+async function saveInApp(app, list) {
+  let ok = 0;
+  for (const f of list) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    let where = '';
+    try { where = app.saveFile(f.name, f.type || '', btoa(bin)); } catch { where = ''; }
+    if (where) ok++;
+  }
+  return ok === list.length ? 'saved' : ok ? 'partly' : 'failed';
 }
 
 function download(file) {
