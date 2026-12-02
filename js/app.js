@@ -11,8 +11,12 @@ import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
 import { LapBoard, boardSupported } from './board.js';
 import { planFromHash, planToHash, planProgress, boardParts, bandTag, summarize } from './plan.js';
 import {
-  newSession, sessionStart, sessionLap, sessionUndo,
+  newSession, sessionStart, sessionLap, sessionUndo, sessionEdit,
 } from './session.js';
+import { workoutFromPlan, unrollWorkout } from './workout.js';
+import { runWorkout, crossingEvents } from './workoutEngine.js';
+import { VoiceQueue, WORKOUT_CLIPS } from './workoutVoice.js';
+import { initWorkouts, renderStrip, renderIntervals, lapResults } from './workoutView.js';
 import { initLists, openRecordings, resetSendBtn, formatDuration, refreshReview } from './lists.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN } from './nativeCamera.js';
 import { RiderRun, RiderBook, bookFromJSON, bookToJSON } from './riders.js';
@@ -82,7 +86,14 @@ let stream = null;
 let detector = null, sampler = null, samples = null;
 // Plan strip stepping aside in Set up (see keepPlanOffMarkers).
 let planOverMarkers = false, planTop = 0;
-const planShown = () => !!plan && els.summary.hidden && !(state === 'setup' && planOverMarkers);
+// A workout (js/workout*.js) takes the plan strip's place: while one runs,
+// and in Set up while one is picked for the next Start.
+let wk = null;               // the workout of this (or the last) session, see startWorkout
+let workouts = null;         // the Workout card, list and builder (js/workoutView.js)
+const wkLive = () => !!wk?.live;
+const planMode = () => !!plan && !wk;
+const planShown = () => planMode() && els.summary.hidden && !(state === 'setup' && planOverMarkers)
+  && !(state === 'setup' && workouts?.current());
 let proc = null, procCtx = null, glSampler = null, readerNote = '';
 let canvasBox = null;        // part of the frame the canvas path copies (detector + photo-finish pixels)
 // Photo-finish (js/photofinish.js): one colour column of the finish line per frame.
@@ -170,15 +181,20 @@ const board = new LapBoard({ onState: renderBoard });
 // where the current block rides: red (below red / corridor), blue, yellow (above blue).
 const BOARD_BAND = { good: 'g', slow: 'o', veryslow: 'r', fast: 'p' };
 const BOARD_LINE = { red: 'r', corridor: 'r', blue: 'b', above: 'y' };
+const WK_LINE = { corridor: 'r', blue: 'b', above: 'y' };
 function boardLine() {
-  const p = plan ? currentProgress() : null;
+  if (wk) {
+    const iv = wk.snap ? wk.run.intervals[wk.snap.interval.index] : null;
+    return iv && iv.kind !== 'rest' && wk.snap.state !== 'completed' ? WK_LINE[iv.position] || '' : '';
+  }
+  const p = planMode() ? currentProgress() : null;
   if (!p || p.done || !p.block || p.block.kind !== 'ride') return '';
   return BOARD_LINE[p.block.where] || '';
 }
 function boardShowLast() {
   const laps = counter.laps;
   const last = laps[laps.length - 1];
-  const r = last ? currentProgress()?.results?.[laps.length - 1] : null;
+  const r = last ? lapBands()[laps.length - 1] : null;
   const c = (r && !r.break ? BOARD_BAND[r.band] : null) || 'a';
   const line = boardLine();
   board.show(`${c}|${last ? formatLap(last.ms, 1) : '--'}${line ? `|${line}` : ''}`);
@@ -214,6 +230,7 @@ function loadSavedPlan() {
 }
 function setPlan(p) {
   plan = p;
+  workouts?.setPlan(planWorkout(p));
   try {
     if (p) sessionStorage.setItem(PLAN_KEY, JSON.stringify(p)); else sessionStorage.removeItem(PLAN_KEY);
   } catch { /* private mode */ }
@@ -253,7 +270,7 @@ function planNow() {
   return Math.max(0, lastFrameT - counter.startTime);
 }
 function currentProgress() {
-  if (!plan) return null;
+  if (!planMode()) return null;
   const laps = counter.laps.map((l) => ({ ms: l.ms, t: l.at - counter.startTime }));
   return planProgress(plan, laps, planNow());
 }
@@ -323,6 +340,140 @@ els.planClose.addEventListener('click', () => {
   setPlan(null);
 });
 
+// ---------- coach workouts (rules: docs/workouts.md) ----------
+// The engine keeps no state: the taps (start, skip, pause, resume, finish)
+// plus the lap counter's crossings are replayed into a snapshot on every tick
+// and crossing, so Undo and Edit last lap simply change the list.
+const wkEls = Object.fromEntries(['wkStrip', 'wkHead', 'wkMute', 'wkSwatch', 'wkWhere', 'wkTarget', 'wkTargetV', 'wkTargetS',
+  'wkLeft', 'wkLeftSub', 'wkTotal', 'wkLaps', 'wkNext', 'wkCtl', 'wkPause', 'wkPauseIcon', 'wkPauseLabel', 'wkSkip', 'wkSkipLabel',
+  'wkMuteBtn', 'wkMuteIcon', 'wkMuteLabel', 'wkFinish', 'wkFinishLabel', 'editLapBtn', 'sumIntervals'].map((id) => [id, $(id)]));
+function localStore() { try { localStorage.getItem('tracktime.probe'); return localStorage; } catch { return null; } }
+/** A Pacemaker plan as a workout, or null when it cannot be one. */
+function planWorkout(p) {
+  if (!p) return null;
+  const r = workoutFromPlan(p);
+  return r.workout ?? null;
+}
+/** Now on the detector clock (the clock crossings come on), for taps. */
+function nowDet() {
+  let t;
+  if (timeSource === 'native' && ncam) t = Date.now() - ncam.epochOffset;
+  else if (timeSource === 'media') t = mediaEpoch === null ? lastFrameT : Date.now() - mediaEpoch;
+  else t = performance.now();
+  return Math.max(t, lastFrameT); // never before a crossing already seen
+}
+const wkEvents = () => wk.taps.concat(crossingEvents(counter));
+const wkSnap = (now = null) => runWorkout(wk.run, wkEvents(), now);
+/** Plan-style results (band + gap) for the counter's laps: workout checks or plan bands. */
+function lapBands() {
+  if (!counter.laps.length) return [];
+  if (wk) return lapResults(wkSnap(), counter.laps);
+  if (planMode()) return currentProgress().results;
+  return [];
+}
+function startWorkout(def) {
+  const source = workouts.source();
+  wk = {
+    def, source, run: unrollWorkout(def), live: true, paused: false, muted: false, snap: null, stopping: false,
+    taps: [{ type: 'start', t: lastFrameT }], // before any crossing still to come
+    voice: new VoiceQueue({ play: (parts) => announcer.playParts(parts), stop: () => announcer.stopParts(), clock: nowDet }),
+  };
+  announcer.unlock().then(() => announcer.loadCoachWords(WORKOUT_CLIPS)).catch(() => {});
+}
+function wkTap(type) {
+  if (!wkLive()) return;
+  wk.taps.push({ type, t: nowDet() });
+  recorder?.log('workout', { detail: type });
+  if (session) { session.workout = { def: wk.def, taps: wk.taps }; persistSession(); }
+  wkTick();
+}
+function wkTick() {
+  if (!wkLive()) return;
+  const snap = wkSnap(nowDet());
+  const moved = wk.snap?.interval.index !== snap.interval.index || wk.snap?.state !== snap.state;
+  wk.snap = snap;
+  renderStrip(wkEls, snap, wk.run, { muted: wk.muted });
+  renderWkCtl();
+  if (state === 'timing') setText(els.statusLabel, snap.state === 'paused' ? 'Paused' : 'Workout');
+  wk.voice.sync(snap, wk.run, { muted: wk.muted, paused: snap.state === 'paused' });
+  if (moved) boardShowLast(); // the riding line may have changed
+  if (snap.state === 'completed' && !wk.stopping) {
+    wk.stopping = true;
+    if (isActive()) stopTiming(); // the last block is done, or Finish
+  }
+}
+setInterval(wkTick, 250);
+function renderWkCtl() {
+  const snap = wk.snap;
+  const paused = wk.paused;
+  wkEls.wkPause.classList.toggle('on', paused);
+  wkEls.wkPauseIcon.setAttribute('href', paused ? '#i-play' : '#i-pause');
+  setText(wkEls.wkPauseLabel, paused ? 'Resume' : 'Pause');
+  const lastBlock = snap && snap.interval.index >= snap.interval.total - 1;
+  wkEls.wkSkip.disabled = paused || !snap || snap.state !== 'running' || lastBlock || snap.interval.skipRequested;
+  setText(wkEls.wkSkipLabel, snap?.interval.skipRequested ? 'Skipping' : 'Skip');
+  wkEls.wkMuteBtn.classList.toggle('on', wk.muted);
+  wkEls.wkMuteIcon.setAttribute('href', wk.muted ? '#i-mute' : '#i-speaker');
+  setText(wkEls.wkMuteLabel, wk.muted ? 'Unmute' : 'Mute');
+}
+wkEls.wkPause.addEventListener('click', () => {
+  if (!wkLive()) return;
+  wk.paused = !wk.paused;
+  // After a pause the next crossing starts a new lap: the lap across it counts nowhere.
+  if (!wk.paused) counter.restartNext();
+  wkTap(wk.paused ? 'pause' : 'resume');
+});
+wkEls.wkSkip.addEventListener('click', () => wkTap('skip'));
+wkEls.wkMuteBtn.addEventListener('click', () => {
+  if (!wkLive()) return;
+  wk.muted = !wk.muted;
+  if (wk.muted) wk.voice.clear();
+  wkTick();
+});
+const resetFinish = () => { wkEls.wkFinish.classList.remove('armed'); setText(wkEls.wkFinishLabel, 'Finish'); };
+wkEls.wkFinish.addEventListener('click', () => {
+  if (!wkLive()) return;
+  const second = arm(wkEls.wkFinish, () => { wkEls.wkFinish.classList.add('armed'); setText(wkEls.wkFinishLabel, 'Tap again'); }, resetFinish);
+  if (!second) return;
+  resetFinish();
+  if (counter.startTime === null) { stopTiming(); return; } // nothing ridden yet
+  wkTap('finish');
+});
+wkEls.editLapBtn.addEventListener('click', () => {
+  const last = counter.laps[counter.laps.length - 1];
+  if (!last || !wkLive()) return;
+  workouts.openLapEdit(last, (ms) => {
+    const r = counter.editLast(ms, nowDet());
+    if (!r) return false;
+    if (session) { sessionEdit(session, r.lap, r.ms, frameEpoch(r.at)); persistSession(); }
+    recorder?.log('edit', { lap: r.lap, lapMs: Math.round(r.ms), detail: `was ${Math.round(r.was.ms)}` });
+    renderLaps();
+    boardShowLast();
+    wkTick();
+    return true;
+  });
+});
+/** The latest counted crossing restarted the lap (after a pause). */
+function lastIsRestart() {
+  const r = counter.restarts[counter.restarts.length - 1];
+  const last = counter.laps[counter.laps.length - 1];
+  return r !== undefined && (!last || r > last.at);
+}
+function renderWorkoutSetup() {
+  const show = state === 'setup' && !isActive();
+  workouts.renderCard(show);
+  wkEls.wkStrip.hidden = !(wkLive() && isActive());
+  wkEls.wkCtl.hidden = !(wkLive() && isActive());
+  els.actions.hidden = wkLive() && isActive();
+  els.planStrip.hidden = !planShown();
+}
+workouts = initWorkouts({
+  showToast, arm, disarm, storage: localStore(),
+  canChange: () => !isActive(),
+  onChange: () => { renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
+});
+if (plan) workouts.setPlan(planWorkout(plan));
+
 // ---------- timing sessions (kept in IndexedDB as they go) ----------
 let session = null;          // the session being timed
 let lastSession = null;      // the last finished session, for "Send to Pacemaker"
@@ -374,6 +525,8 @@ function setState(s) {
   els.markBtn.hidden = !(active && recorder);
   els.sendBtn.hidden = active || !lastSession?.laps.length;
   if (active) { els.sendNote.hidden = true; els.summary.hidden = true; }
+  renderWorkoutSetup();
+  if (s === 'timing' && wkLive()) wkTick();
   renderLaps();
   recorder?.log('state', { detail: s });
   drawOverlay();
@@ -821,7 +974,12 @@ function startTiming() {
   boardShowLast();
   finishes.clear();
   finishSession();
-  session = newSession({ plan, settings: sessionSettings() });
+  const def = workouts.current();
+  wk = null;
+  if (def) startWorkout(def);
+  // A TrackTime-made workout is sent without a plan; one from a Pacemaker link keeps it.
+  session = newSession({ plan: wk && wk.source !== 'plan' ? null : plan, settings: sessionSettings() });
+  if (wk) session.workout = { def: wk.def, taps: wk.taps };
   announcedBlock = 0;
   els.summary.hidden = true;
   renderLaps();
@@ -841,6 +999,7 @@ function startTiming() {
 }
 
 function stopTiming() {
+  if (wk) { wk.snap = wkSnap(); wk.live = false; wk.paused = false; }
   takeFinishes(lastFrameT, true);
   detector = null;
   if (ncam) ncam.unlock();
@@ -858,10 +1017,12 @@ function renderSummary() {
   els.summary.hidden = !laps.length;
   if (!laps.length) return;
   const dec = settings.decimals;
-  const results = plan ? currentProgress().results : [];
+  const results = lapBands();
   const s = summarize(laps, results);
   const total = laps.reduce((n, l) => n + l.ms, 0);
-  els.sumTitle.textContent = plan ? plan.name : 'This session';
+  els.sumTitle.textContent = wk ? wk.def.name : plan ? plan.name : 'This session';
+  wkEls.sumIntervals.hidden = !wk;
+  if (wk) renderIntervals(wkEls.sumIntervals, wk.snap ?? wkSnap(), wk.run);
   els.sumMeta.textContent = `${s.count} ${s.count === 1 ? 'lap' : 'laps'} · ${formatDuration(total)}`;
   setStat(els.sumBest, s.best === null ? '–' : formatLap(s.best, dec), '');
   setStat(els.sumAvg, s.average === null ? '–' : formatLap(s.average, dec), '');
@@ -885,6 +1046,7 @@ function setStat(el, value, unit) {
 }
 
 function onCrossing(t) {
+  if (wkLive() && wk.paused) { recorder?.log('paused', { frameT: Math.round(t) }); return; } // the clocks stand still
   const r = counter.crossing(t);
   if (recorder) {
     // Session time of the crossing frame (the detector confirms it a few frames later).
@@ -916,10 +1078,15 @@ function onCrossing(t) {
     announcer.sayStart();
     renderPlan();
   } else if (r.type === 'lap') {
-    announcer.sayLap(formatLap(r.ms, voiceDecimals()), lapExtras());
+    // In a workout the workout voice says the lap (wkTick), in the coach's words.
+    if (!wkLive()) announcer.sayLap(formatLap(r.ms, voiceDecimals()), lapExtras());
     renderLaps();
     renderPlan();
+  } else if (r.type === 'restart') {
+    els.lapInfo.textContent = 'New lap after the pause';
+    renderLaps();
   }
+  if (wkLive()) wkTick();
 }
 
 // ---------- photo-finish ----------
@@ -1081,19 +1248,28 @@ function resetUndo() {
 }
 els.undoBtn.addEventListener('click', () => {
   const last = counter.laps[counter.laps.length - 1];
+  const restart = lastIsRestart();
   const second = arm(els.undoBtn, () => {
     els.undoBtn.classList.add('armed');
     els.undoLabel.textContent = 'Tap again';
-    els.undoSub.textContent = last ? `Undo ${formatLap(last.ms, settings.decimals)}` : 'Undo start';
+    els.undoSub.textContent = restart ? 'Undo new lap' : last ? `Undo ${formatLap(last.ms, settings.decimals)}` : 'Undo start';
   }, resetUndo);
   if (!second) return;
   resetUndo();
   const undone = counter.undoLast();
+  if (undone?.restart) {
+    // The crossing after a pause: it is waited for again.
+    recorder?.log('undo', { detail: 'restart' });
+    renderLaps();
+    wkTick();
+    return;
+  }
   dropFinish(undone ? undone.lap : 0);
   riderRun?.dropCrossing(undone ? undone.lap : 0);
   if (session) { sessionUndo(session); persistSession(); }
-  if (plan) announcedBlock = currentProgress().index;
+  if (planMode()) announcedBlock = currentProgress().index;
   renderPlan();
+  wkTick();
   recorder?.log('undo', { lap: undone?.lap, detail: undone ? 'lap' : 'start' });
   if (counter.startTime === null && (state === 'timing')) setState('armed');
   boardShowLast();
@@ -1107,8 +1283,9 @@ function renderLaps() {
   const dec = settings.decimals;
   els.undoBtn.disabled = laps.length === 0;
   if (!laps.length) disarm(els.undoBtn, resetUndo);
-  const results = plan && laps.length ? currentProgress().results : [];
+  const results = lapBands();
   renderLayout();
+  wkEls.editLapBtn.hidden = !wkLive() || !laps.length || lastIsRestart();
   if (!laps.length) {
     els.lastLap.className = `lastlap empty${dec === 2 ? ' dp2' : ''}`;
     els.lastLap.textContent = '--.-';
@@ -1126,7 +1303,7 @@ function renderLaps() {
   els.lastLap.textContent = formatLap(last.ms, dec);
   // Tag: the band in words and a mark (plan), or "New best" without a plan.
   let tag = bandTag(lastResult, dec);
-  if (!tag && !plan && laps.length > 1 && last.ms === best) tag = { band: 'best', text: 'New best' };
+  if (!tag && !planMode() && !wk && laps.length > 1 && last.ms === best) tag = { band: 'best', text: 'New best' };
   els.lapTag.hidden = !tag;
   if (tag) { els.lapTag.className = `tag b-${tag.band}`; els.lapTag.textContent = tag.text; }
   const prev = laps[laps.length - 2];

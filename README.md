@@ -41,6 +41,15 @@ Replaying a recording with the same markers and settings:
 node test/run-clip.mjs tracktime-2026-11-14_0812-part1.mp4 --log tracktime-2026-11-14_0812-log.json
 ```
 
+## Workouts
+
+A workout is a list of blocks, built like Pacemaker's track builder: each block has a length (minutes or laps), where (Above blue, Below blue, Corridor) and a lap time: one time to hold (± tolerance), two with a dash for between, two with the arrow to build up. Add rests and repeats (×2–20), and drag blocks by their grip to reorder. Lap times 13–27 s.
+
+- **Set up** shows the workout the next Start rides; **Change** picks another one, makes a new one, or "No workout" for plain lap timing. The Warm-up (Розминка) comes with the app.
+- **While riding** the strip shows the block, the line and target (shorthand "4.0 · 24.0 s"), the time or laps left, total time, laps and the next block. Laps are coloured against the target and said in the coach's voice, with warnings, the next block and the countdown. **Pause** stops the clocks (the first crossing after Resume starts a new lap), **Skip** ends the block at the next crossing, **Mute** silences the voice, **Finish** (two taps) ends it. **Edit** sets the last lap's time.
+- Timing stops by itself when the last block is done. The summary lists each block: done, skipped, partial or not started.
+- A Pacemaker plan link becomes a workout too, and can be saved.
+
 ## With Pacemaker
 
 Pacemaker (the coach's training app) holds track session plans and checks the laps against them. TrackTime only times the laps.

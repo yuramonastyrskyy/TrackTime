@@ -17,14 +17,45 @@ Nothing here changes video lap detection or the existing stopwatch.
   tenths half up, then keep the units digit and the tenths digit.
   24.51 → 4.5, 24.55 → 4.6, 16.5 → 6.5, 26.5 → 6.5, 19.98 → 0.0, 27.0 → 7.0.
   There is no fixed offset (no "+20 s") anywhere.
-- **Targets** (steady target, progressive start and end): 15.0–27.0 s
-  inclusive, one decimal. Anything else is refused with a message, never
+- **Targets** (steady target, range ends, progressive start and end):
+  13.0–27.0 s inclusive (product owner, 2026-12-02), one decimal. Anything else is refused with a message, never
   clamped or rounded. The range applies only to workouts entered in
   TrackTime, not to Pacemaker link plans.
 - **Tolerance**: 0.0–5.0 s, one decimal. Empty means no deviation warnings.
 - **Measured laps** have no range: 14.0 s and 28.0 s laps are recorded as they
   are. The existing ignore window (14 s by default, Settings) still applies,
   so a lap faster than it cannot be counted.
+
+## Blocks, like Pacemaker's track builder (product owner, 2026-12-02)
+
+The builder looks and works like Pacemaker's: a list of blocks, each with a
+length, where and a lap time, plus rests and repeats, dragged to reorder.
+
+- **Where**: only Pacemaker's 3 lines, top to bottom: Above blue («Під
+  бортом»), Below blue («Під синьою»), Corridor («Коридор»). km/h shown in the
+  builder uses Pacemaker's lap lengths: 268 / 259 / 251 m.
+- **Length**: minutes or laps. A laps block ends at the crossing that
+  completes its last lap; its advance notice comes one lap before; its
+  countdown counts the laps actually left.
+- **Lap time**: one time = Hold (± tolerance, a new block starts at ±0.3);
+  two times with a dash = Between (stored as middle ± half the gap, so it is
+  checked like a Hold); two times with the arrow = Build up. A build-up in a
+  minutes block moves with time; in a laps block it moves lap by lap.
+- **Rest**: a length only. No target and no warnings, but lap times are still
+  called. Nothing is said before a rest unless it has its own instruction.
+- **Repeat ×N** (2–20 times, 1–10 blocks, no repeat inside a repeat): ridden
+  as the blocks written out round by round. The workout strip shows
+  "Repeat · round 2 of 4 · block 1 of 3".
+- Workouts have no date.
+- When the last block ends, the workout is done and timing stops by itself.
+- **Pacemaker link plans** (#pm=) run through the workout engine (Hold blocks
+  get ±0.3) and can be saved as workouts. Their limits stay Pacemaker's
+  (8–120 s). The session keeps the plan, so Send checks it in Pacemaker.
+- A workout made in TrackTime is sent to Pacemaker without a plan (just the
+  laps).
+- **Pause**: the lap counter restarts the lap too: the first crossing after
+  Resume starts a new lap and records none, so the lap across a pause counts
+  nowhere (on screen, in the session or in Pacemaker).
 
 ## Pace and deviation
 
@@ -190,6 +221,8 @@ Nothing here changes video lap detection or the existing stopwatch.
   once, only the latest is said. Minutes on the clock, laps at crossings.
 - Finish takes two taps; the summary includes the unfinished interval, marked
   partial.
-- Pacemaker link plans stay; one plan or workout is active at a time.
+- Pacemaker link plans stay; one plan or workout is active at a time. "No
+  workout" in the list gives plain lap timing (with a plan link, the old plan
+  strip).
 - New coach phrases are generated in her cloned voice, each approved before
   use.

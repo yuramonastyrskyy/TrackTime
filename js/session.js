@@ -30,6 +30,13 @@ export function sessionLap(session, lap, ms, at) {
   session.laps.push({ lap, ms: Math.round(ms), at: Math.round(at) });
 }
 
+/** Edit last lap: the latest lap gets a new time and end (see LapCounter.editLast). */
+export function sessionEdit(session, lap, ms, at) {
+  const l = session.laps[session.laps.length - 1];
+  if (!l || l.lap !== lap) return;
+  Object.assign(l, { ms: Math.round(ms), at: Math.round(at), edited: true });
+}
+
 /** Undo: drops the last lap, or the clock start when there are no laps. */
 export function sessionUndo(session) {
   if (session.laps.length) session.laps.pop();
