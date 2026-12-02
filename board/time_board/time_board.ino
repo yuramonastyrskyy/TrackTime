@@ -36,12 +36,17 @@ const bool LINE_TEST = false;
 
 const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|1:02.3", "p|9.9", "--"};
 
-// Quiet radio: TrackTime sends one short message per lap, so the board asks
-// for a slow Bluetooth schedule. Connected: one radio check-in every ~0.5 s
-// (a lap time reaches the board up to ~0.5 s later). Waiting: "find me" once
-// a second. Fewer radio bursts = less noise on the panel wires.
-// Set false to go back to the fast default schedule.
+// Quiet radio: fewer radio bursts = less noise on the panel wires.
+// After a lap time arrives the next one can't come for NAP_S seconds (TrackTime
+// ignores the line for 14 s by default), so the board asks the phone for a slow
+// link (one check-in every ~0.5 s) right after a time, and switches back to the
+// normal fast link WAKE_EARLY_S before the window ends, so the next time shows
+// without delay. Switching takes a few seconds, hence the early wake.
+// While waiting for TrackTime: "find me" once a second.
+// Set QUIET_RADIO false to go back to the fast default schedule.
 const bool QUIET_RADIO = true;
+const uint32_t NAP_S = 14;        // match TrackTime's ignore time
+const uint32_t WAKE_EARLY_S = 5;
 
 const uint8_t DEFAULT_BRIGHTNESS = 60;   // keeps the panel well under 2 A
 
@@ -132,12 +137,31 @@ void drawTime(const char *msg) {
 }
 
 // ---------- Bluetooth ----------
+esp_bd_addr_t peer;
+BLEServer *bleServer = nullptr;
+volatile bool napWanted = false;   // a lap time just arrived
+bool napping = false;              // slow link requested
+
+// Connection interval in units of 1.25 ms, link timeout in units of 10 ms.
+void slowLink() { bleServer->updateConnParams(peer, 400, 480, 0, 600); }   // 0.5-0.6 s
+void fastLink() { bleServer->updateConnParams(peer, 12, 24, 0, 400); }     // 15-30 ms
+
+void napStep() {
+  if (!QUIET_RADIO || !connected || !bleServer) return;
+  if (napWanted) {
+    napWanted = false;
+    if (!napping) { napping = true; slowLink(); }
+  }
+  if (napping && millis() - lastTextMs > (NAP_S - WAKE_EARLY_S) * 1000) {
+    napping = false; fastLink();
+  }
+}
+
 class ServerCb : public BLEServerCallbacks {
   void onConnect(BLEServer *s, esp_ble_gatts_cb_param_t *param) override {
+    memcpy(peer, param->connect.remote_bda, sizeof(esp_bd_addr_t));
+    bleServer = s; napping = false; napWanted = false;
     connected = true; dirty = true; linkChangeMs = millis();
-    // Units of 1.25 ms: interval 400-480 = 0.5-0.6 s, no skipped events,
-    // link timeout 6 s (units of 10 ms). The phone may pick a faster one.
-    if (QUIET_RADIO) s->updateConnParams(param->connect.remote_bda, 400, 480, 0, 600);
   }
   void onDisconnect(BLEServer *s) override {
     connected = false; dirty = true; linkChangeMs = millis();
@@ -160,6 +184,7 @@ class TextCb : public BLECharacteristicCallbacks {
     pending[sizeof(pending) - 1] = 0;
     dirty = true;
     lastTextMs = millis();
+    if (strpbrk(pending, "0123456789")) napWanted = true;   // a real lap time, not "--"
     portEXIT_CRITICAL(&mux);
   }
 };
@@ -257,6 +282,7 @@ void drawLineTest() {
 }
 
 void loop() {
+  napStep();
   bool wantIdle = IDLE_BOUNCE && !DEMO && !connected &&
                   (linkChangeMs == 0 || millis() - linkChangeMs > 5000);
   if (LINE_TEST) { delay(50); return; }
