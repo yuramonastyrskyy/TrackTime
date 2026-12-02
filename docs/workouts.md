@@ -149,6 +149,28 @@ Nothing here changes video lap detection or the existing stopwatch.
   the next lap is timed from there. Older laps cannot be changed. The workout
   engine replays the corrected crossings, so everything after follows.
 
+## Presets (`js/presets.js`)
+
+- Kept on the phone in localStorage, `tracktime.presets.v1`:
+  `{ v: 1, selectedId, presets: [workout, …] }`. The preview copy keeps its
+  own (the build rewrites the `tracktime.` prefix).
+- The first time, the list holds the Warm-up, selected. Nothing is added by
+  itself after that: a deleted Warm-up stays deleted.
+- Create, rename, duplicate (placed after the original, named "<name> 2"),
+  delete (the selection moves to the next one) and select. Names are 1–80
+  characters and made unique ("Розминка 2"), ignoring case. Every workout
+  is checked by the same rules as the editor (targets, tolerance, lengths);
+  one that breaks them is refused with a message, never saved.
+- Riding a preset uses a session copy. Edits to it never reach the saved
+  preset; if it was changed, the coach chooses Overwrite (same preset) or
+  Save as new (a new one, selected), or keeps the change for this session
+  only.
+- Unreadable storage: the list starts again with the Warm-up and the old
+  text is kept aside under `tracktime.presets.v1.broken`. A preset that no
+  longer reads is left out with a note. A list from a newer TrackTime is
+  read-only and never overwritten.
+- No migration: nothing was stored before this version.
+
 ## Other settled decisions
 
 - The workout clock starts at the first crossing. Interval lengths are
