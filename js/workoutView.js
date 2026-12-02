@@ -385,7 +385,7 @@ export function initWorkouts(ctx) {
       <label class="wk-num big"><input data-f="len" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.len)}" aria-label="Length"><span>${b.unit === 'laps' ? 'laps' : 'min'}</span></label>
       <span class="wk-tog" role="group" aria-label="Unit"><button type="button" data-act="unit" data-v="min" data-p="${path}" class="${b.unit === 'min' ? 'on' : ''}" aria-label="Minutes"><svg><use href="#i-clock"/></svg></button><button type="button" data-act="unit" data-v="laps" data-p="${path}" class="${b.unit === 'laps' ? 'on' : ''}" aria-label="Laps"><svg><use href="#i-oval"/></svg></button></span></div>`;
     if (b.kind === 'ride') {
-      html += `<div class="wk-where"><span class="wk-lbl">Where</span>${TRACK_POSITIONS.map((p) => `<button type="button" class="wk-wb${b.where === p.id ? ' on' : ''}" data-act="where" data-v="${p.id}" data-p="${path}"><i class="wk-sw sw-${p.id}"></i>${p.en}</button>`).join('')}</div>`;
+      html += `<div class="wk-where"><span class="wk-lbl">Where</span>${TRACK_POSITIONS.map((p) => `<button type="button" class="wk-wb pos-${p.id}${b.where === p.id ? ' on' : ''}" data-act="where" data-v="${p.id}" data-p="${path}">${p.en}</button>`).join('')}</div>`;
     }
     html += '</div>';
     if (b.kind === 'ride') {
