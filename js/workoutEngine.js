@@ -1,0 +1,138 @@
+// The workout engine: where a workout stands, worked out from what happened.
+// No browser APIs (like workout.js), so it is tested in Node with made-up
+// times and no waiting. Rules: docs/workouts.md.
+//
+// The engine keeps no hidden state. The app keeps a list of events, and
+// runWorkout(workout, events, now) replays them from the start every time.
+// So the same events always give the same answer, an event that arrives late
+// still lands in its place, and undoing or editing the latest lap (phase 4)
+// is just a changed list.
+//
+// Events, each with t in ms on the detector clock (the clock crossings come
+// on, see onCrossing in app.js; it only moves forward):
+//   { type: 'start',    t }  Start tapped: wait for the first crossing.
+//   { type: 'crossing', t }  An accepted crossing from the lap timing (one
+//                             per real crossing; the 14 s window and the
+//                             manual/automatic merge happen before this).
+//   { type: 'pause',    t }
+//   { type: 'resume',   t }
+//   { type: 'finish',   t }  Ends the workout (manual Finish).
+// Events are taken in time order. At the same t: start, crossing, pause,
+// resume, finish, then the order they were given in.
+//
+// States: idle (not started) -> waiting (started, no crossing yet) ->
+// running <-> paused -> completed. waiting can also be paused.
+//
+// Clocks:
+//   workout active time: from the first crossing, without pauses.
+//   interval active time: from the interval's start, without pauses. In this
+//     phase the workout stays in its first interval; moving on at a crossing
+//     comes in phase 6.
+//   lap: between two counted crossings. A pause drops the lap in progress:
+//     the first crossing after resume starts a new lap and records none.
+// A paused clock stands still, so it can never newly reach an interval's
+// length; a length reached before the pause stays reached.
+
+export const STATES = ['idle', 'waiting', 'running', 'paused', 'completed'];
+const ORDER = { start: 0, crossing: 1, pause: 2, resume: 3, finish: 4 };
+
+/**
+ * Replays the events and returns a snapshot for time `now` (detector clock,
+ * ms; leave out to read it at the newest event).
+ */
+export function runWorkout(workout, events = [], now = null) {
+  const rejected = [];
+  const reject = (e, why) => rejected.push({ ...e, why });
+  const sorted = [];
+  events.forEach((e, i) => {
+    if (!e || !Object.hasOwn(ORDER, e.type) || !Number.isFinite(e.t)) reject(e ?? {}, 'not an event');
+    else sorted.push({ e, i });
+  });
+  sorted.sort((a, b) => a.e.t - b.e.t || ORDER[a.e.type] - ORDER[b.e.type] || a.i - b.i);
+
+  let state = 'idle';
+  let anchorT = null;      // first crossing: the workout clock starts
+  let pausedAt = null, resumeTo = null;
+  let pausedMs = 0;        // paused time after the anchor
+  let endT = null;         // completed: where the clocks stopped
+  let lapFrom = null;      // the crossing the lap in progress started at
+  let lastCrossT = null, lastT = null;
+  const laps = [], pauses = [];
+  const index = 0;         // current interval (phase 6 moves on)
+
+  for (const { e } of sorted) {
+    lastT = e.t;
+    switch (e.type) {
+      case 'start':
+        if (state !== 'idle') { reject(e, 'already started'); break; }
+        state = 'waiting';
+        break;
+      case 'crossing':
+        if (state === 'idle') { reject(e, 'not started'); break; }
+        if (state === 'paused') { reject(e, 'paused'); break; }
+        if (state === 'completed') { reject(e, 'completed'); break; }
+        if (e.t === lastCrossT) { reject(e, 'duplicate'); break; }
+        lastCrossT = e.t;
+        if (state === 'waiting') {
+          state = 'running';
+          anchorT = lapFrom = e.t;
+          break;
+        }
+        if (lapFrom !== null) laps.push({ n: laps.length + 1, ms: e.t - lapFrom, at: e.t, interval: index });
+        lapFrom = e.t; // after a resume: just starts the lap
+        break;
+      case 'pause':
+        if (state !== 'running' && state !== 'waiting') { reject(e, `not running (${state})`); break; }
+        resumeTo = state;
+        state = 'paused';
+        pausedAt = e.t;
+        lapFrom = null; // the lap in progress is dropped
+        break;
+      case 'resume':
+        if (state !== 'paused') { reject(e, `not paused (${state})`); break; }
+        if (anchorT !== null) pausedMs += e.t - pausedAt;
+        pauses.push({ from: pausedAt, to: e.t });
+        state = resumeTo;
+        pausedAt = null;
+        break;
+      case 'finish':
+        if (state === 'idle' || state === 'completed') { reject(e, `nothing to finish (${state})`); break; }
+        if (state === 'paused') pauses.push({ from: pausedAt, to: e.t });
+        endT = state === 'paused' ? pausedAt : e.t;
+        state = 'completed';
+        lapFrom = null;
+        break;
+    }
+  }
+
+  // Where the clocks stand: stopped while paused or completed, else now.
+  let clockT;
+  if (state === 'paused') clockT = pausedAt;
+  else if (state === 'completed') clockT = endT;
+  else clockT = Math.max(now ?? lastT ?? 0, lastT ?? 0);
+  const activeMs = anchorT === null ? 0 : Math.max(0, clockT - anchorT - pausedMs);
+
+  const iv = workout.intervals[index];
+  const intervalActiveMs = activeMs; // the first interval starts with the workout
+  const reached = anchorT !== null && intervalActiveMs >= iv.durationMs;
+  return {
+    state,
+    anchorT,
+    activeMs,
+    pausedSince: state === 'paused' ? pausedAt : null,
+    pauses,
+    interval: {
+      index,
+      total: workout.intervals.length,
+      startT: anchorT,
+      activeMs: intervalActiveMs,
+      remainingMs: Math.max(0, iv.durationMs - intervalActiveMs),
+      // 'eligible': the length is reached; it ends at the next crossing (phase 6).
+      status: anchorT === null ? 'pending' : reached ? 'eligible' : 'active',
+    },
+    laps,
+    lastLap: laps.length ? laps[laps.length - 1] : null,
+    lapStartT: lapFrom,
+    rejected,
+  };
+}

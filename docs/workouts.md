@@ -61,6 +61,22 @@ Nothing here changes video lap detection or the existing stopwatch.
 | 2 | 10 min | Below blue | Steady | 24.5 s | none |
 | 3 | 5 min | Corridor | Progressive | 23.0 → 20.0 s, final countdown | — |
 
+## How the engine works (`js/workoutEngine.js`)
+
+- The app keeps a list of events (start, crossing, pause, resume, finish),
+  each with its time on the detector clock. `runWorkout(workout, events, now)`
+  replays the whole list every time, so the result depends only on the
+  events: a late event lands at its own time, a crossing given twice counts
+  once, and an undo or edit is just a changed list.
+- Events are taken in time order; at the same time: start, crossing, pause,
+  resume, finish.
+- States: idle → waiting (Start tapped, no crossing yet) → running ⇄ paused
+  → completed. Controls in the wrong state are refused and logged.
+- Clocks: workout active time from the first crossing, without pauses;
+  interval active time from the interval's start, without pauses. Paused or
+  completed clocks stand still.
+- Crossings while paused or after finish do not count.
+
 ## Other settled decisions
 
 - The workout clock starts at the first crossing. Interval lengths are
