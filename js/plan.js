@@ -89,7 +89,11 @@ function parseBlock(b) {
     // "where", or the same thing under another name.
     const where = parseWhere(b.where ?? b.line ?? b.lane ?? b.zone);
     if (where) block.where = where;
-    if (pos(b.from) && pos(b.to)) { block.from = b.from; block.to = b.to; } else if (pos(b.target)) block.target = b.target;
+    if (pos(b.from) && pos(b.to)) { block.from = b.from; block.to = b.to; }
+    else if (Array.isArray(b.range) && b.range.length === 2 && pos(b.range[0]) && pos(b.range[1]) && b.range[0] !== b.range[1]) {
+      // Between two lap times (Pacemaker "range"): kept as [fastest, slowest].
+      block.range = [Math.min(...b.range), Math.max(...b.range)];
+    } else if (pos(b.target)) block.target = b.target;
   }
   return block;
 }
@@ -128,6 +132,7 @@ export function targetAt(block, f = 0) {
     const k = Math.min(1, Math.max(0, f));
     return block.from + (block.to - block.from) * k;
   }
+  if (block.range) return (block.range[0] + block.range[1]) / 2;
   return block.target ?? null;
 }
 

@@ -85,7 +85,7 @@ async function generate() {
   const voiceId = await getVoice(key);
   const only = typeof args.only === 'string' ? new Set(args.only.split(',').map((s) => s.trim())) : null;
   const todo = allClips().filter((c) => (only ? only.has(c.name) : args.force || !fs.existsSync(path.join(OUT, `${c.name}.m4a`))));
-  if (only) for (const n of only) if (!todo.some((c) => c.name === n)) fail(`Unknown clip "${n}". Names are 00..99, start, plus, minus, nextblock.`);
+  if (only) for (const n of only) if (!todo.some((c) => c.name === n)) fail(`Unknown clip "${n}". Names are in scripts/coach-voice/calls.txt (00..99, start, plus, minus, nextblock, the workout words).`);
   console.log(`${todo.length} clip(s) to generate with voice ${voiceId}, model ${args.model}.`);
 
   let done = 0;

@@ -279,14 +279,14 @@ function renderTiming(s) {
   const h = document.createElement('h3');
   h.textContent = new Date(s.startedAt ?? s.createdAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const active = s.id === ctx.sessionId();
-  box.append(h, textP(`${s.laps.length} ${s.laps.length === 1 ? 'lap' : 'laps'} · ${formatDuration(sessionDuration(s))}${s.plan?.name ? ` · ${s.plan.name}` : ''}`, 'meta'));
+  box.append(h, textP(`${s.laps.length} ${s.laps.length === 1 ? 'lap' : 'laps'} · ${formatDuration(sessionDuration(s))}${s.workout?.def?.name ? ` · ${s.workout.def.name}` : s.plan?.name ? ` · ${s.plan.name}` : ''}`, 'meta'));
   const pills = document.createElement('div');
   pills.className = 'pills';
   if (active) pills.append(pill('● Timing now', 'live'));
   if (s.sentAt) pills.append(changedSinceSent(s) ? pill('Changed since sent') : pill('✓ Sent', 'ok'));
   const unsure = unsureLeaders(s.riders, [0, ...s.laps.map((l) => l.lap)]);
   if (unsure) pills.append(pill(`${unsure} ${unsure === 1 ? 'rider' : 'riders'} to check`));
-  if (s.plan) pills.append(pill('Plan'));
+  if (s.workout) pills.append(pill('Workout')); else if (s.plan) pills.append(pill('Plan'));
   if (pills.childElementCount) box.append(pills);
   if (!s.endedAt && !active) box.append(warnP('Stopped unexpectedly. The laps up to then are here.'));
   const row = document.createElement('div');
@@ -365,7 +365,7 @@ function renderReview() {
   const best = s.laps.length ? Math.min(...s.laps.map((l) => l.ms)) : null;
   const avg = s.laps.length ? s.laps.reduce((n, l) => n + l.ms, 0) / s.laps.length : null;
   els.reviewMeta.textContent = `${s.laps.length} ${s.laps.length === 1 ? 'lap' : 'laps'} · ${formatDuration(sessionDuration(s))}`
-    + `${best !== null ? ` · best ${formatLap(best, dec)} · average ${formatLap(avg, dec)}` : ''}${s.plan?.name ? ` · ${s.plan.name}` : ''}`;
+    + `${best !== null ? ` · best ${formatLap(best, dec)} · average ${formatLap(avg, dec)}` : ''}${s.workout?.def?.name ? ` · ${s.workout.def.name}` : s.plan?.name ? ` · ${s.plan.name}` : ''}`;
 
   // Riders: the leaders' pictures and the sheet that fixes them.
   const waiting = ctx.ridersWaiting(s);
