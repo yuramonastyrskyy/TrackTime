@@ -210,6 +210,7 @@ function renderBoard(s) {
     : s.state === 'lost' ? `Lost ${name}. ${s.detail || 'Reconnecting…'}`
     : s.detail || '';
 }
+board.nap(settings.ignoreSec);
 if (boardSupported()) board.restore().then((ok) => { if (ok) board.brightness(settings.boardBrightness ?? 60); });
 /** Wall-clock time (epoch ms) of a frame time from the detector clock. */
 function frameEpoch(t) {
@@ -1659,6 +1660,7 @@ els.ignoreSec.addEventListener('change', () => {
   settings.ignoreSec = Number.isFinite(v) ? Math.min(60, Math.max(3, v)) : 14;
   els.ignoreSec.value = settings.ignoreSec;
   counter.ignoreMs = settings.ignoreSec * 1000;
+  board.nap(settings.ignoreSec);
   save();
 });
 els.stopwatchCode.addEventListener('change', () => {

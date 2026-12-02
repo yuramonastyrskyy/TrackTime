@@ -5,7 +5,9 @@
 // Brave with its flag on), or in the Android app through its native bridge
 // window.TrackTimeBoard (TrackBoardPlugin.java), which has no Web Bluetooth. The board has one writable
 // characteristic: we write what to show as colour|time|line ("g|23.8|b",
-// "a|--"), or "!B<0-255>" to set the brightness.
+// "a|--"), or "!B<0-255>" to set the brightness, optionally followed by
+// "N<seconds>": the lap ignore time, so the board's radio can nap after each
+// time ("!B60N14"; older firmware reads just the brightness).
 
 export const BOARD_SERVICE = '7a1e0001-5c2b-4d8e-9f00-7472616b7469';
 export const BOARD_TEXT = '7a1e0002-5c2b-4d8e-9f00-7472616b7469';
@@ -28,6 +30,7 @@ export class LapBoard {
     this.last = '--';          // last text asked for, re-sent after a reconnect
     this.busy = false;
     this.next = null;
+    this.napSec = null;        // lap ignore time sent with the brightness
     this.retry = 0;
     this.timer = 0;
     this.wanted = false;       // user asked to be connected
@@ -124,13 +127,21 @@ export class LapBoard {
 
   /** After a (re)connect: brightness, then the current text. */
   resend() {
-    if (this.level != null) this.write(`!B${this.level}`);
+    if (this.level != null) this.write(this.config());
     this.write(this.last);
   }
 
+  config() { return `!B${this.level}${this.napSec ? `N${this.napSec}` : ''}`; }
+
   brightness(level) {
     this.level = Math.max(0, Math.min(255, Math.round(level)));
-    this.write(`!B${Math.max(0, Math.min(255, Math.round(level)))}`);
+    this.write(this.config());
+  }
+
+  /** Lap ignore time (s): after each time the board's radio naps until shortly before the next lap can come. */
+  nap(sec) {
+    this.napSec = Math.max(3, Math.min(60, Math.round(sec))) || null;
+    if (this.level != null) this.write(this.config());
   }
 
   async write(text) {
