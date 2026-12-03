@@ -73,7 +73,9 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   its own warning, also several in a row.
 - **Progressive intervals** produce no deviation events at all.
 - Warning, for target 24.0 ± 0.5 and a 23.2 lap:
-  «Три-два. Поточний темп три-два. Треба чотири-нуль!» A 23.8 lap: «Три-вісім.»
+  «Три-два. Треба чотири-нуль!» A 23.8 lap: «Три-вісім.» (The PRD's
+  «Поточний темп три-два» in the middle was dropped by the owner on
+  2026-12-03: the lap call already says it. The current pace is still shown.)
 
 ## Voice
 
@@ -93,7 +95,7 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
 
 - Each engine cue becomes a phrase:
   - lap: the lap call («три-два»);
-  - deviation: «Поточний темп три-два. Треба чотири-нуль!» (the same lap);
+  - deviation: «Треба чотири-нуль!», right after that lap's call;
   - next interval: the next interval's custom instruction, or the coach's
     command for its position. Said in the interval that ends, so that
     interval's "upcoming interval" setting decides; "custom phrases" is the
@@ -101,12 +103,12 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
 
     | Position | Command |
     |---|---|
-    | Corridor | «Наступне - вниз!» |
-    | Above red | «Наступне - вгору!» |
-    | Middle | «Наступне - на середину!» |
-    | Below blue | «Наступне - під синю!» |
-    | Above blue | «Наступне - вгору!» |
-    | Below the boards | «Наступне - під борт!» |
+    | Corridor | «Наступне вниз!» |
+    | Above red | «Наступне вгору!» |
+    | Middle | «Наступне на середину!» |
+    | Below blue | «Наступне під синю!» |
+    | Above blue | «Наступне вгору!» |
+    | Below the boards | «Наступне під борт!» |
 
   - countdown (interval marked countdown, the final progressive one):
     «Три хвилини!», «Дві хвилини!» on the clock (one already passed when the
@@ -119,13 +121,12 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   says a cue twice, drops one whose lap was undone, drops anything older
   than 6 s, and says nothing while muted or paused; what came in meanwhile is
   not replayed. A failed sound moves on; timing never waits for speech.
-- Words: the lap calls are the coach's clips. The other words are coach clips
-  too once recorded (`audio/coach/pace.m4a`, `need`, `min3`, `min2`, `laps4`,
-  `laps3`, `laps2`, `last`, `done`, `next-<position>`; texts in
-  `scripts/coach-voice/calls.txt`, same tags as the lap calls); until then the
-  whole phrase goes to the phone's Ukrainian voice, and without one only the
-  clips that exist are played. A custom instruction is always the phone's
-  voice.
+- Words: all coach clips. The lap calls, plus `audio/coach/need.m4a`, `min3`,
+  `min2`, `laps4`, `laps3`, `laps2`, `last`, `done` and `next-<position>`
+  (recorded 2026-12-03; texts in `scripts/coach-voice/calls.txt`, same tags
+  as the lap calls). If a clip is missing, the whole phrase goes to the
+  phone's Ukrainian voice, and without one only the clips that exist are
+  played. A custom instruction is always the phone's voice.
 
 ## Warm-up (Розминка), the default preset
 

@@ -36,9 +36,9 @@ export const TRACK_POSITIONS = [
   // next: the coach's command for moving there, said as the next interval's
   // instruction (clip audio/coach/next-<id>.m4a); lapM: the lap length on
   // that line, for km/h (Pacemaker's numbers; 250 m on the black line).
-  { id: 'above', en: 'Above blue', uk: 'Під бортом', next: 'Наступне - вгору!', lapM: 268 },
-  { id: 'blue', en: 'Below blue', uk: 'Під синьою', next: 'Наступне - під синю!', lapM: 259 },
-  { id: 'corridor', en: 'Corridor', uk: 'Коридор', next: 'Наступне - вниз!', lapM: 251 }, // between the black and the red line
+  { id: 'above', en: 'Above blue', uk: 'Під бортом', next: 'Наступне вгору!', lapM: 268 },
+  { id: 'blue', en: 'Below blue', uk: 'Під синьою', next: 'Наступне під синю!', lapM: 259 },
+  { id: 'corridor', en: 'Corridor', uk: 'Коридор', next: 'Наступне вниз!', lapM: 251 }, // between the black and the red line
 ];
 
 export const INTERVAL_TYPES = ['steady', 'progressive'];
@@ -74,7 +74,7 @@ export function kmh(ms, position) {
  */
 export const VOICE_FEATURES = [
   'lapTime',        // the lap call after every lap
-  'deviation',      // "Поточний темп … Треба …" when a lap is outside the tolerance
+  'deviation',      // "Треба …" after the lap call when a lap is outside the tolerance
   'nextInterval',   // the upcoming interval's instruction
   'minutesLeft',    // «Три хвилини!», «Дві хвилини!»
   'lapsCountdown',  // «Чотири кола!» … «Останнє!»

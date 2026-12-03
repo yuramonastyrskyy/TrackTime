@@ -157,8 +157,8 @@ export class Announcer {
 
   /**
    * Loads more coach clips by name (audio/coach/<name>.m4a) for the workout
-   * voice. Not in the offline cache list until they are recorded; a missing
-   * one is skipped and its words go to the phone's voice instead.
+   * voice (they are in the offline cache, COACH in sw.js). A missing one is
+   * skipped and its words go to the phone's voice instead.
    */
   async loadCoachWords(names) {
     await this.loading;

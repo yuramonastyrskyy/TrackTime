@@ -82,7 +82,7 @@ video frames ─► LineDetector ─► onCrossing(t) ─► LapCounter         
 | `js/presets.js` | no (storage passed in) | `loadBook`/`saveBook`, create, rename, duplicate, delete, select, `sessionCopy`, `isChanged` |
 | `js/detector.js` | no | `LapCounter.editLast(ms, now)` added; everything else as on `main` |
 | `js/speech.js` | yes | `Announcer.playParts`, `stopParts`, `loadCoachWords`, `hasUkrainianVoice` added; `playClips` now returns its length |
-| `scripts/coach-voice/calls.txt`, `calls.mjs` | — | 15 new clip lines and names for the workout words |
+| `scripts/coach-voice/calls.txt`, `calls.mjs` | — | 14 clip lines and names for the workout words |
 
 Key ideas:
 
@@ -167,28 +167,33 @@ wall time with an offset per `timeSource`; `nowDet()` is its inverse:
 The workout's start tap uses `lastFrameT`, so it is always before the first
 crossing.
 
-## Coach clips still to make
+## Coach clips (done 2026-12-03)
 
-`scripts/coach-voice/calls.txt` has 15 new lines (end of file): `pace`,
-`need`, `min3`, `min2`, `laps4`, `laps3`, `laps2`, `last`, `done`, and
-`next-<position>` for the six positions. Until the clips exist the voice uses
-the phone's Ukrainian voice (or only the lap calls if there is none).
+The 11 workout clips the app uses are in `audio/coach/` and in `COACH` in
+`sw.js`: `need` («Треба»), `min3`, `min2`, `laps4`, `laps3`, `laps2`, `last`,
+`done`, `next-above` («Наступне вгору!»), `next-blue` («Наступне під синю!»),
+`next-corridor` («Наступне вниз!»). A test checks that every clip in
+`WORKOUT_CLIPS` is recorded and cached.
 
-- **Ask the owner before generating.** It spends their ElevenLabs credits,
+- Made with the ElevenLabs connector in Claude (this Mac has no API key for
+  `generate.mjs`): the coach's clone "Pani Trenerka Julia"
+  (`eQsesw6FHnkdtr4WpSPV`), model `eleven_v4`, the same `[loud][fast][screaming]`
+  tags; the owner picked take A of each. ElevenLabs flow "TrackTime workout
+  clips". The connector has no Ukrainian language setting, so listen for a
+  Russian sound when redoing one.
+- Then `node scripts/coach-voice/generate.mjs --process` (MP3s in
+  `out/raw/<name>.mp3`) trims and levels them like the lap calls; copy only
+  the new `.m4a` files into `audio/coach/` (`--install` copies every clip in
+  `out/`).
+- «Поточний темп» (`pace`) was dropped from the warning; the commands have no
+  dash (owner, 2026-12-03).
+- `calls.txt` still has `next-aboveRed`, `next-middle`, `next-belowBoards`
+  (positions no longer offered); they are not recorded.
+- Ask the owner before generating more: it spends their ElevenLabs credits,
   and the coach's texts are written the way she speaks (surzhyk). Don't
-  "correct" any spelling in `calls.txt` without the owner's OK, and the
-  clips must not sound Russian.
-- The six `next-…` lines are the owner's own words. The other nine are in
-  standard spelling from the PRD and still need the owner's dialect check.
-- The owner wrote « - » with spaces in the commands; the file's own notes say
-  a hyphen without spaces joins words, so listen for the pause on review.
-- "Above red" and "above blue" are both «Наступне - вгору!» (two identical
-  clips; harmless).
-- Generate, review, install:
-  `node scripts/coach-voice/generate.mjs --only pace,need,min3,min2,laps4,laps3,laps2,last,done,next-corridor,next-aboveRed,next-middle,next-blue,next-above,next-belowBoards`,
-  listen on `scripts/coach-voice/review.html`, then `--install`.
-- **Only after they are in `audio/coach/`**, add the names to `COACH` in
-  `sw.js` (a missing file there makes the offline install fail).
+  "correct" spelling in `calls.txt` without the owner's OK, and the clips must
+  not sound Russian. A new clip goes into `audio/coach/` first, then `COACH`
+  in `sw.js` (a missing file there makes the offline install fail).
 
 ## Phase 10: stabilisation
 
