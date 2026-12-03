@@ -24,7 +24,6 @@ const DIGITS = ['нуль', 'один', 'два', 'три', 'чотири', "п'
  * words (the text for the phone's voice until the clip is recorded).
  */
 export const WORKOUT_WORDS = {
-  pace: 'Поточний темп',
   need: 'Треба',
   min3: 'Три хвилини!',
   min2: 'Дві хвилини!',
@@ -48,7 +47,7 @@ export const WORKOUT_CLIPS = Object.keys(WORKOUT_WORDS).concat(TRACK_POSITIONS.m
 
 /**
  * The standard instruction for an interval: the coach's command for its
- * position («Наступне - під синю!»); none before a rest. A position without a command (added
+ * position («Наступне під синю!»); none before a rest. A position without a command (added
  * later, or from older data) or no position: its label or the interval's
  * name, by the phone's voice.
  */
@@ -57,7 +56,7 @@ export function standardInstruction(interval) {
   const pos = positionById(interval.position);
   if (pos?.next) return [{ key: `coach/next-${pos.id}`, text: pos.next }];
   const where = positionLabel(interval.position, 'uk') || interval.name || '';
-  return [{ key: null, text: where ? `Наступне - ${where}!` : 'Наступне!' }];
+  return [{ key: null, text: where ? `Наступне ${where}!` : 'Наступне!' }];
 }
 
 /**
@@ -73,11 +72,13 @@ export function phraseFor(cue, snap, workout, muted = false) {
       return [callFor(lap.ms)];
     }
     case 'deviation': {
-      // «Поточний темп три-два. Треба чотири-нуль!», for the lap that gave it.
+      // «Треба чотири-нуль!», right after the lap call that gave it
+      // («Три-два. Треба чотири-нуль!»). No «Поточний темп»: the lap call
+      // already says it (owner, 2026-12-03).
       const lap = snap.laps[cue.lap - 1];
       if (!lap || !voice(lap.interval).deviation) return null;
       const target = workout.intervals[lap.interval].targetMs;
-      return [word('pace'), callFor(lap.ms), word('need'), { ...callFor(target), text: `${callFor(target).text}!` }];
+      return [word('need'), { ...callFor(target), text: `${callFor(target).text}!` }];
     }
     case 'nextInterval': {
       // Said in the interval that ends, so its setting decides; the words

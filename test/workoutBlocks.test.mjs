@@ -64,7 +64,7 @@ test('a rest has no target and no warnings, but its laps are still called', () =
   assert.ok(restLaps.every((l) => l.check === null));
   assert.ok(!s.deviations.some((d) => d.interval === 1));
   const words = said(s, W);
-  assert.ok(words.includes('Наступне - під синю!')); // the block after the rest is announced
+  assert.ok(words.includes('Наступне під синю!')); // the block after the rest is announced
   assert.ok(words.includes('вісім-нуль'));             // a 38 s rest lap is still called
 });
 
@@ -74,7 +74,7 @@ test('between two times: the middle is the target, half the gap the tolerance', 
   assert.deepEqual([iv.rangeMs, iv.targetMs, iv.toleranceMs], [[24000, 25000], 24500, 500]);
   const s = runWorkout(W, [ev('start', 0), ...cross(0, 24 * S, 49.01 * S, 74 * S)]);
   assert.deepEqual(s.laps.map((l) => l.check.ok), [true, false, true]); // 24.00 ok, 25.01 out, 24.99 ok
-  assert.ok(said(s, W).includes('Поточний темп п\'ять-нуль Треба чотири-п\'ять!'));
+  assert.ok(said(s, W).includes('Треба чотири-п\'ять!'));
   assert.match(parseWorkout({ intervals: [{ durationMs: MIN, rangeMs: [24000, 24000] }] }).error, /differ/);
 });
 

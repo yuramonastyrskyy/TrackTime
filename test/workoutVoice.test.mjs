@@ -24,28 +24,28 @@ test('lap calls are the two shorthand digits', () => {
 
 test('the coach example: «Три-вісім.» then the warning for 23.2', () => {
   const snap = runWorkout(W, [ev('start', 0), ...cross(0, 23.8 * S, 47 * S)]);
-  assert.deepEqual(said(snap, W), ['три-вісім', 'три-два', 'Поточний темп три-два Треба чотири-нуль!']);
+  assert.deepEqual(said(snap, W), ['три-вісім', 'три-два', 'Треба чотири-нуль!']);
   const dev = phraseFor(snap.cues.find((c) => c.type === 'deviation'), snap, W);
-  assert.deepEqual(dev.map((p) => p.key), ['coach/pace', 'coach/32', 'coach/need', 'coach/40']);
+  assert.deepEqual(dev.map((p) => p.key), ['coach/need', 'coach/40']);
 });
 
 test('the next instruction: standard, custom, and after the lap time', () => {
-  assert.deepEqual(standardInstruction(W.intervals[1]), [{ key: 'coach/next-blue', text: 'Наступне - під синю!' }]);
-  assert.equal(text(standardInstruction({ position: 'corridor' })), 'Наступне - вниз!');
-  assert.equal(text(standardInstruction({ position: 'above' })), 'Наступне - вгору!');
+  assert.deepEqual(standardInstruction(W.intervals[1]), [{ key: 'coach/next-blue', text: 'Наступне під синю!' }]);
+  assert.equal(text(standardInstruction({ position: 'corridor' })), 'Наступне вниз!');
+  assert.equal(text(standardInstruction({ position: 'above' })), 'Наступне вгору!');
   assert.equal(standardInstruction({ kind: 'rest' }), null); // nothing before a rest
   // Without a command: the label or the name, by the phone's voice.
-  assert.deepEqual(standardInstruction({ position: 'lap_zone', name: null }), [{ key: null, text: 'Наступне - lap_zone!' }]);
-  assert.equal(text(standardInstruction({ position: null, name: 'Спринт' })), 'Наступне - Спринт!');
+  assert.deepEqual(standardInstruction({ position: 'lap_zone', name: null }), [{ key: null, text: 'Наступне lap_zone!' }]);
+  assert.equal(text(standardInstruction({ position: null, name: 'Спринт' })), 'Наступне Спринт!');
   assert.equal(text(standardInstruction({ position: null, name: null })), 'Наступне!');
   const ts = every(24 * S, 43 * S, 9 * MIN + 55 * S);
   let snap = runWorkout(W, [ev('start', 0), ...cross(0, ...ts)]);
-  assert.deepEqual(said(snap, W).slice(-2), ['чотири-нуль', 'Наступне - під синю!']);
+  assert.deepEqual(said(snap, W).slice(-2), ['чотири-нуль', 'Наступне під синю!']);
   const custom = parseWorkout({ ...W, intervals: [W.intervals[0], { ...W.intervals[1], instruction: 'Наступне — під синю!' }, W.intervals[2]] }).workout;
   snap = runWorkout(custom, [ev('start', 0), ...cross(0, ...ts)]);
   assert.equal(said(snap, custom).at(-1), 'Наступне — під синю!');
   const noCustom = parseWorkout({ ...custom, intervals: custom.intervals.map((iv, i) => (i === 1 ? { ...iv, voice: { customPhrases: false } } : iv)) }).workout;
-  assert.equal(said(runWorkout(noCustom, [ev('start', 0), ...cross(0, ...ts)]), noCustom).at(-1), 'Наступне - під синю!');
+  assert.equal(said(runWorkout(noCustom, [ev('start', 0), ...cross(0, ...ts)]), noCustom).at(-1), 'Наступне під синю!');
 });
 
 test('voice settings: features off say nothing, interval overrides win', () => {
@@ -55,7 +55,7 @@ test('voice settings: features off say nothing, interval overrides win', () => {
   assert.deepEqual(said(runWorkout(off, evs), off), []);
   const back = parseWorkout({ ...off, intervals: [{ ...off.intervals[0], voice: { deviation: true } }, ...off.intervals.slice(1)] }).workout;
   const s = said(runWorkout(back, evs), back);
-  assert.ok(s.length > 0 && s.every((x) => x.startsWith('Поточний темп')));
+  assert.ok(s.length > 0 && s.every((x) => x.startsWith('Треба')));
   assert.deepEqual(back.voice, { lapTime: false, deviation: false }); // defaults untouched
 });
 
@@ -129,7 +129,7 @@ test('queue: one phrase at a time, lap time before the warning, never twice', as
   assert.deepEqual(p.started, ['три-два']); // the warning waits for the lap call
   q.sync(snap, W);                           // same snapshot again: nothing new
   await p.finish();
-  assert.deepEqual(p.started, ['три-два', 'Поточний темп три-два Треба чотири-нуль!']);
+  assert.deepEqual(p.started, ['три-два', 'Треба чотири-нуль!']);
   await p.finish();
   q.sync(snap, W);
   assert.deepEqual(q.said, ['lap:2', 'deviation:2']);
@@ -196,5 +196,5 @@ test('queue: a failing sound does not stop the next one', async () => {
   q.prime(runWorkout(W, evs.slice(0, 3)).cues);
   q.sync(runWorkout(W, evs), W);
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(started, ['три-два', 'Поточний темп три-два Треба чотири-нуль!']);
+  assert.deepEqual(started, ['три-два', 'Треба чотири-нуль!']);
 });

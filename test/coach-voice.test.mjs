@@ -46,7 +46,17 @@ test('calls.txt has a text for every clip', async () => {
   const { allClips, NAMES } = await import('../scripts/coach-voice/calls.mjs');
   const clips = allClips();
   assert.deepEqual(clips.map((c) => c.name), NAMES);
-  assert.equal(clips.length, 119);
+  assert.equal(clips.length, 118);
+});
+
+test('every workout clip is recorded and in the offline cache', async () => {
+  const fs = await import('node:fs');
+  const { WORKOUT_CLIPS } = await import('../js/workoutVoice.js');
+  const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  for (const n of WORKOUT_CLIPS) {
+    assert.ok(fs.existsSync(new URL(`../audio/coach/${n}.m4a`, import.meta.url)), `audio/coach/${n}.m4a is missing`);
+    assert.ok(sw.includes(`'${n}'`), `${n} is not in COACH in sw.js`);
+  }
 });
 
 test('calls.txt has every clip the workout voice uses', async () => {
