@@ -16,8 +16,10 @@ import {
 import { workoutFromPlan, unrollWorkout } from './workout.js';
 import { runWorkout, crossingEvents } from './workoutEngine.js';
 import { VoiceQueue, WORKOUT_CLIPS } from './workoutVoice.js';
-import { initWorkouts, renderStrip, renderIntervals, lapResults } from './workoutView.js';
-import { initLists, openRecordings, resetSendBtn, formatDuration, refreshReview } from './lists.js';
+import { initWorkouts, renderStrip, renderIntervals, lapResults, intervalLine } from './workoutView.js';
+import { initLists, openRecordings, resetSendBtn, formatDuration } from './lists.js';
+import { initSessions, openSessions, refreshReview } from './sessionsView.js';
+import { initRidersBook, renderRidersBook } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN } from './nativeCamera.js';
 import { RiderRun, RiderBook, bookFromJSON, bookToJSON } from './riders.js';
 import { RidersView, leaderOf } from './ridersView.js';
@@ -95,6 +97,7 @@ let planOverMarkers = false, planTop = 0;
 // and in Set up while one is picked for the next Start.
 let wk = null;               // the workout of this (or the last) session, see startWorkout
 let workouts = null;         // the Workout card, list and builder (js/workoutView.js)
+let appMode = null;          // 'track' (this phone times) | 'remote' (controls one), see modes
 const wkLive = () => !!wk?.live;
 const planMode = () => !!plan && !wk;
 const planShown = () => planMode() && els.summary.hidden && !(state === 'setup' && planOverMarkers)
@@ -478,7 +481,8 @@ function renderWorkoutSetup() {
 workouts = initWorkouts({
   showToast, arm, disarm, storage: localStore(),
   canChange: () => !isActive(),
-  onChange: () => { workouts?.renderHome(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
+  onChange: () => { workouts?.renderHome(); renderPicked(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
+  pickOnTap: () => appMode === 'track',
   onRide: () => (appMode === 'remote' ? remoteRide() : showRide()),
   onHome: showHome,
 });
@@ -498,11 +502,15 @@ function showHome() {
   pg.homeRemoteBack.hidden = !rem;
   setText(pg.homeTag, rem ? 'Pick a workout for the camera phone' : 'What are we riding today?');
   pg.ride.hidden = true;
+  tabPagesOff();
   pg.home.hidden = false;
   els.intro.hidden = true;
+  renderPicked();
+  setTabBar(!rem, 'home');
 }
 function showRide() {
   pg.home.hidden = true;
+  setTabBar(false);
   fillRide();
   pg.ride.hidden = false;
   pg.ride.scrollTop = 0;
@@ -559,11 +567,72 @@ function renderStartLabel() {
 }
 workouts.renderHome();
 
+// ---------- tab bar (this phone times): Workouts, Sessions, Record, Riders, Settings ----------
+// Shown on the pages before the camera; Record opens Ride settings for the
+// workout picked on the Workouts tab, then the camera.
+const tb = Object.fromEntries(['tabBar', 'tabRecord', 'sessPage', 'reviewPage', 'ridersPage', 'homePicked'].map((id) => [id, $(id)]));
+let tab = 'home';
+function tabPagesOff() {
+  if (!tb.reviewPage.hidden) tb.reviewPage.dispatchEvent(new Event('tt-leave'));
+  tb.sessPage.hidden = true; tb.reviewPage.hidden = true; tb.ridersPage.hidden = true;
+}
+function setTabBar(on, active = tab) {
+  tb.tabBar.hidden = !on;
+  document.body.classList.toggle('tabs-on', on);
+  if (!on) return;
+  tab = active;
+  const lit = active === 'review' ? 'sessions' : active;
+  for (const b of tb.tabBar.querySelectorAll('[data-tab]')) {
+    const here = b.dataset.tab === lit || (b.dataset.tab === 'settings' && els.settings.open);
+    b.classList.toggle('on', here);
+    if (here) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+}
+/** One of the tab pages ('home', 'sessions', 'review', 'riders'); quiet: the page fills itself. */
+function showTab(name, { quiet = false } = {}) {
+  if (appMode !== 'track' || isActive()) return;
+  if (name === 'home') { showHome(); return; }
+  workouts.closeAll();
+  pg.home.hidden = true; pg.ride.hidden = true; els.intro.hidden = true;
+  if (name !== 'review') tabPagesOff();
+  tb.sessPage.hidden = name !== 'sessions';
+  tb.reviewPage.hidden = name !== 'review';
+  tb.ridersPage.hidden = name !== 'riders';
+  setTabBar(true, name);
+  if (quiet) return;
+  if (name === 'sessions') openSessions();
+  if (name === 'riders') renderRidersBook();
+}
+tb.tabBar.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]');
+  if (!b) return;
+  if (b.dataset.tab === 'settings') {
+    els.settingsBtn.click();
+    setTabBar(true, tab);
+    els.settings.addEventListener('close', () => { if (!tb.tabBar.hidden) setTabBar(true, tab); }, { once: true });
+    return;
+  }
+  showTab(b.dataset.tab);
+});
+tb.tabRecord.addEventListener('click', () => {
+  if (isActive()) return;
+  tabPagesOff();
+  showRide();
+});
+/** "Record: 4 × 10 laps" under the workouts, so the middle button says what it starts. */
+function renderPicked() {
+  const el = $('homePicked'), on = appMode === 'track';
+  el.hidden = !on;
+  if (!on) return;
+  const b = document.createElement('b');
+  b.textContent = workouts.label();
+  el.replaceChildren('Record rides: ', b);
+}
+
 // ---------- modes: this phone times (TrackTime) or controls one (Remote) ----------
 // Chosen every time the app opens; a QR link (#remote=CODE) goes straight to Remote.
 const MODE_KEY = 'tracktime.mode.v1';
 const md = Object.fromEntries(['modePage', 'modeTrack', 'modeRemote', 'modeTrackLast', 'modeRemoteLast'].map((id) => [id, $(id)]));
-let appMode = null;          // 'track' | 'remote'
 let remote = null;           // the coach's remote page (js/remoteView.js)
 let host = null;             // this phone as the camera phone (js/remote.js)
 const rideBtnText = $('wkRideBtn').lastChild;
@@ -575,6 +644,7 @@ function showModes() {
   remote?.close();
   workouts.closeAll();
   pg.home.hidden = true; pg.ride.hidden = true;
+  tabPagesOff(); setTabBar(false);
   const last = lastMode();
   md.modeTrackLast.hidden = last !== 'track';
   md.modeRemoteLast.hidden = last !== 'remote';
@@ -593,6 +663,7 @@ function enterRemote(code = null) {
   keepMode('remote');
   md.modePage.hidden = true;
   pg.home.hidden = true; pg.ride.hidden = true; els.intro.hidden = true;
+  tabPagesOff(); setTabBar(false);
   rideBtnText.textContent = 'Send to camera phone';
   remote ??= initRemote({
     storage: localStore(), showToast, arm, brokers: linkOverrides(location.search).brokers,
@@ -830,11 +901,32 @@ function sessionSettings() {
 }
 function persistSession(s = session) {
   if (!s || s.startedAt === null) return; // nothing worth keeping before the first crossing
+  if (s === session && wk && s.workout) markWorkoutLaps(s);
   store.saveTiming(s).catch(() => { /* storage full or blocked: laps still on screen */ });
+}
+/**
+ * Each lap's workout block and target, kept with the session so the review
+ * can group laps by block and colour them (session laps and counter laps
+ * are in the same order).
+ */
+function markWorkoutLaps(s) {
+  try {
+    const ivs = wk.run.intervals;
+    s.workout.ivs ||= ivs.map((iv) => ({ label: intervalLine(iv), rest: iv.kind === 'rest' }));
+    const byAt = new Map(wkSnap().laps.map((l) => [l.at, l]));
+    counter.laps.forEach((c, i) => {
+      const w = byAt.get(c.at), l = s.laps[i];
+      if (!w || !l || l.lap !== c.lap) return;
+      const iv = ivs[w.interval];
+      l.iv = w.interval;
+      if (iv && iv.kind !== 'rest' && iv.type === 'steady' && Number.isFinite(iv.targetMs)) { l.tgt = iv.targetMs; l.tol = iv.toleranceMs; }
+    });
+  } catch { /* the laps are kept without blocks */ }
 }
 /** Ends the current session; keeps it when it has laps, drops it otherwise. */
 function finishSession() {
   const s = session;
+  if (s && wk && s.workout) markWorkoutLaps(s);
   session = null;
   if (!s) return;
   s.endedAt = Date.now();
@@ -859,6 +951,7 @@ function setState(s) {
   els.statusIcon.setAttribute('href', `#${st.icon}`);
   [...els.statusSteps.children].forEach((i, k) => i.classList.toggle('on', k < st.step));
   const active = isActive();
+  if (active) leavePagesForTiming();
   disarm(els.startBtn, () => {});
   els.startLabel.textContent = active ? (recorder ? 'Stop recording' : 'Stop') : recordsRide() ? 'Start + record' : 'Start timing';
   els.startIcon.setAttribute('href', active ? '#i-stop' : '#i-play');
@@ -876,6 +969,14 @@ function setState(s) {
   drawOverlay();
 }
 const isActive = () => state === 'learning' || state === 'armed' || state === 'timing';
+/** Timing started (here or from the coach's phone): the camera screen comes to the front. */
+function leavePagesForTiming() {
+  const bar = $('tabBar');
+  if (bar.hidden) return;
+  bar.hidden = true;
+  document.body.classList.remove('tabs-on');
+  for (const id of ['home', 'sessPage', 'reviewPage', 'ridersPage']) $(id).hidden = true;
+}
 /** Set up with no laps: a compact top (status + marker hint) and no lap row. */
 function renderLayout() {
   const setupEmpty = state === 'setup' && !counter.laps.length;
@@ -1325,6 +1426,7 @@ function startTiming() {
   // A TrackTime-made workout is sent without a plan; one from a Pacemaker link keeps it.
   session = newSession({ plan: wk && wk.source !== 'plan' ? null : plan, settings: sessionSettings() });
   if (wk) session.workout = { def: wk.def, taps: wk.taps };
+  if (recorder) session.recId = recorder.id; // the video of this session (Sessions tab)
   announcedBlock = 0;
   els.summary.hidden = true;
   renderLaps();
@@ -2203,11 +2305,12 @@ function fillRidersSettings() {
   els.ridersForget.disabled = !n;
 }
 els.ridersOn.addEventListener('change', () => { settings.riders = els.ridersOn.checked; save(); });
-els.ridersForget.addEventListener('click', () => {
+function forgetRiders() {
   riderBook = new RiderBook();
   try { localStorage.removeItem(RIDERS_KEY); } catch { /* ignored */ }
   fillRidersSettings();
-});
+}
+els.ridersForget.addEventListener('click', forgetRiders);
 
 // ---------- Telegram mini app ----------
 function setupTelegram() {
@@ -2425,6 +2528,18 @@ async function snapshotSetup(jpeg = null) {
 initLists({
   arm,
   recordingId: () => recorder?.id,
+  lastSession: () => lastSession,
+  openSessions: () => showTab('sessions'),
+  backToSettings: () => {
+    fillSettings();
+    fillTiles();
+    els.copyNote.hidden = true;
+    els.settings.showModal();
+  },
+});
+initSessions({
+  arm,
+  recordingId: () => recorder?.id,
   sessionId: () => session?.id,
   lastSession: () => lastSession,
   forgetLastSession: (id) => {
@@ -2436,12 +2551,16 @@ initLists({
   openFinish: openSavedFinish,
   openRiders: (s) => ridersView.open(s),
   riderBook: () => bookToJSON(riderBook),
-  backToSettings: () => {
-    fillSettings();
-    fillTiles();
-    els.copyNote.hidden = true;
-    els.settings.showModal();
-  },
+  showPage: (name) => showTab(name === 'review' ? 'review' : 'sessions', { quiet: true }),
+});
+initRidersBook({
+  arm,
+  book: () => riderBook,
+  saved: () => { saveRiderBook(); fillRidersSettings(); },
+  forgetAll: forgetRiders,
+  available: ridersAvailable,
+  on: () => settings.riders !== false,
+  setOn: (v) => { settings.riders = !!v; save(); },
 });
 
 

@@ -1,55 +1,41 @@
-// Settings > Recordings and Settings > Sessions lists, and Send to Pacemaker.
+// Settings > Recordings (video files) and Send to Pacemaker, plus the small
+// DOM helpers the Sessions tab shares (js/sessionsView.js).
 // DOM only; app.js passes in what it owns through initLists().
 import { sessionFiles, shareOrDownload, store, formatBytes } from './recorder.js';
-import { sessionDuration, sendSession, apiFor } from './session.js';
-import { formatLap } from './detector.js';
-import { unsureLeaders } from './riders.js';
-import { leaderOf, picture } from './ridersView.js';
+import { sendSession, apiFor } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
   settings: $('settings'), recordingsBtn: $('recordingsBtn'), recordings: $('recordings'), recList: $('recList'),
   recStorage: $('recStorage'), recStorageText: $('recStorageText'), recStorageFill: $('recStorageFill'),
-  sessionsBtn: $('sessionsBtn'), sessions: $('sessions'), sessList: $('sessList'),
+  sessionsBtn: $('sessionsBtn'),
   sendBtn: $('sendBtn'), sendNote: $('sendNote'), sendLabel: $('sendLabel'), sendIcon: $('sendIcon'),
-  review: $('review'), reviewBack: $('reviewBack'), reviewSub: $('reviewSub'), reviewMeta: $('reviewMeta'),
-  reviewRiders: $('reviewRiders'), reviewLeaders: $('reviewLeaders'), reviewRidersBtn: $('reviewRidersBtn'), reviewRidersSave: $('reviewRidersSave'),
-  reviewHint: $('reviewHint'), reviewLaps: $('reviewLaps'), reviewSend: $('reviewSend'), reviewNote: $('reviewNote'),
 };
 
 /**
  * What the lists need from app.js:
  * arm(btn, onArm, onDisarm) two-tap guard; recordingId() id of the recording
- * running now; sessionId() id of the session being timed; lastSession() the
- * last finished session; forgetLastSession(id) after it was deleted;
- * backToSettings() reopens Settings from a list's back arrow.
- * Review: decimals(); ridersWaiting(s) true while the app still matches s's
- * riders; livePictures(s) the pictures held in memory for s (Map, or null);
- * openFinish(s, key, pics) photo-finish viewer; openRiders(s) riders sheet.
+ * running now; lastSession() the last finished session; backToSettings()
+ * reopens Settings from the Recordings back arrow (when it came from there);
+ * openSessions() the Sessions tab.
  */
 let ctx = null;
+let recFrom = 'settings'; // where the Recordings back arrow goes: 'settings' | 'sessions'
 export function initLists(c) {
   ctx = c;
-  els.recordingsBtn.addEventListener('click', () => { els.settings.close(); openRecordings(); });
-  els.sessionsBtn.addEventListener('click', () => { els.settings.close(); openSessions(); });
+  els.recordingsBtn.addEventListener('click', () => { els.settings.close(); recFrom = 'settings'; openRecordings(); });
+  els.sessionsBtn.addEventListener('click', () => { els.settings.close(); ctx.openSessions(); });
   els.sendBtn.addEventListener('click', () => {
     const s = ctx.lastSession();
     if (s) sendToPacemaker(s, els.sendBtn, els.sendNote);
   });
-  // Back arrow in Sessions / Recordings returns to Settings.
-  for (const d of [els.sessions, els.recordings]) {
-    d.querySelector('[data-back]').addEventListener('click', () => {
-      d.close();
-      ctx.backToSettings();
-    });
-  }
-  els.reviewBack.addEventListener('click', () => { els.review.close(); openSessions(); });
-  els.reviewRidersBtn.addEventListener('click', () => { if (review) ctx.openRiders(review.s); });
-  els.reviewLeaders.addEventListener('click', () => { if (review?.s.riders) ctx.openRiders(review.s); });
-  els.reviewRidersSave.addEventListener('click', () => { if (review?.s.riders) saveRiderData(review.s); });
-  els.reviewSend.addEventListener('click', () => { if (review) sendToPacemaker(review.s, els.reviewSend, els.reviewNote, () => renderReview()); });
-  els.review.addEventListener('close', () => { review = null; });
+  els.recordings.querySelector('[data-back]').addEventListener('click', () => {
+    els.recordings.close();
+    if (recFrom === 'settings') ctx.backToSettings(); else ctx.openSessions();
+  });
 }
+/** Recordings opened from the Sessions tab: its back arrow returns there. */
+export function openRecordingsFromSessions() { recFrom = 'sessions'; return openRecordings(); }
 
 // Recordings list. Files are built before the buttons appear, so a tap can
 // open the share sheet straight away (phones need that).
@@ -77,8 +63,8 @@ export async function openRecordings(highlightId = null, memChunks = null) {
   } catch { els.recStorage.hidden = true; }
 }
 
-function textP(t, cls) { const p = document.createElement('p'); p.className = cls; p.textContent = t; return p; }
-function icon(id) {
+export function textP(t, cls) { const p = document.createElement('p'); p.className = cls; p.textContent = t; return p; }
+export function icon(id) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
@@ -86,7 +72,7 @@ function icon(id) {
   svg.append(use);
   return svg;
 }
-function warnP(t) {
+export function warnP(t) {
   const p = document.createElement('p');
   p.className = 'warn';
   const span = document.createElement('span');
@@ -94,7 +80,7 @@ function warnP(t) {
   p.append(icon('i-warn'), span);
   return p;
 }
-function emptyState(iconId, title, text) {
+export function emptyState(iconId, title, text) {
   const d = document.createElement('div');
   d.className = 'empty-state';
   const b = document.createElement('b');
@@ -104,19 +90,19 @@ function emptyState(iconId, title, text) {
   d.append(icon(iconId), b, t);
   return d;
 }
-function pill(text, cls = '') {
+export function pill(text, cls = '') {
   const s = document.createElement('span');
   s.className = `pill${cls ? ` ${cls}` : ''}`;
   s.textContent = text;
   return s;
 }
-function cardBox() {
+export function cardBox() {
   const box = document.createElement('article');
   box.className = 'card scard';
   return box;
 }
 /** A delete button that needs two taps; onDelete runs on the second. */
-function deleteButton(label, onDelete) {
+export function deleteButton(label, onDelete) {
   const del = document.createElement('button');
   del.type = 'button'; del.className = 'btn sm danger'; del.textContent = label;
   del.addEventListener('click', () => {
@@ -163,7 +149,7 @@ function renderSession(rec, files) {
   return box;
 }
 
-function fileButton(label, size, files) {
+export function fileButton(label, size, files) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'btn sm part';
   const name = document.createElement('span');
@@ -186,7 +172,7 @@ function fileButton(label, size, files) {
 // Only ever on a tap. No keys or logins: Pacemaker asks the person to check
 // and save the ride.
 const API_OVERRIDE = new URLSearchParams(location.search).get('pmapi'); // e.g. ?pmapi=http://localhost:8787 for testing
-const SEND_FAILED = "Couldn't send. It's saved in Settings › Sessions; try again with signal.";
+const SEND_FAILED = "Couldn't send. It's kept in Sessions; try again with signal.";
 
 // Button states: idle → .busy "Sending…" → .done "Sent ✓"; on failure the
 // label says "Try sending again" and the note explains.
@@ -212,7 +198,7 @@ function setSendBtn(btn, mode, label) {
     btn.textContent = label;
   }
 }
-function setNote(note, text, kind = '', link = null) {
+export function setNote(note, text, kind = '', link = null) {
   note.className = `note${kind ? ` ${kind}` : ''}`;
   note.textContent = text;
   if (link) {
@@ -223,7 +209,7 @@ function setNote(note, text, kind = '', link = null) {
   note.hidden = false;
 }
 
-async function sendToPacemaker(s, btn, note, after = () => {}) {
+export async function sendToPacemaker(s, btn, note, after = () => {}) {
   btn.disabled = true;
   setSendBtn(btn, 'busy', 'Sending…');
   setNote(note, SEND_NOTE_BUSY);
@@ -258,189 +244,7 @@ function openPacemaker(answer) {
   if (answer.web) location.href = answer.web;
 }
 
-// ---------- Settings > Sessions ----------
-async function openSessions() {
-  els.sessList.replaceChildren(textP('Loading…', 'meta'));
-  if (!els.sessions.open) els.sessions.showModal();
-  let list = [];
-  try { list = await store.listTimings(); } catch (e) {
-    els.sessList.replaceChildren(warnP(`Could not open saved sessions (${e?.message || e}).`));
-    return;
-  }
-  // The session just timed is the same object the app holds (its riders may still be coming in).
-  const last = ctx.lastSession();
-  list = list.map((x) => (last && x.id === last.id ? last : x));
-  list.sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt));
-  els.sessList.replaceChildren(...(list.length ? list.map(renderTiming) : [emptyState('i-list-lg', 'No sessions yet', 'Every Start timing is kept here.')]));
-}
-
-function renderTiming(s) {
-  const box = cardBox();
-  const h = document.createElement('h3');
-  h.textContent = new Date(s.startedAt ?? s.createdAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const active = s.id === ctx.sessionId();
-  box.append(h, textP(`${s.laps.length} ${s.laps.length === 1 ? 'lap' : 'laps'} · ${formatDuration(sessionDuration(s))}${s.workout?.def?.name ? ` · ${s.workout.def.name}` : s.plan?.name ? ` · ${s.plan.name}` : ''}`, 'meta'));
-  const pills = document.createElement('div');
-  pills.className = 'pills';
-  if (active) pills.append(pill('● Timing now', 'live'));
-  if (s.sentAt) pills.append(changedSinceSent(s) ? pill('Changed since sent') : pill('✓ Sent', 'ok'));
-  const unsure = unsureLeaders(s.riders, [0, ...s.laps.map((l) => l.lap)]);
-  if (unsure) pills.append(pill(`${unsure} ${unsure === 1 ? 'rider' : 'riders'} to check`));
-  if (s.workout) pills.append(pill('Workout')); else if (s.plan) pills.append(pill('Plan'));
-  if (pills.childElementCount) box.append(pills);
-  if (!s.endedAt && !active) box.append(warnP('Stopped unexpectedly. The laps up to then are here.'));
-  const row = document.createElement('div');
-  row.className = 'btn-row';
-  const note = textP('', 'note');
-  note.style.textAlign = 'left';
-  note.hidden = true;
-  if (!active && s.laps.length) {
-    const rv = document.createElement('button');
-    rv.type = 'button'; rv.className = 'btn sm';
-    rv.textContent = 'Review laps, riders, photo-finish';
-    rv.addEventListener('click', () => { els.sessions.close(); openReview(s); });
-    row.append(rv);
-  }
-  if (s.sent?.web) {
-    const a = document.createElement('a');
-    a.className = 'btn sm ghost'; a.href = s.sent.web; a.textContent = 'Open in Pacemaker';
-    row.append(a);
-  }
-  if (!active && s.laps.length) {
-    const send = document.createElement('button');
-    send.type = 'button'; send.className = s.sentAt && !changedSinceSent(s) ? 'btn sm ghost' : 'btn sm send';
-    send.textContent = s.sentAt ? 'Send again' : 'Send to Pacemaker';
-    send.addEventListener('click', () => sendToPacemaker(s, send, note));
-    row.append(send);
-  }
-  if (!active) {
-    row.append(deleteButton('Delete', async (del) => {
-      del.disabled = true;
-      try {
-        await store.deleteTiming(s.id);
-        ctx.forgetLastSession(s.id);
-        box.remove();
-      } catch (e) { del.textContent = `Delete failed (${e?.message || e})`; del.disabled = false; }
-    }));
-  }
-  if (row.childElementCount) box.append(row);
-  box.append(note);
-  return box;
-}
-
-const changedSinceSent = (s) => !!(s.sentAt && s.editedAt && s.editedAt > s.sentAt);
-
-// ---------- Settings > Sessions > Review ----------
-// One saved session in full: every lap with who led it (from the riders the
-// Android app recognised) and its photo-finish picture. Corrections in the
-// riders sheet go into the session, so Send to Pacemaker sends them.
-let review = null; // { s, pics: Map key -> picture }
-
-async function openReview(s) {
-  review = { s, pics: new Map() };
-  els.reviewSend.className = 'btn main full send';
-  els.reviewNote.className = 'note'; els.reviewNote.hidden = true;
-  renderReview();
-  if (!els.review.open) els.review.showModal();
-  let pics = new Map();
-  try { pics = await store.listFinishes(s.id); } catch { /* no pictures */ }
-  // Pictures still only in memory (the session just timed, storage full).
-  for (const [k, f] of ctx.livePictures(s) || []) if (!pics.has(k)) pics.set(k, f);
-  if (review?.s !== s) return;
-  review.pics = pics;
-  renderReview();
-}
-
-/** Redraws the review sheet when it shows session s (or any, without s). */
-export function refreshReview(s = null) {
-  if (review && els.review.open && (!s || review.s === s)) renderReview();
-}
-
-function renderReview() {
-  if (!review) return;
-  const { s, pics } = review;
-  const dec = ctx.decimals();
-  const keys = [0, ...s.laps.map((l) => l.lap)];
-  els.reviewSub.textContent = ` · ${new Date(s.startedAt ?? s.createdAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
-  const best = s.laps.length ? Math.min(...s.laps.map((l) => l.ms)) : null;
-  const avg = s.laps.length ? s.laps.reduce((n, l) => n + l.ms, 0) / s.laps.length : null;
-  els.reviewMeta.textContent = `${s.laps.length} ${s.laps.length === 1 ? 'lap' : 'laps'} · ${formatDuration(sessionDuration(s))}`
-    + `${best !== null ? ` · best ${formatLap(best, dec)} · average ${formatLap(avg, dec)}` : ''}${s.workout?.def?.name ? ` · ${s.workout.def.name}` : s.plan?.name ? ` · ${s.plan.name}` : ''}`;
-
-  // Riders: the leaders' pictures and the sheet that fixes them.
-  const waiting = ctx.ridersWaiting(s);
-  els.reviewRiders.hidden = !s.riders && !waiting;
-  const unsure = unsureLeaders(s.riders, keys);
-  els.reviewRidersBtn.disabled = !s.riders;
-  els.reviewRidersBtn.textContent = !s.riders ? 'Looking at the riders…' : unsure ? `Check riders (${unsure} ?)` : 'Riders';
-  els.reviewRidersBtn.classList.toggle('send', unsure > 0);
-  els.reviewRidersSave.hidden = !s.riders;
-  els.reviewLeaders.replaceChildren(...s.laps.map((l) => leaderOf(s, l.lap)).filter((x) => x && x.thumb).map((x) => {
-    const img = document.createElement('img');
-    img.src = x.thumb; img.alt = x.name;
-    if (!x.sure) img.className = 'unsure';
-    return img;
-  }));
-
-  const n = keys.filter((k) => pics.has(k)).length;
-  els.reviewHint.textContent = n ? `Tap a lap to see its photo-finish (${n} of ${keys.length} crossings have one).`
-    : 'No photo-finish pictures were saved with this session. Sessions timed from this version on keep them.';
-
-  els.reviewLaps.replaceChildren(...keys.map((k) => {
-    const lap = s.laps.find((l) => l.lap === k);
-    const li = document.createElement('li');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `rv-lap${lap && lap.ms === best && s.laps.length > 1 ? ' best' : ''}`;
-    const num = document.createElement('span');
-    num.className = 'n'; num.textContent = k === 0 ? 'Start' : String(k);
-    const time = document.createElement('span');
-    time.className = 't'; time.textContent = lap ? formatLap(lap.ms, dec) : '';
-    const who = document.createElement('span');
-    who.className = 'who';
-    const lead = leaderOf(s, k);
-    if (lead) {
-      if (lead.thumb) who.append(picture(lead.thumb, ''));
-      const nm = document.createElement('span');
-      nm.textContent = lead.name;
-      who.append(nm);
-      if (!lead.sure) { who.classList.add('unsure'); const q = document.createElement('em'); q.textContent = '?'; who.append(q); }
-    }
-    const pf = document.createElement('span');
-    pf.className = `pf${pics.has(k) ? ' on' : ''}`;
-    pf.textContent = pics.has(k) ? 'Photo' : '';
-    b.append(num, time, who, pf);
-    b.setAttribute('aria-label', `${k === 0 ? 'Start' : `Lap ${k}, ${time.textContent}`}${lead ? `, first ${lead.name}${lead.sure ? '' : ' (unsure)'}` : ''}${pics.has(k) ? ', open photo-finish' : ''}`);
-    b.addEventListener('click', () => ctx.openFinish(s, k, pics));
-    li.append(b);
-    return li;
-  }));
-
-  // Send: the corrected riders go with it.
-  els.reviewSend.hidden = !s.laps.length;
-  const changed = changedSinceSent(s);
-  const btn = els.reviewSend;
-  if (btn.classList.contains('busy') || (btn.classList.contains('done') && !changed)) return;
-  btn.className = `btn main full${s.sentAt && !changed ? ' ghost' : ' send'}`;
-  btn.textContent = !s.sentAt ? 'Send to Pacemaker' : changed ? 'Send the changes to Pacemaker' : 'Send again';
-  if (changed) setNote(els.reviewNote, 'Riders changed since this was sent.');
-  else if (!els.reviewNote.classList.contains('err')) els.reviewNote.hidden = true;
-}
-
-// What the app saw for one session's riders (each crossing's picture, colour
-// and re-ID features, the app's guesses and the riders it knows), as a file
-// to check and re-tune the matching on a computer.
-function saveRiderData(s) {
-  const r3 = (x) => Math.round(x * 1000) / 1000;
-  const text = JSON.stringify({
-    kind: 'tracktime-riders', v: 1, savedAt: new Date().toISOString(),
-    session: s, book: ctx.riderBook?.() ?? null,
-  }, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v, r3) : v));
-  const d = new Date(s.startedAt ?? s.createdAt ?? Date.now());
-  const p = (n) => String(n).padStart(2, '0');
-  const name = `tracktime-riders-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`;
-  shareOrDownload(new File([text], name, { type: 'application/json' }));
-}
+export const changedSinceSent = (s) => !!(s.sentAt && s.editedAt && s.editedAt > s.sentAt);
 
 export function formatDuration(ms) {
   const s = Math.round(ms / 1000);

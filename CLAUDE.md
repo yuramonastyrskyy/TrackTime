@@ -4,7 +4,7 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 
 ## Commands
 - `npm test`: quiet (failures + one summary line). `npm run test:verbose` for every test.
-- `node scripts/screenshot.mjs out.png --click modeTrack,cameraBtn,settingsBtn`: phone-size screenshot with a fake camera; prints app errors, exit 1 on any. `--hash '#pm=…'`, `--size 844x390`, `--scale 2`. The app opens on the mode choice: `modeTrack` (this phone times) or `modeRemote`. Elements hidden before the camera is on need `cameraBtn` first.
+- `node scripts/screenshot.mjs out.png --click modeTrack,cameraBtn,settingsBtn`: phone-size screenshot with a fake camera; prints app errors, exit 1 on any. `--hash '#pm=…'`, `--size 844x390`, `--scale 2`. The app opens on the mode choice: `modeTrack` (this phone times) or `modeRemote`. Elements hidden before the camera is on need `cameraBtn` first (it picks Free riding, taps Record, turns on the camera).
 - `node test/remote-e2e.mjs [shots-dir]`: coach remote end to end (two pages, local MQTT brokers; needs `ws`).
 - `node test/run-clip.mjs part.mp4 --log log.json [--rest]`: replay a recorded clip through the detector (needs ffmpeg).
 - `bash scripts/build-pages.sh <live> <pr> <num> <out>`: the Pages build (live at /, newest open PR at /preview/).
@@ -13,11 +13,11 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 - Bump `?v=N` on both `styles.css` and `js/app.js` in index.html, and `VERSION` in sw.js.
 - A new file the app loads goes into sw.js `SHELL`, or it won't work offline.
 - Storage keys keep the `'tracktime.` / `'tracktime-rec'` / `'tracktime-v` prefixes: build-pages.sh rewrites them for the preview copy.
-- `js/detector.js`, `js/plan.js`, `js/session.js`, `js/riders.js`, `js/workout.js`, `js/workoutEngine.js`, `js/workoutVoice.js`, `js/presets.js` use no browser APIs (tested in Node). Keep it that way.
+- `js/detector.js`, `js/plan.js`, `js/session.js`, `js/riders.js`, `js/history.js`, `js/workout.js`, `js/workoutEngine.js`, `js/workoutVoice.js`, `js/presets.js` use no browser APIs (tested in Node). Keep it that way.
 
 ## Where things live (read the part you need; app.js is ~50 KB, grep `// ----------` for its sections)
 - `js/app.js`: wiring: state, camera, frame loop, timing, laps, overlay/markers, settings dialog, record mode.
-- `js/lists.js`: Settings > Recordings and Sessions lists, Send to Pacemaker.
+- `js/lists.js`: Settings > Recordings, Send to Pacemaker. `js/sessionsView.js` Sessions tab + review + lap view (rules in `js/history.js`, Node-tested). `js/ridersBookView.js` Riders tab. Tab bar + Record: app.js section "tab bar".
 - `js/detector.js` line sampling + lap logic · `js/glsampler.js` GPU pixel reads · `js/speech.js` voice/clips
 - `js/recorder.js` Record + time (video parts, IndexedDB, log/CSV) and session storage
 - `js/plan.js` Pacemaker plans · `js/session.js` sessions + sending · `js/lapLink.js` link to the laptop stopwatch

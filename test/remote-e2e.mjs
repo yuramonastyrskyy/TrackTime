@@ -114,6 +114,7 @@ try {
   await shot(tri, '01-tripod-modes');
   await tri.click('#modeTrack');
   await tri.click('#homeFree');
+  await tri.click('#tabRecord'); // Free riding picked, Record opens Ride settings
   await until(() => visible(tri, 'rideRemoteRow'), 3000, 'ride settings');
   await tri.click('#rideGoBtn');
   await until(() => tri.evaluate(() => window.__tt.state === 'setup'), 10000, 'camera on');

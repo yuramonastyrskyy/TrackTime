@@ -654,23 +654,54 @@ export function initWorkouts(ctx) {
   }
 
   // ----- the opening page: every workout, and Free riding -----
+  // With the tab bar (this phone times): a tap picks what Record rides and
+  // Edit opens the builder. In Remote mode a tap opens the builder.
+  const picked = () => (none || !current ? 'free' : current.source === 'preset' ? current.presetId : current.source);
+  function pickPreset(p) {
+    const r = selectPreset(book, p.id);
+    if (r.error) return;
+    book = r.book; save();
+    none = false; current = null; refreshCurrent();
+    ctx.onChange();
+  }
   function renderHome() {
-    const card = (title, sub, chartOf, onOpen, pill) => {
-      const b = h('button', 'home-card');
+    const pick = !!ctx.pickOnTap?.();
+    const sel = picked();
+    const card = (key, title, sub, chartOf, onOpen, onEdit, pill) => {
+      const b = h('button', `home-card${pick && key === sel ? ' picked' : ''}`);
       b.type = 'button';
       const top = h('span', 'home-top');
-      top.append(h('b', null, title), pill ? h('span', 'home-pill', pill) : h('span', 'home-go', '›'));
+      const tag = pick && key === sel ? h('span', 'home-pill on', 'Picked') : pill ? h('span', 'home-pill', pill) : pick ? null : h('span', 'home-go', '›');
+      top.append(h('b', null, title));
+      if (tag) top.append(tag);
       b.append(top, h('small', null, sub));
       if (chartOf) { const c = h('span', 'wk-chart'); c.innerHTML = profileSvg(chartOf, 32); b.append(c); }
-      b.addEventListener('click', onOpen);
-      return b;
+      if (pick) b.setAttribute('aria-pressed', String(key === sel));
+      b.addEventListener('click', pick ? onOpen : (onEdit || onOpen));
+      if (!pick || !onEdit) return b;
+      const wrap = h('div', 'home-item');
+      const ed = h('button', 'home-edit', 'Edit');
+      ed.type = 'button';
+      ed.setAttribute('aria-label', `Edit ${title}`);
+      ed.addEventListener('click', onEdit);
+      wrap.append(b, ed);
+      return wrap;
     };
-    const free = card('Free riding', 'Lap times only, no plan', null, () => { none = true; current = null; ctx.onChange(); ctx.onRide?.(); }, 'No plan');
-    free.id = 'homeFree';
+    const free = card('free', 'Free riding', 'Lap times only, no plan', null, () => {
+      none = true; current = null; ctx.onChange();
+      if (!pick) ctx.onRide?.();
+    }, null, 'No plan');
+    (free.querySelector?.('.home-card') || free).id = 'homeFree';
     const rows = [free];
-    if (plan) rows.push(card(plan.name, `From Pacemaker · ${workoutMeta(plan)}`, plan, () => openBuilder({ def: plan, plan: true })));
+    if (pick && current?.source === 'session') rows.push(card('session', `${current.def.name} (changed for today)`, workoutMeta(current.def), current.def, () => {}, () => openBuilder({ def: current.def })));
+    if (pick && current?.source === 'remote') rows.push(card('remote', `${current.def.name} (from the coach)`, workoutMeta(current.def), current.def, () => {}, null));
+    if (plan) {
+      rows.push(card('plan', plan.name, `From Pacemaker · ${workoutMeta(plan)}`, plan, () => {
+        none = false; current = { def: sessionCopy({ ...plan, id: plan.id ?? 'plan' }), presetId: null, source: 'plan' }; ctx.onChange();
+      }, () => openBuilder({ def: plan, plan: true })));
+    }
     if (book.presets.length) rows.push(h('h3', 'group-h', 'Saved workouts'));
-    for (const p of book.presets) rows.push(card(p.name, workoutMeta(p), p, () => openBuilder({ preset: p })));
+    for (const p of book.presets) rows.push(card(p.id, p.name, workoutMeta(p), p, () => pickPreset(p), () => openBuilder({ preset: p })));
     $('homeList').replaceChildren(...rows);
   }
   els.edit.addEventListener('close', () => ctx.onChange());
