@@ -71,7 +71,10 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   only when |lap − target| > tolerance; both edges are inside (24.0 ± 0.5:
   23.50 and 24.50 ok, 23.49 and 24.51 out). Every out-of-tolerance lap gives
   its own warning, also several in a row.
-- **Progressive intervals** produce no deviation events at all.
+- **Progressive intervals** produce no deviation events at all. Their laps
+  are still coloured (on target / fast / slow, on screen and on the time
+  board) against the moving target with ±0.3 s: the target at the middle of
+  the lap, or lap by lap in a laps-long block (product owner, 2026-12-08).
 - Warning, for target 24.0 ± 0.5 and a 23.2 lap:
   «Три-два. Треба чотири-нуль!» A 23.8 lap: «Три-вісім.» (The PRD's
   «Поточний темп три-два» in the middle was dropped by the owner on
