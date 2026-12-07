@@ -27,7 +27,14 @@ export const RIDER_TUNING = {
   leadAfterMs: 1500,   // ...or this long after it
   centreK: 8,          // centring grows with what was seen: weight n / (n + centreK) after n crossings...
   centreMax: 60,       // ...the centre is the mean of about the last this many crossings
-  maxSamples: 12,      // samples kept per rider (the most recent and the confirmed ones)
+  maxSamples: 12,      // samples kept per look (the most recent and the confirmed ones)
+  maxLooks: 8,         // looks kept per rider (another kit or bike is another look; the oldest unused goes)
+  newLook: 0.5,        // a correction less like the rider's looks than this starts a new look
+  nameMin: 0.5,        // after a session: a session rider takes a kept rider's name when their closest look is at least this alike...
+  nameSure: 0.7,       // ...sure when at least this alike...
+  nameMargin: 0.1,     // ...and this far ahead of the next kept rider
+  sameLook: 0.8,       // a session rider this like one of the kept rider's looks adds to it; less alike: a new look
+  minNewCrossings: 6,  // a session rider not like anyone kept becomes a kept rider from this many crossings (fewer: this session only)
 };
 
 // ---------- crossings ----------
@@ -141,16 +148,24 @@ export function assign(cost) {
 // ---------- riders ----------
 
 /**
- * The riders of a session. Each rider keeps a few samples (colour and re-ID
- * vectors) and a picture; matching compares a crossing with the mean of each
- * rider's samples. Features are centred on the running mean of the crossings
- * seen (see centreShare), so colours every rider shares (the track, the hall's
- * light) count for little.
+ * Riders and how they look. A rider has one or more looks (a kit and a bike:
+ * the same person in another jersey or on another bike is another look);
+ * each look keeps a few samples (colour and re-ID vectors). A crossing is
+ * compared with the mean of each look's samples, and a rider scores as their
+ * closest look. Features are centred on the running mean of the crossings
+ * seen (see centreShare), so colours every rider shares (the track, the
+ * hall's light) count for little.
+ *
+ * Two books are in use: during timing a fresh one per session (see RiderRun:
+ * riders are only matched to riders of the same session, one look each), and
+ * the kept one, the riders' profiles, which names a session's riders after
+ * Stop (nameRiders) and takes the corrections.
  */
 export class RiderBook {
-  constructor(tuning = RIDER_TUNING) {
+  constructor(tuning = RIDER_TUNING, prefix = 'r') {
     this.tuning = tuning;
-    this.riders = [];   // { id, name, samples: [{ col, emb, sure }], thumb, centroid }
+    this.prefix = prefix; // ids: r1, r2, ... (a session's own riders: s1, s2, ...)
+    this.riders = [];   // { id, name, looks: [{ samples: [{ col, emb, sure }], centroid }], thumb }
     this.centre = null; // { col, emb, n }: mean of the crossings seen so far
     this.nextId = 1;
     this.fv = null;     // colour features version (the app's RiderVision.FEATURES); riders learnt with another are dropped
@@ -188,36 +203,69 @@ export class RiderBook {
       if (this.centre.emb && c.emb) this.centre.emb = this.centre.emb.map((v, i) => v + (c.emb[i] - v) * w);
       this.centre.n = n;
     }
-    for (const r of this.riders) r.centroid = null;
+    for (const r of this.riders) for (const l of r.looks) l.centroid = null;
+  }
+
+  /** A colour features version; riders learnt with another one are dropped. */
+  useFeatures(fv) {
+    if (this.fv === fv) return;
+    if (this.fv !== null || this.riders.length) { this.riders = []; this.centre = null; }
+    this.fv = fv;
   }
 
   addRider(c, name = null) {
-    const id = `r${this.nextId++}`;
-    const r = { id, name: name || `Rider ${this.riders.length + 1}`, samples: [], thumb: c.thumb || null, centroid: null };
+    const id = `${this.prefix}${this.nextId++}`;
+    const r = { id, name: name || `Rider ${this.riders.length + 1}`, looks: [], thumb: c.thumb || null };
     this.riders.push(r);
     this.learn(r, c, true);
     return r;
   }
 
-  learn(r, c, sure) {
-    r.samples.push({ col: c.col, emb: c.emb, sure });
-    if (r.samples.length > this.tuning.maxSamples) {
-      const drop = r.samples.findIndex((s) => !s.sure);
-      r.samples.splice(drop >= 0 ? drop : 0, 1);
+  /** A new look for rider r (oldest dropped past maxLooks); returns it. */
+  addLook(r) {
+    const look = { samples: [], centroid: null };
+    r.looks.push(look);
+    while (r.looks.length > (this.tuning.maxLooks ?? 8)) r.looks.shift();
+    return look;
+  }
+
+  /** The look of r closest to crossing c ({ look, sim }), or null when r has none. */
+  nearestLook(r, c) {
+    if (!r.looks.length) return null;
+    const v = this.vec(c);
+    let best = null;
+    for (const look of r.looks) {
+      const sim = dot(v, this.lookCentroid(look));
+      if (!best || sim > best.sim) best = { look, sim };
+    }
+    return best;
+  }
+
+  /** Adds crossing c to a look of r (the closest unless given), keeping at most maxSamples; `from` tags the session it came from. */
+  learn(r, c, sure, look = null, from = null) {
+    look ||= this.nearestLook(r, c)?.look || this.addLook(r);
+    look.samples.push(from ? { col: c.col, emb: c.emb, sure, from } : { col: c.col, emb: c.emb, sure });
+    if (look.samples.length > this.tuning.maxSamples) {
+      const drop = look.samples.findIndex((s) => !s.sure);
+      look.samples.splice(drop >= 0 ? drop : 0, 1);
     }
     if (!r.thumb && c.thumb) r.thumb = c.thumb;
-    r.centroid = null;
+    look.centroid = null;
   }
 
-  centroid(r) {
-    if (!r.centroid) r.centroid = norm(meanOf(r.samples.map((s) => this.vec(s))));
-    return r.centroid;
+  lookCentroid(look) {
+    if (!look.centroid) look.centroid = norm(meanOf(look.samples.map((s) => this.vec(s))));
+    return look.centroid;
   }
 
-  /** Similarity of a crossing to every rider (same order as this.riders). */
+  /** Similarity of a crossing to every rider (same order as this.riders): their closest look. */
   scores(c) {
     const v = this.vec(c);
-    return this.riders.map((r) => dot(v, this.centroid(r)));
+    return this.riders.map((r) => {
+      let best = -1;
+      for (const look of r.looks) best = Math.max(best, dot(v, this.lookCentroid(look)));
+      return best;
+    });
   }
 
   /**
@@ -228,11 +276,7 @@ export class RiderBook {
    */
   addLap(crossings) {
     if (!crossings.length) return [];
-    const fv = crossings[0].fv || 1;
-    if (this.fv !== fv) {
-      if (this.fv !== null || this.riders.length) { this.riders = []; this.centre = null; }
-      this.fv = fv;
-    }
+    this.useFeatures(crossings[0].fv || 1);
     this.updateCentre(crossings);
     const t = this.tuning, R = this.riders.length;
     const S = crossings.map((c) => this.scores(c));
@@ -266,12 +310,85 @@ export class RiderBook {
     return out.map((o) => ({ ...o, rider: o.rider.id }));
   }
 
-  /** A correction: this crossing is rider id (or a new rider when id is null). Returns the rider. */
+  /**
+   * A correction: this crossing is rider id (or a new rider when id is
+   * null). It joins the rider's closest look, or starts a new look when it
+   * is unlike all of them (another kit or bike). Returns the rider.
+   */
   correct(crossing, id) {
     let r = id ? this.riders.find((x) => x.id === id) : null;
-    if (!r) r = this.addRider(crossing);
-    else this.learn(r, crossing, true);
+    if (!r) return this.addRider(crossing);
+    const near = this.centre ? this.nearestLook(r, crossing) : null;
+    this.learn(r, crossing, true, near && near.sim < (this.tuning.newLook ?? 0.5) ? this.addLook(r) : null);
     return r;
+  }
+
+  /**
+   * After a session: names its riders from these profiles. `group` is one
+   * entry per rider of the session ({ crossings: [{ col, emb, thumb }] },
+   * crossings in time order). Each group is compared with every look of
+   * every profile; one profile per group at most (Hungarian), and only when
+   * close enough (nameMin). A named group adds its look to the profile (to
+   * the look it matches, or as a new look); an unnamed group with at least
+   * minNewCrossings crossings becomes a new profile, a smaller one stays
+   * nameless (null: the session keeps it as a rider of its own).
+   * Returns per group { id, sim, margin, sure, isNew }.
+   */
+  nameRiders(groups, fv = 1, from = null) {
+    const t = this.tuning;
+    this.useFeatures(fv);
+    if (!groups.length) return [];
+    this.updateCentre(groups.flatMap((g) => g.crossings));
+    const R = this.riders.length;
+    const means = groups.map((g) => norm(meanOf(g.crossings.map((c) => this.vec(c)))));
+    const S = means.map((m) => this.riders.map((r) => {
+      let best = -1;
+      for (const look of r.looks) best = Math.max(best, dot(m, this.lookCentroid(look)));
+      return best;
+    }));
+    const nameMin = t.nameMin ?? 0.5;
+    const cost = S.map((row, i) => {
+      const r = row.map((s) => -s);
+      for (let k = 0; k < groups.length; k++) r.push(k === i ? -nameMin : 1e6);
+      return r;
+    });
+    const pick = R ? assign(cost) : groups.map((_, i) => i);
+    const out = groups.map((g, i) => {
+      const j = pick[i], row = S[i];
+      if (j < R) {
+        const sim = row[j], others = row.filter((_, k) => k !== j);
+        const margin = sim - (others.length ? Math.max(...others) : -1);
+        return { r: this.riders[j], sim, margin, sure: sim >= (t.nameSure ?? 0.7) && margin >= (t.nameMargin ?? 0.1), isNew: false };
+      }
+      return { r: null, sim: row.length ? Math.max(...row) : -1, margin: 0, sure: true, isNew: true };
+    });
+    out.forEach((o, i) => {
+      const cr = groups[i].crossings;
+      // Samples for the look: spread over the session.
+      const n = Math.min(cr.length, t.maxSamples), take = [];
+      for (let k = 0; k < n; k++) take.push(cr[Math.floor((k + 0.5) * cr.length / n)]);
+      if (o.isNew) {
+        if (cr.length < (t.minNewCrossings ?? 3)) return;
+        o.r = this.addRider(take[0]);
+        o.r.looks[0].samples[0].from = from;
+        for (const c of take.slice(1)) this.learn(o.r, c, false, o.r.looks[0], from);
+        return;
+      }
+      // Same look as one kept (close enough) or a new one.
+      let bestLook = null, bestSim = -1;
+      for (const look of o.r.looks) {
+        const s = dot(means[i], this.lookCentroid(look));
+        if (s > bestSim) { bestSim = s; bestLook = look; }
+      }
+      const look = bestSim >= (t.sameLook ?? 0.8) ? bestLook : this.addLook(o.r);
+      if (look !== bestLook) o.newLook = true;
+      // A look seen again takes a third of its samples from this session (the rest stay, so a wrong name can be taken back).
+      const add = look === bestLook ? take.filter((_, k) => k % 3 === 1).slice(0, Math.ceil(t.maxSamples / 3)) : take;
+      for (const c of add) this.learn(o.r, c, false, look, from);
+      // Keep the look just used last, so the oldest unused one goes first.
+      o.r.looks = o.r.looks.filter((l) => l !== look).concat(look);
+    });
+    return out.map((o) => ({ id: o.r ? o.r.id : null, name: o.r ? o.r.name : null, sim: o.sim, margin: o.margin, sure: o.sure, isNew: o.isNew, newLook: !!o.newLook }));
   }
 
   rename(id, name) {
@@ -280,6 +397,27 @@ export class RiderBook {
   }
 
   byId(id) { return this.riders.find((x) => x.id === id) || null; }
+
+  /**
+   * Takes back what one session (tag `from`) taught rider id: its samples go,
+   * and looks left empty with them; a rider left with no look at all is
+   * dropped. Returns true when something went.
+   */
+  unlearn(id, from) {
+    const r = this.byId(id);
+    if (!r || !from) return false;
+    let gone = false;
+    for (const l of r.looks) {
+      const keep = l.samples.filter((x) => x.from !== from);
+      if (keep.length !== l.samples.length) { gone = true; l.samples = keep; l.centroid = null; }
+    }
+    r.looks = r.looks.filter((l) => l.samples.length);
+    if (!r.looks.length) this.riders = this.riders.filter((x) => x !== r);
+    return gone;
+  }
+
+  /** Number of samples a rider keeps over all their looks. */
+  sampleCount(id) { return (this.byId(id)?.looks || []).reduce((n, l) => n + l.samples.length, 0); }
 }
 
 /** Lap leader: the first rider to cross near the lap's crossing time (ms). */
@@ -300,16 +438,21 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
  * Rider identification for one timing session. The app reports frames
  * (addFrames); each counted crossing (start = key 0, lap n = key n) has a
  * window from just before it to WINDOW_AFTER_MS after it. Once a window is
- * complete (finish), its crossings are matched to the riders in the book.
- * Corrections and names come from the review after Stop.
+ * complete (finish), its crossings are matched to the riders seen so far in
+ * this session (a book of its own, so riders kept from other days, perhaps
+ * in other kit, cannot take them). At summary (after Stop) the session's
+ * riders are named from the kept book's profiles (RiderBook.nameRiders).
+ * Corrections come from the review after Stop.
  */
 export const WINDOW_BEFORE_MS = 500, WINDOW_AFTER_MS = 8000;
 
 export class RiderRun {
   constructor(line, book = new RiderBook()) {
     this.line = line;
-    this.book = book;
+    this.book = book;                    // the kept riders (profiles): names after the session
+    this.local = new RiderBook(book.tuning, 's'); // this session's riders, matched lap by lap
     this.windows = [];   // { key, T, frames: [], done: false, crossings: [] }
+    this.named = null;   // session rider id -> { id, name, sure } once named (summary)
   }
 
   /** A counted crossing at sensor time T (ms). A repeated key (after Undo) replaces the old one. */
@@ -334,7 +477,7 @@ export class RiderRun {
     for (const w of [...this.windows].sort((a, b) => a.T - b.T)) {
       if (w.done || w.T + WINDOW_AFTER_MS > now) continue;
       const cr = pickCrossings(w.frames, this.line, this.book.tuning);
-      const res = this.book.addLap(cr);
+      const res = this.local.addLap(cr);
       w.crossings = cr.map((c, i) => ({ ...c, rider: res[i].rider, sure: res[i].sure, sim: r3(res[i].sim) }));
       w.frames = [];
       w.done = true;
@@ -354,13 +497,48 @@ export class RiderRun {
     return lapLeader(w.crossings.filter((c) => c.rider !== IGNORED), w.T, this.book.tuning);
   }
 
-  /** Review: crossing i of key is rider id, a new rider (null) or IGNORED. */
+  /** Review: crossing i of key is rider id (a kept rider, once named), a new rider (null) or IGNORED. */
   correct(key, i, id) {
     const c = this.window(key)?.crossings[i];
     if (!c) return;
+    this.nameAll();
     if (id === IGNORED) { c.rider = IGNORED; c.sure = true; return; }
     c.rider = this.book.correct(c, id).id;
     c.sure = true;
+  }
+
+  /**
+   * Once, when the session is over: the session's riders get the names of
+   * the kept riders they look like (new kept riders for the rest, or riders
+   * of this session only when seen just once or twice), and every crossing
+   * takes its rider's kept id.
+   */
+  nameAll() {
+    if (this.named) return;
+    this.named = new Map();
+    const done = this.windows.filter((w) => w.done).sort((a, b) => a.T - b.T);
+    const by = new Map();
+    for (const w of done) for (const c of w.crossings) {
+      if (c.rider === IGNORED || !this.local.byId(c.rider)) continue;
+      if (!by.has(c.rider)) by.set(c.rider, []);
+      by.get(c.rider).push(c);
+    }
+    const ids = [...by.keys()];
+    const fv = done.flatMap((w) => w.crossings)[0]?.fv || this.local.fv || 1;
+    const res = this.book.nameRiders(ids.map((id) => ({ crossings: by.get(id) })), fv, this.sessionId ?? null);
+    ids.forEach((id, k) => {
+      let r = res[k];
+      if (!r.id) {
+        // Seen too little to keep: a rider of this session only, with an id the book never gives out.
+        const tid = `r${this.book.nextId++}`;
+        r = { ...r, id: tid, name: `Rider ${tid.slice(1)}`, thumb: by.get(id)[0].thumb || null, temp: true };
+      }
+      this.named.set(id, r);
+    });
+    for (const w of done) for (const c of w.crossings) {
+      const n = this.named.get(c.rider);
+      if (n) c.rider = n.id;
+    }
   }
 
   /** Crossings still marked unsure, over the keys given (the laps kept). */
@@ -380,6 +558,7 @@ export class RiderRun {
    * book later; see correctSaved). The payload leaves the features out.
    */
   summary(keys) {
+    this.nameAll();
     const laps = {};
     const used = new Set();
     for (const k of keys) {
@@ -393,7 +572,10 @@ export class RiderRun {
       };
       for (const c of w.crossings) if (c.rider !== IGNORED) used.add(c.rider);
     }
-    const riders = this.book.riders.filter((r) => used.has(r.id)).map((r) => ({ id: r.id, name: r.name, thumb: r.thumb }));
+    // nameSure false: the name is a guess (the closest kept rider, but not by much); the review asks.
+    const guess = new Set([...this.named.values()].filter((n) => !n.isNew && !n.sure).map((n) => n.id));
+    const riders = this.book.riders.filter((r) => used.has(r.id)).map((r) => ({ id: r.id, name: r.name, thumb: r.thumb, ...(guess.has(r.id) ? { nameSure: false } : {}) }));
+    for (const n of this.named.values()) if (n.temp && used.has(n.id)) riders.push({ id: n.id, name: n.name, thumb: n.thumb });
     return { v: 1, riders, laps };
   }
 }
@@ -457,6 +639,51 @@ export function renameSaved(riders, book, id, name) {
   return !!r;
 }
 
+/**
+ * Review of a session's rider as a whole: everything the session put on
+ * rider `fromId` is really rider `toId` (a kept rider, or null: someone new).
+ * The book forgets what this session (tag `from`, the session's id) taught
+ * fromId and learns the crossings as toId instead. Returns the new id.
+ */
+export function reassignSaved(riders, book, fromId, toId, from = null) {
+  if (!riders?.laps || !fromId || fromId === toId) return null;
+  const all = [];
+  for (const lap of Object.values(riders.laps)) for (const o of lap.order) if (o.id === fromId) all.push(o);
+  if (!all.length) return null;
+  book.unlearn(fromId, from);
+  const feats = all.filter((o) => o.f).map((o) => ({ col: Array.from(o.f.col), emb: o.f.emb ? Array.from(o.f.emb) : null, thumb: o.thumb }));
+  const t = book.tuning, n = Math.min(feats.length, t.maxSamples), take = [];
+  for (let k = 0; k < n; k++) take.push(feats[Math.floor((k + 0.5) * feats.length / n)]);
+  let r = toId ? book.byId(toId) || riders.riders.find((x) => x.id === toId) || null : null;
+  if (!r && take.length) {
+    r = book.addRider(take[0]);
+    r.looks[0].samples[0].from = from;
+    for (const c of take.slice(1)) book.learn(r, c, true, r.looks[0], from);
+  } else if (!r) {
+    r = { id: `r${book.nextId++}`, name: `Rider ${riders.riders.length + 1}`, thumb: all[0].thumb || null };
+  } else if (book.byId(r.id) && take.length && book.centre) {
+    // These crossings are one look of r: the closest kept one when alike, else a new one.
+    const near = book.nearestLook(r, take[0]);
+    const look = near && near.sim >= (t.sameLook ?? 0.8) ? near.look : book.addLook(r);
+    for (const c of take) book.learn(r, c, true, look, from);
+  }
+  for (const o of all) { o.id = r.id; o.sure = true; }
+  for (const lap of Object.values(riders.laps)) if (lap.leader === fromId) lap.leader = r.id;
+  riders.riders = riders.riders.filter((x) => x.id !== fromId);
+  const had = riders.riders.find((x) => x.id === r.id);
+  if (had) delete had.nameSure;
+  else riders.riders.push({ id: r.id, name: r.name, thumb: r.thumb || all[0].thumb || null });
+  return r.id;
+}
+
+/** The review says a guessed name is right. */
+export function confirmSaved(riders, id) {
+  const r = riders?.riders.find((x) => x.id === id);
+  if (!r || r.nameSure !== false) return false;
+  delete r.nameSure;
+  return true;
+}
+
 /** Laps (keys given) whose leader is still a guess. */
 export function unsureLeaders(riders, keys) {
   if (!riders?.laps) return 0;
@@ -470,7 +697,7 @@ export function bookToJSON(book) {
     centre: book.centre && { col: book.centre.col.map(r3), emb: book.centre.emb ? book.centre.emb.map(r3) : null, n: book.centre.n },
     riders: book.riders.map((r) => ({
       id: r.id, name: r.name, thumb: r.thumb,
-      samples: r.samples.map((s) => ({ col: s.col.map(r3), emb: s.emb ? s.emb.map(r3) : null, sure: !!s.sure })),
+      looks: r.looks.map((l) => ({ samples: l.samples.map((s) => ({ col: Array.from(s.col, r3), emb: s.emb ? Array.from(s.emb, r3) : null, sure: !!s.sure, ...(s.from ? { from: s.from } : {}) })) })),
     })),
   };
 }
@@ -481,10 +708,15 @@ export function bookFromJSON(o, tuning = RIDER_TUNING) {
   b.nextId = Number(o.nextId) || o.riders.length + 1;
   b.fv = Number(o.fv) || 1;
   b.centre = o.centre && Array.isArray(o.centre.col) ? { col: o.centre.col, emb: o.centre.emb || null, n: Number(o.centre.n) || 20 } : null;
-  b.riders = o.riders.filter((r) => r && r.id && Array.isArray(r.samples) && r.samples.length).map((r) => ({
-    id: String(r.id), name: String(r.name || r.id), thumb: typeof r.thumb === 'string' ? r.thumb : null, centroid: null,
-    samples: r.samples.map((s) => ({ col: s.col, emb: s.emb || null, sure: !!s.sure })),
-  }));
+  const sample = (s) => ({ col: s.col, emb: s.emb || null, sure: !!s.sure, ...(s.from ? { from: String(s.from) } : {}) });
+  // Books kept before looks (one list of samples per rider) become one look each.
+  const looksOf = (r) => (Array.isArray(r.looks) ? r.looks.map((l) => l?.samples) : [r.samples])
+    .filter((ss) => Array.isArray(ss) && ss.length).map((ss) => ({ samples: ss.map(sample), centroid: null }));
+  // ...and riders such a book learnt from one crossing, never named, go (passers-by, half-seen riders).
+  const stray = (r) => !Array.isArray(r.looks) && (r.samples?.length || 0) < 2 && /^Rider \d+$/.test(String(r.name || ''));
+  b.riders = o.riders.filter((r) => r && r.id && !stray(r)).map((r) => ({
+    id: String(r.id), name: String(r.name || r.id), thumb: typeof r.thumb === 'string' ? r.thumb : null, looks: looksOf(r),
+  })).filter((r) => r.looks.length);
   return b;
 }
 
