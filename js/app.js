@@ -31,7 +31,7 @@ import { sendSession, apiFor } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  video: $('video'), overlay: $('overlay'), intro: $('intro'), cameraBtn: $('cameraBtn'),
+  video: $('video'), overlay: $('overlay'),
   cameraError: $('cameraError'), cameraErrorTitle: $('cameraErrorTitle'), cameraErrorText: $('cameraErrorText'),
   hud: $('hud'), panel: $('panel'), fps: $('fps'),
   status: $('status'), statusLabel: $('statusLabel'), statusIcon: $('statusIcon'), statusSteps: $('statusSteps'),
@@ -53,7 +53,7 @@ const els = {
   sumThird: $('sumThird'), sumThirdK: $('sumThirdK'), sumBars: $('sumBars'),
   sendBtn: $('sendBtn'), sendNote: $('sendNote'),
   toastText: $('toastText'), toastIcon: $('toastIcon'), startLabel: $('startLabel'), startIcon: $('startIcon'),
-  sendLabel: $('sendLabel'), sendIcon: $('sendIcon'), sumTitle: $('sumTitle'), cameraBtnLabel: $('cameraBtnLabel'),
+  sendLabel: $('sendLabel'), sendIcon: $('sendIcon'), sumTitle: $('sumTitle'),
 
   riders: $('riders'), ridersGroup: $('ridersGroup'), ridersOn: $('ridersOn'), ridersKnown: $('ridersKnown'), ridersForget: $('ridersForget'),
   openAppBtn: $('openAppBtn'), nativeGroup: $('nativeGroup'), camRate: $('camRate'), camExposure: $('camExposure'),
@@ -502,7 +502,6 @@ function showHome() {
   pg.ride.hidden = true;
   tabPagesOff();
   pg.home.hidden = false;
-  els.intro.hidden = true;
   renderPicked();
   setTabBar(!rem, 'home');
 }
@@ -510,6 +509,7 @@ function showRide() {
   pg.home.hidden = true;
   setTabBar(false);
   fillRide();
+  els.cameraError.hidden = true;
   pg.ride.hidden = false;
   pg.ride.scrollTop = 0;
 }
@@ -549,10 +549,8 @@ pg.rideMoreBtn.addEventListener('click', () => {
   openSettings({ page: true, back: 'ride' });
 });
 pg.rideGoBtn.addEventListener('click', () => {
-  pg.ride.hidden = true;
-  if (cameraOn()) return;
-  els.intro.hidden = false; // shows the camera's errors, if any; hidden once it runs
-  startCamera();
+  if (cameraOn()) { pg.ride.hidden = true; return; }
+  startCamera(); // Ride settings stays up until the camera runs, and shows its errors
 });
 /** The ride's voice switches, over the workout's own voice settings. */
 function rideDef(def) {
@@ -610,7 +608,7 @@ function showTab(name, { quiet = false } = {}) {
   if (appMode !== 'track' || isActive()) return;
   if (name === 'home') { showHome(); return; }
   workouts.closeAll();
-  pg.home.hidden = true; pg.ride.hidden = true; els.intro.hidden = true;
+  pg.home.hidden = true; pg.ride.hidden = true;
   if (name !== 'review') tabPagesOff();
   tb.sessPage.hidden = name !== 'sessions';
   tb.reviewPage.hidden = name !== 'review';
@@ -682,7 +680,7 @@ function enterRemote(code = null) {
   appMode = 'remote';
   keepMode('remote');
   md.modePage.hidden = true;
-  pg.home.hidden = true; pg.ride.hidden = true; els.intro.hidden = true;
+  pg.home.hidden = true; pg.ride.hidden = true;
   tabPagesOff(); setTabBar(false);
   rideBtnText.textContent = 'Send to camera phone';
   remote ??= initRemote({
@@ -1013,9 +1011,20 @@ function renderLayout() {
 }
 
 // ---------- camera ----------
-els.cameraBtn.addEventListener('click', startCamera);
+/** Ride settings › Turn on camera: the page stays until the picture is up. */
+function cameraStarting(on) {
+  pg.rideGoBtn.disabled = on;
+  setText(pg.rideGoLabel, on ? 'Starting camera…' : cameraOn() ? 'Done' : 'Turn on camera');
+}
+function cameraRunning() {
+  cameraStarting(false);
+  pg.ride.hidden = true;
+  els.hud.hidden = false;
+  els.panel.hidden = false;
+}
 async function startCamera() {
   els.cameraError.hidden = true;
+  cameraStarting(true);
   if (native) { startNativeCamera(); return; }
   if (!navigator.mediaDevices?.getUserMedia) {
     showCameraError("This browser can't use the camera", 'Open the app in Safari or Chrome over https.');
@@ -1035,15 +1044,15 @@ async function startCamera() {
   els.video.hidden = false;
   els.video.srcObject = stream;
   await els.video.play().catch(() => {});
-  els.intro.hidden = true;
-  els.hud.hidden = false;
-  els.panel.hidden = false;
+  cameraRunning();
   stream.getVideoTracks()[0].addEventListener('ended', () => {
     stopTiming();
-    showCameraError('The camera stopped', 'Tap Turn on camera to start it again.');
     els.hud.hidden = true;
     els.panel.hidden = true;
-    els.intro.hidden = false;
+    stream = null;
+    els.video.hidden = true;
+    showRide();
+    showCameraError('The camera stopped', 'Tap the button below to start it again.');
   });
   setState('setup');
   // After Close the browser loop is still waiting on the video element: it carries on with the new stream.
@@ -1052,7 +1061,6 @@ async function startCamera() {
 let webLoop = false;
 async function startNativeCamera() {
   const cam = new NativeCamera(native);
-  els.cameraBtn.disabled = true;
   try {
     await startNativeWithFallback(cam);
   } catch (err) {
@@ -1065,14 +1073,10 @@ async function startNativeCamera() {
       showCameraError("The camera didn't start", `${err?.message || 'Unknown error'}. Close other camera apps and try again.`);
     }
     return;
-  } finally {
-    els.cameraBtn.disabled = false;
   }
   ncam = cam;
   document.documentElement.classList.add('native-cam');
-  els.intro.hidden = true;
-  els.hud.hidden = false;
-  els.panel.hidden = false;
+  cameraRunning();
   setState('setup');
   scheduleFrame();
 }
@@ -1191,7 +1195,8 @@ function showCameraError(title, msg) {
   els.cameraErrorTitle.textContent = title;
   els.cameraErrorText.textContent = msg;
   els.cameraError.hidden = false;
-  els.cameraBtnLabel.textContent = 'Try the camera again';
+  cameraStarting(false);
+  setText(pg.rideGoLabel, 'Try the camera again');
 }
 
 /**
@@ -1215,7 +1220,6 @@ function stopCamera() {
   if (els.settings.open) els.settings.close();
   els.hud.hidden = true;
   els.panel.hidden = true;
-  els.cameraBtnLabel.textContent = 'Turn on camera';
   showHome();
 }
 $('camClose').addEventListener('click', stopCamera);
