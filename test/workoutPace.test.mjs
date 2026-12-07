@@ -58,9 +58,23 @@ test('no tolerance: laps are not checked', () => {
 test('progressive intervals give no deviation events and show no target', () => {
   const s = ride(PROG, [26000, 15000, 23000]);
   assert.deepEqual(s.deviations, []);
-  assert.ok(s.laps.every((l) => l.check === null));
+  assert.ok(!s.cues.some((c) => c.type === 'deviation'));
+  assert.ok(s.laps.every((l) => l.check.quiet)); // checked for the colour only
   assert.equal(s.interval.targetMs, null);
   assert.equal(s.pace.shorthand, '3.0'); // lap times still count
+});
+
+test('build-up laps are coloured against the target at the middle of the lap, ±0.3 s', () => {
+  // 23.0 -> 20.0 over 5 min: mid-lap targets 22.87, 22.665, 22.475
+  const s = ride(PROG, [26000, 15000, 22700, 22200]);
+  assert.deepEqual(s.laps.map((l) => (l.check.ok ? 'ok' : l.check.side)), ['slow', 'fast', 'ok', 'ok']);
+  assert.ok(Math.abs(s.laps[0].check.targetMs - 22870) < 1e-6);
+});
+
+test('build-up laps in a laps-long block: lap i of n', () => {
+  const w = parseWorkout({ intervals: [{ laps: 4, type: 'progressive', fromMs: 22000, toMs: 19000 }] }).workout;
+  const s = ride(w, [22300, 21400, 20500, 18600]); // targets 22, 21, 20, 19
+  assert.deepEqual(s.laps.map((l) => (l.check.ok ? 'ok' : l.check.side)), ['ok', 'slow', 'slow', 'fast']);
 });
 
 test('progression: linear from the first lap start to the interval length', () => {

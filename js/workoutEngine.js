@@ -52,7 +52,10 @@
 //   progression: a progressive interval's target moves linearly from fromMs
 //     to toMs over the interval's active time, starting at the crossing that
 //     starts its first lap (its start), and reaches toMs at its length. It
-//     stands still while paused. It is never shown or checked against laps.
+//     stands still while paused. It is never shown or said. Each build-up lap
+//     is checked against it (target at the middle of the lap, or lap i of n
+//     in a laps-long block) with ±0.3 s, for the lap's colour only: the check
+//     is marked quiet and gives no deviation event (Yuriy, 2026-12-08).
 //
 // Completion countdown (intervals with countdown: true, the final
 // progressive one): «Три хвилини!» and «Дві хвилини!» when that much active
@@ -69,7 +72,7 @@
 //   lap, deviation, nextInterval { interval, early }, transition,
 //   countdown { unit: 'min'|'laps', n }, completed { reason: 'done'|'finish' }.
 
-import { checkTolerance, shorthand } from './workout.js';
+import { checkTolerance, shorthand, DEFAULT_TOLERANCE_MS } from './workout.js';
 // The workout given to runWorkout is the unrolled one (unrollWorkout in
 // workout.js): repeats are written out round by round, so the engine only
 // sees plain intervals. An interval is time-long (durationMs, a minimum) or
@@ -191,12 +194,20 @@ export function runWorkout(workout, events = [], now = null) {
         // 1. The lap this crossing completes, in the interval it was ridden in.
         if (lapFrom !== null) {
           const ms = e.t - lapFrom, iv = ivs[index];
-          // Only steady rides are checked; a progressive one or a rest has no tolerance.
-          const check = iv.kind !== 'rest' && iv.type === 'steady' ? checkTolerance(ms, iv.targetMs, iv.toleranceMs) : null;
+          // Steady rides are checked against their tolerance. A build-up lap is
+          // checked against the moving target with the default ±0.3 s, for its
+          // colour only (quiet: no deviation warning). A rest is not checked.
+          let check = null;
+          if (iv.kind !== 'rest' && iv.type === 'steady') check = checkTolerance(ms, iv.targetMs, iv.toleranceMs);
+          else if (iv.kind !== 'rest' && iv.type === 'progressive') {
+            const target = progressionAt(iv, ivActiveAt(e.t) - ms / 2, lapsInInterval());
+            check = checkTolerance(ms, target, DEFAULT_TOLERANCE_MS);
+            if (check) Object.assign(check, { targetMs: target, quiet: true });
+          }
           const lap = { n: laps.length + 1, ms, at: e.t, interval: index, check };
           laps.push(lap);
           cues.push({ id: `lap:${lap.n}`, type: 'lap', t: e.t, lap: lap.n, ms });
-          if (check && !check.ok) cues.push({ id: `deviation:${lap.n}`, type: 'deviation', t: e.t, lap: lap.n, side: check.side });
+          if (check && !check.ok && !check.quiet) cues.push({ id: `deviation:${lap.n}`, type: 'deviation', t: e.t, lap: lap.n, side: check.side });
         }
         lapFrom = e.t; // after a resume: just starts the lap
         // 2. Does the interval end here?
@@ -337,7 +348,7 @@ export function runWorkout(workout, events = [], now = null) {
     // Current pace: the latest completed lap, as its shorthand ("3.3").
     pace: lastLap ? { ms: lastLap.ms, shorthand: shorthand(lastLap.ms) } : null,
     // One event per lap outside the tolerance, also several in a row.
-    deviations: laps.filter((l) => l.check && !l.check.ok)
+    deviations: laps.filter((l) => l.check && !l.check.ok && !l.check.quiet)
       .map((l) => ({ lap: l.n, interval: l.interval, side: l.check.side, diffMs: l.check.diffMs, lapMs: l.ms })),
     forecastMs: forecastMs(),
     cues,
