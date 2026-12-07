@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=55">
+  <link rel="stylesheet" href="styles.css?v=56">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -312,10 +312,13 @@
         <span id="linkPill" hidden></span>
         <span id="rcPill" hidden></span>
       </div>
-      <div id="status" class="status st-setup" role="status">
-        <svg aria-hidden="true"><use id="statusIcon" href="#i-setup"/></svg>
-        <span id="statusLabel" class="st-label">Set up</span>
-        <span id="statusSteps" class="st-steps" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span>
+      <div class="hud-top">
+        <button id="camClose" class="cam-close" type="button" aria-label="Close the camera and go back"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+        <div id="status" class="status st-setup" role="status">
+          <svg aria-hidden="true"><use id="statusIcon" href="#i-setup"/></svg>
+          <span id="statusLabel" class="st-label">Set up</span>
+          <span id="statusSteps" class="st-steps" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span>
+        </div>
       </div>
       <div id="setupHint" class="hint">
         <svg aria-hidden="true"><use href="#i-markers"/></svg>
@@ -771,6 +774,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=55"></script>
+  <script type="module" src="js/app.js?v=56"></script>
 </body>
 </html>

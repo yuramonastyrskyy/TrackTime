@@ -960,6 +960,7 @@ function setState(s) {
   els.startBtn.className = active ? 'btn main stop' : 'btn main primary full';
   els.actions.classList.toggle('timing', active);
   els.recBtn.hidden = active || (!!ncam && !ncam.canRecord()); // app: version 6+, not slow-motion
+  $('camClose').hidden = active;
   els.settingsBtn.className = active ? 'btn main icon ghost' : 'btn ghost';
   els.markBtn.hidden = !(active && recorder);
   els.sendBtn.hidden = active || !lastSession?.laps.length;
@@ -1025,8 +1026,10 @@ async function startCamera() {
     els.intro.hidden = false;
   });
   setState('setup');
-  scheduleFrame();
+  // After Close the browser loop is still waiting on the video element: it carries on with the new stream.
+  if (!webLoop) { webLoop = true; scheduleFrame(); }
 }
+let webLoop = false;
 async function startNativeCamera() {
   const cam = new NativeCamera(native);
   els.cameraBtn.disabled = true;
@@ -1170,6 +1173,32 @@ function showCameraError(title, msg) {
   els.cameraError.hidden = false;
   els.cameraBtnLabel.textContent = 'Try the camera again';
 }
+
+/**
+ * Close (✕ on the camera screen, outside timing): the camera goes off and the
+ * tab pages come back. The line markers and the last session are kept.
+ */
+function stopCamera() {
+  if (isActive() || recorder) return;
+  if (ncam) {
+    const cam = ncam;
+    ncam = null;
+    try { cam.stop(); } catch { /* already off */ }
+    document.documentElement.classList.remove('native-cam');
+  }
+  if (stream) {
+    for (const t of stream.getTracks()) t.stop();
+    stream = null;
+    els.video.srcObject = null;
+    els.video.hidden = true;
+  }
+  if (els.settings.open) els.settings.close();
+  els.hud.hidden = true;
+  els.panel.hidden = true;
+  els.cameraBtnLabel.textContent = 'Turn on camera';
+  showHome();
+}
+$('camClose').addEventListener('click', stopCamera);
 
 // ---------- frame loop ----------
 const hasVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;

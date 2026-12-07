@@ -938,3 +938,10 @@ html.native-cam .tt video { display: none; }
 .tt dialog.sheet.page .sheet-head { border-bottom: 0; padding-top: calc(var(--tt-safe-top) + 8px); }
 .tt dialog.sheet.page .sheet-head h2 { font-size: 32px; }
 .tt dialog.sheet.page .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 130px); }
+
+/* Camera screen: ✕ closes the camera (outside timing) */
+.tt .hud-top { display: flex; align-items: stretch; gap: 8px; }
+.tt .hud-top .status { flex: 1; min-width: 0; }
+.tt .cam-close { pointer-events: auto; flex: none; width: var(--tt-hit-min); border: 0; border-radius: var(--tt-r-md); background: var(--tt-surface-2); color: var(--tt-text); display: grid; place-items: center; }
+.tt .cam-close svg { width: 22px; height: 22px; }
+.tt .cam-close[hidden] { display: none; }
