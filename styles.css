@@ -945,3 +945,9 @@ html.native-cam .tt video { display: none; }
 .tt .cam-close { pointer-events: auto; flex: none; width: var(--tt-hit-min); border: 0; border-radius: var(--tt-r-md); background: var(--tt-surface-2); color: var(--tt-text); display: grid; place-items: center; }
 .tt .cam-close svg { width: 22px; height: 22px; }
 .tt .cam-close[hidden] { display: none; }
+
+/* One Start button: Record video (Ride settings) turns it into Start + record */
+.tt .actions:not(.timing) #settingsBtn { grid-column: 1 / -1; }
+.tt #startBtn.records svg { color: var(--tt-red-fill); }
+.tt #rideRecRow.off b { color: var(--tt-text-2); }
+.tt #rideRecRow.off small { color: var(--tt-amber); }

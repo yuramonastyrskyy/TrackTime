@@ -488,7 +488,7 @@ if (plan) workouts.setPlan(planWorkout(plan));
 
 // ---------- opening pages: workout first, then ride settings, then the camera ----------
 const pg = Object.fromEntries(['home', 'ride', 'homeTag', 'homeModeBtn', 'homeRemoteBack', 'rideRemoteRow', 'rideRemoteText', 'rideRemoteBtn', 'homeNewBtn', 'homeManageBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
-  'rideRec', 'rideRecRow', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
+  'rideRec', 'rideRecRow', 'rideRecNote', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
   .map((id) => [id, $(id)]));
 const cameraOn = () => !!(stream || ncam);
 function showHome() {
@@ -520,8 +520,11 @@ function fillRide() {
   pg.rideWarn.checked = settings.rideWarnings !== false;
   pg.rideNext.checked = settings.rideNext !== false;
   for (const r of pg.ride.querySelectorAll('[data-wk]')) r.hidden = !wkOn;
-  pg.rideRec.checked = !!settings.rideRecord;
-  pg.rideRecRow.hidden = !!ncam && !ncam.canRecord();
+  const blocked = recBlocked();
+  pg.rideRec.checked = !!settings.rideRecord && !blocked;
+  pg.rideRec.disabled = !!blocked;
+  pg.rideRecRow.classList.toggle('off', !!blocked);
+  setText(pg.rideRecNote, blocked || 'Films the ride while timing; Start becomes Start + record');
   pg.rideRidersRow.hidden = !ridersAvailable();
   pg.rideRiders.checked = settings.riders !== false;
   pg.rideBoardRow.hidden = !els.boardBtn || els.boardBtn.closest('[hidden]') !== null;
@@ -541,7 +544,10 @@ pg.rideNext.addEventListener('change', () => { settings.rideNext = pg.rideNext.c
 pg.rideRec.addEventListener('change', () => { settings.rideRecord = pg.rideRec.checked; save(); renderStartLabel(); });
 pg.rideRiders.addEventListener('change', () => { settings.riders = pg.rideRiders.checked; save(); });
 pg.rideBoardBtn.addEventListener('click', () => { els.boardBtn.click(); setTimeout(fillRide, 1500); });
-pg.rideMoreBtn.addEventListener('click', () => els.settingsBtn.click());
+pg.rideMoreBtn.addEventListener('click', () => {
+  pg.ride.hidden = true;
+  openSettings({ page: true, back: 'ride' });
+});
 pg.rideGoBtn.addEventListener('click', () => {
   pg.ride.hidden = true;
   if (cameraOn()) return;
@@ -558,10 +564,22 @@ function rideDef(def) {
   return { ...def, voice: { ...def.voice, ...off }, intervals: def.intervals.map(quiet) };
 }
 /** Start timing, or Record + time when Ride settings asks for video. */
-const recordsRide = () => !!settings.rideRecord && !(ncam && !ncam.canRecord());
+/**
+ * Why this phone can't film now (Record video is greyed out with this), or
+ * null. Browser: MediaRecorder is checked when recording starts.
+ */
+function recBlocked() {
+  if (!native) return null;
+  if (typeof native.recSupported !== 'function') return 'Needs a newer TrackTime app: install the latest one to record.';
+  if (settings.slowmo) return "Off while Slow-motion 120 fps is on (Settings › Camera): the phone can't film and time at 120 at once.";
+  try { return native.recSupported() ? null : "This phone can't film while timing (needs Android 10 or newer)."; } catch { return 'Recording is not available in this app.'; }
+}
+const recordsRide = () => !!settings.rideRecord && !recBlocked();
 function renderStartLabel() {
   if (isActive()) return;
   els.startLabel.textContent = recordsRide() ? 'Start + record' : 'Start timing';
+  els.startIcon.setAttribute('href', recordsRide() ? '#i-dot' : '#i-play');
+  els.startBtn.classList.toggle('records', recordsRide());
 }
 workouts.renderHome();
 
@@ -733,7 +751,7 @@ function remoteState() {
   return {
     mode: cameraOn() ? state : 'off', active, now: Math.round(nowDet()),
     fps: cameraOn() ? rates.app : 0, battery: batteryPct, decimals: settings.decimals,
-    voiceCoach: settings.voice === 'coach', recWanted: !!settings.rideRecord, canRecord: !(ncam && !ncam.canRecord()), rec: !!recorder,
+    voiceCoach: settings.voice === 'coach', recWanted: !!settings.rideRecord, canRecord: !recBlocked(), rec: !!recorder,
     board: !!els.boardStatus?.classList.contains('ok'),
     pick: active ? null : { def: workouts.current(), label: workouts.label() },
     wk: wk ? { def: wk.def, taps: wk.taps.map((x) => ({ type: x.type, t: Math.round(x.t) })), paused: wk.paused, muted: wk.muted, live: wk.live } : null,
@@ -957,9 +975,11 @@ function setState(s) {
   disarm(els.startBtn, () => {});
   els.startLabel.textContent = active ? (recorder ? 'Stop recording' : 'Stop') : recordsRide() ? 'Start + record' : 'Start timing';
   els.startIcon.setAttribute('href', active ? '#i-stop' : '#i-play');
+  els.startBtn.classList.remove('records');
   els.startBtn.className = active ? 'btn main stop' : 'btn main primary full';
   els.actions.classList.toggle('timing', active);
-  els.recBtn.hidden = active || (!!ncam && !ncam.canRecord()); // app: version 6+, not slow-motion
+  els.recBtn.hidden = true; // Record video in Ride settings decides; Start runs Record + time
+  if (!active) renderStartLabel();
   $('camClose').hidden = active;
   els.settingsBtn.className = active ? 'btn main icon ghost' : 'btn ghost';
   els.markBtn.hidden = !(active && recorder);
@@ -1441,6 +1461,7 @@ els.startBtn.addEventListener('click', async () => {
     return;
   }
   if (recordsRide()) { els.recBtn.click(); return; }
+  if (settings.rideRecord && recBlocked()) showToast(`Timing without video. ${recBlocked()}`, 'info');
   startTiming();
 });
 
@@ -2038,8 +2059,10 @@ function fillSettings() {
   if (!native) $('camInfo').textContent = `${describeCamera()} Now: ${ratesText()}`;
 }
 /** Settings: a sheet over the camera, or the Settings tab's page (page: true). */
-function openSettings({ page = false } = {}) {
+function openSettings({ page = false, back = null } = {}) {
   fillSettings();
+  $('settingsBack').hidden = !back;
+  settingsBackTo = back;
   if (native) fillCamera();
   els.copyNote.hidden = true;
   if (els.settings.open) els.settings.close();
@@ -2047,7 +2070,12 @@ function openSettings({ page = false } = {}) {
   if (page) els.settings.show(); else els.settings.showModal();
   els.settingsBtn.setAttribute('aria-expanded', String(!page));
 }
+let settingsBackTo = null; // 'ride': the page's back arrow returns to Ride settings
 els.settingsBtn.addEventListener('click', () => openSettings());
+$('settingsBack').addEventListener('click', () => {
+  els.settings.close();
+  if (settingsBackTo === 'ride') showRide();
+});
 els.settings.addEventListener('close', () => {
   els.settingsBtn.setAttribute('aria-expanded', 'false');
   els.settings.classList.remove('page');
@@ -2374,6 +2402,8 @@ els.fpsMax.addEventListener('change', async () => {
 });
 els.slowmo.addEventListener('change', async () => {
   settings.slowmo = els.slowmo.checked; save();
+  renderStartLabel(); // no video in slow-motion: Start says so
+  if (!pg.ride.hidden) fillRide();
   if (ncam && !isActive()) await restartNativeCamera();
   else fillCamera();
 });
