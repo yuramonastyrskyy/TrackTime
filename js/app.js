@@ -2669,6 +2669,8 @@ readPlanLink();
 setupNative();
 if (bootCode) enterRemote(bootCode);
 else if (bootPlan) enterTrack(); // a Pacemaker plan link: this phone times
-else showModes();
+// No mode page: the last mode used (Record the first time); the top-right switch changes it.
+else if (lastMode() === 'remote') enterRemote();
+else enterTrack();
 renderPlan();
 renderLaps();

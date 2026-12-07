@@ -4,7 +4,7 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 
 ## Commands
 - `npm test`: quiet (failures + one summary line). `npm run test:verbose` for every test.
-- `node scripts/screenshot.mjs out.png --click modeTrack,cameraBtn,settingsBtn`: phone-size screenshot with a fake camera; prints app errors, exit 1 on any. `--hash '#pm=…'`, `--size 844x390`, `--scale 2`. The app opens on the mode choice: `modeTrack` (this phone times) or `modeRemote`. Elements hidden before the camera is on need `cameraBtn` first (it picks Free riding, taps Record, turns on the camera).
+- `node scripts/screenshot.mjs out.png --click cameraBtn,settingsBtn`: phone-size screenshot with a fake camera; prints app errors, exit 1 on any. `--hash '#pm=…'`, `--size 844x390`, `--scale 2`. The app opens in the last mode used (Record the first time; no mode page, a top-right Record / Remote switch `#modeSwitch`); `modeRemote` taps that switch. Elements hidden before the camera is on need `cameraBtn` first (it picks Free riding, taps Record, turns on the camera).
 - `node test/remote-e2e.mjs [shots-dir]`: coach remote end to end (two pages, local MQTT brokers; needs `ws`).
 - `node test/run-clip.mjs part.mp4 --log log.json [--rest]`: replay a recorded clip through the detector (needs ffmpeg).
 - `bash scripts/build-pages.sh <live> <pr> <num> <out>`: the Pages build (live at /, newest open PR at /preview/).

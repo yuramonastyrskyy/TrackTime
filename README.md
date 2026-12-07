@@ -130,7 +130,7 @@ The clips in `audio/en/` are generated with espeak-ng. You can replace any of th
 ```sh
 npm test                                   # lap logic, sampling, plans and sessions (prints failures + a summary)
 npm run test:verbose                       # every test by name
-node scripts/screenshot.mjs shot.png --click modeTrack,cameraBtn   # phone screenshot with a fake camera (needs Playwright)
+node scripts/screenshot.mjs shot.png --click cameraBtn   # phone screenshot with a fake camera (needs Playwright)
 CLIPS_DIR=path/to/video_footage npm test   # also replays trimmed_01..03.mp4 (needs ffmpeg)
 node test/run-clip.mjs clip.mp4            # print what the app would announce for a video
 node test/remote-e2e.mjs [shots-dir]       # coach remote: two pages, local brokers (needs Playwright + ws)

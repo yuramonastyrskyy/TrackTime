@@ -111,8 +111,7 @@ const text = (p, id) => p.evaluate((id) => document.getElementById(id)?.textCont
 try {
   // Tripod: TrackTime mode, Free riding, camera on.
   await tri.goto(base + q);
-  await shot(tri, '01-tripod-modes');
-  await tri.click('#modeTrack');
+  await shot(tri, '01-tripod-home'); // opens in Record mode: no mode page
   await tri.click('#homeFree');
   await tri.click('#tabRecord'); // Free riding picked, Record opens Ride settings
   await until(() => visible(tri, 'rideRemoteRow'), 3000, 'ride settings');
@@ -200,8 +199,7 @@ try {
   await shot(coach, '13-coach-summary');
 
   // Next visit: the coach phone remembers the tripod (no code).
-  await coach.reload();
-  await coach.click('#modeRemote');
+  await coach.reload(); // opens in Remote: the last mode used
   await until(() => coach.evaluate(() => !document.getElementById('rcStartBtn').hidden && !document.getElementById('rcStartBtn').disabled), 15000, 'reconnect without code');
   check('remembered: Remote reconnects with no code', true);
 
