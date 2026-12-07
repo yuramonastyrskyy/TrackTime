@@ -711,6 +711,18 @@ function renderModeSwitch() {
     b.setAttribute('aria-pressed', String(on));
   }
 }
+/** The switch sits in the top row of whichever page is showing (no floating over titles). */
+function placeModeSwitch() {
+  const set = els.settings;
+  const host = set.open && set.classList.contains('page') && !set.classList.contains('over-cam')
+    ? set.querySelector('.sheet-form')
+    : [pg.home, $('sessPage'), $('ridersPage'), $('remotePage')].find((p) => !p.hidden);
+  if (host && modeSwitch.parentElement !== host) host.prepend(modeSwitch);
+}
+{
+  const mo = new MutationObserver(placeModeSwitch);
+  for (const el of [pg.home, $('sessPage'), $('ridersPage'), $('remotePage'), els.settings]) mo.observe(el, { attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
+}
 modeSwitch.addEventListener('click', (e) => {
   const b = e.target.closest('[data-mode]');
   if (!b || b.dataset.mode === appMode || isActive() || cameraOn()) return;

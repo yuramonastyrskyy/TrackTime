@@ -32,5 +32,5 @@ sed -i "s/keys.filter((k) => k !== VERSION)/keys.filter((k) => k !== VERSION \&\
 sed -i "s/k.startsWith('tracktime-v')/k.startsWith('tracktime-preview-v')/" "$p"/sw.js
 # Badge and title, so it is never mistaken for the live app.
 sed -i "s|<title>TrackTime</title>|<title>TrackTime preview (PR #$num)</title>|" "$p"/index.html
-sed -i "s|</body>|<div aria-hidden=\"true\" style=\"position:fixed;top:calc(env(safe-area-inset-top) + 4px);right:6px;z-index:2147483647;background:#f5c84c;color:#0a1622;font:800 11px/1.4 system-ui,sans-serif;letter-spacing:.06em;padding:2px 7px;border-radius:6px;pointer-events:none\">PREVIEW · PR #$num</div>\n</body>|" "$p"/index.html
+sed -i "s|</body>|<div aria-hidden=\"true\" style=\"position:fixed;top:calc(env(safe-area-inset-top) + 4px);left:6px;z-index:2147483647;background:#f5c84c;color:#0a1622;font:800 11px/1.4 system-ui,sans-serif;letter-spacing:.06em;padding:2px 7px;border-radius:6px;pointer-events:none\">PREVIEW · PR #$num</div>\n</body>|" "$p"/index.html
 echo "preview: PR #$num"
