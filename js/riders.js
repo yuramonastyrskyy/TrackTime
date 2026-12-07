@@ -398,6 +398,27 @@ export class RiderBook {
 
   byId(id) { return this.riders.find((x) => x.id === id) || null; }
 
+  /** Drops one rider (the app learns them again as new if they ride). */
+  forget(id) {
+    const n = this.riders.length;
+    this.riders = this.riders.filter((x) => x.id !== id);
+    return this.riders.length < n;
+  }
+
+  /**
+   * Two riders that are one person: dropId's looks go to keepId (the oldest
+   * go first past maxLooks) and dropId is gone.
+   */
+  merge(keepId, dropId) {
+    const keep = this.byId(keepId), drop = this.byId(dropId);
+    if (!keep || !drop || keep === drop) return false;
+    keep.looks = keep.looks.concat(drop.looks);
+    while (keep.looks.length > (this.tuning.maxLooks ?? 8)) keep.looks.shift();
+    keep.thumb ||= drop.thumb;
+    this.riders = this.riders.filter((x) => x !== drop);
+    return true;
+  }
+
   /**
    * Takes back what one session (tag `from`) taught rider id: its samples go,
    * and looks left empty with them; a rider left with no look at all is

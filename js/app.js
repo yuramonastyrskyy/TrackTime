@@ -16,8 +16,10 @@ import {
 import { workoutFromPlan, unrollWorkout } from './workout.js';
 import { runWorkout, crossingEvents } from './workoutEngine.js';
 import { VoiceQueue, WORKOUT_CLIPS } from './workoutVoice.js';
-import { initWorkouts, renderStrip, renderIntervals, lapResults } from './workoutView.js';
-import { initLists, openRecordings, resetSendBtn, formatDuration, refreshReview } from './lists.js';
+import { initWorkouts, renderStrip, renderIntervals, lapResults, intervalLine } from './workoutView.js';
+import { initLists, openRecordings, resetSendBtn, formatDuration } from './lists.js';
+import { initSessions, openSessions, refreshReview } from './sessionsView.js';
+import { initRidersBook, renderRidersBook } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN } from './nativeCamera.js';
 import { RiderRun, RiderBook, bookFromJSON, bookToJSON } from './riders.js';
 import { RidersView, leaderOf } from './ridersView.js';
@@ -29,7 +31,7 @@ import { sendSession, apiFor } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  video: $('video'), overlay: $('overlay'), intro: $('intro'), cameraBtn: $('cameraBtn'),
+  video: $('video'), overlay: $('overlay'),
   cameraError: $('cameraError'), cameraErrorTitle: $('cameraErrorTitle'), cameraErrorText: $('cameraErrorText'),
   hud: $('hud'), panel: $('panel'), fps: $('fps'),
   status: $('status'), statusLabel: $('statusLabel'), statusIcon: $('statusIcon'), statusSteps: $('statusSteps'),
@@ -50,11 +52,9 @@ const els = {
   summary: $('summary'), sumMeta: $('sumMeta'), sumBest: $('sumBest'), sumAvg: $('sumAvg'),
   sumThird: $('sumThird'), sumThirdK: $('sumThirdK'), sumBars: $('sumBars'),
   sendBtn: $('sendBtn'), sendNote: $('sendNote'),
-  sessionsBtn: $('sessionsBtn'), sessions: $('sessions'), sessList: $('sessList'),
-  recordingsBtn: $('recordingsBtn'), recordings: $('recordings'), recList: $('recList'),
   toastText: $('toastText'), toastIcon: $('toastIcon'), startLabel: $('startLabel'), startIcon: $('startIcon'),
-  sendLabel: $('sendLabel'), sendIcon: $('sendIcon'), sumTitle: $('sumTitle'), cameraBtnLabel: $('cameraBtnLabel'),
-  sessionsSub: $('sessionsSub'), recordingsSub: $('recordingsSub'),
+  sendLabel: $('sendLabel'), sendIcon: $('sendIcon'), sumTitle: $('sumTitle'),
+
   riders: $('riders'), ridersGroup: $('ridersGroup'), ridersOn: $('ridersOn'), ridersKnown: $('ridersKnown'), ridersForget: $('ridersForget'),
   openAppBtn: $('openAppBtn'), nativeGroup: $('nativeGroup'), camRate: $('camRate'), camExposure: $('camExposure'),
   expDarker: $('expDarker'), expBrighter: $('expBrighter'),
@@ -95,6 +95,7 @@ let planOverMarkers = false, planTop = 0;
 // and in Set up while one is picked for the next Start.
 let wk = null;               // the workout of this (or the last) session, see startWorkout
 let workouts = null;         // the Workout card, list and builder (js/workoutView.js)
+let appMode = null;          // 'track' (this phone times) | 'remote' (controls one), see modes
 const wkLive = () => !!wk?.live;
 const planMode = () => !!plan && !wk;
 const planShown = () => planMode() && els.summary.hidden && !(state === 'setup' && planOverMarkers)
@@ -478,7 +479,8 @@ function renderWorkoutSetup() {
 workouts = initWorkouts({
   showToast, arm, disarm, storage: localStore(),
   canChange: () => !isActive(),
-  onChange: () => { workouts?.renderHome(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
+  onChange: () => { workouts?.renderHome(); renderPicked(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
+  pickOnTap: () => appMode === 'track',
   onRide: () => (appMode === 'remote' ? remoteRide() : showRide()),
   onHome: showHome,
 });
@@ -486,7 +488,7 @@ if (plan) workouts.setPlan(planWorkout(plan));
 
 // ---------- opening pages: workout first, then ride settings, then the camera ----------
 const pg = Object.fromEntries(['home', 'ride', 'homeTag', 'homeModeBtn', 'homeRemoteBack', 'rideRemoteRow', 'rideRemoteText', 'rideRemoteBtn', 'homeNewBtn', 'homeManageBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
-  'rideRec', 'rideRecRow', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
+  'rideRec', 'rideRecRow', 'rideRecNote', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
   .map((id) => [id, $(id)]));
 const cameraOn = () => !!(stream || ncam);
 function showHome() {
@@ -494,16 +496,20 @@ function showHome() {
   workouts.closeAll();
   workouts.renderHome();
   const rem = appMode === 'remote';
-  pg.homeModeBtn.hidden = rem;
+  pg.homeModeBtn.hidden = true; // the top-right Record / Remote switch does this now
   pg.homeRemoteBack.hidden = !rem;
   setText(pg.homeTag, rem ? 'Pick a workout for the camera phone' : 'What are we riding today?');
   pg.ride.hidden = true;
+  tabPagesOff();
   pg.home.hidden = false;
-  els.intro.hidden = true;
+  renderPicked();
+  setTabBar(!rem, 'home');
 }
 function showRide() {
   pg.home.hidden = true;
+  setTabBar(false);
   fillRide();
+  els.cameraError.hidden = true;
   pg.ride.hidden = false;
   pg.ride.scrollTop = 0;
 }
@@ -514,8 +520,11 @@ function fillRide() {
   pg.rideWarn.checked = settings.rideWarnings !== false;
   pg.rideNext.checked = settings.rideNext !== false;
   for (const r of pg.ride.querySelectorAll('[data-wk]')) r.hidden = !wkOn;
-  pg.rideRec.checked = !!settings.rideRecord;
-  pg.rideRecRow.hidden = !!ncam && !ncam.canRecord();
+  const blocked = recBlocked();
+  pg.rideRec.checked = !!settings.rideRecord && !blocked;
+  pg.rideRec.disabled = !!blocked;
+  pg.rideRecRow.classList.toggle('off', !!blocked);
+  setText(pg.rideRecNote, blocked || 'Films the ride while timing; Start becomes Start + record');
   pg.rideRidersRow.hidden = !ridersAvailable();
   pg.rideRiders.checked = settings.riders !== false;
   pg.rideBoardRow.hidden = !els.boardBtn || els.boardBtn.closest('[hidden]') !== null;
@@ -529,18 +538,20 @@ pg.rideBack.addEventListener('click', showHome);
 pg.rideCoach.addEventListener('change', () => {
   settings.voice = pg.rideCoach.checked ? 'coach' : 'auto';
   announcer.mode = settings.voice; save();
+  for (const r of els.voice.querySelectorAll('input[name="voice"]')) r.checked = r.value === settings.voice;
 });
 pg.rideWarn.addEventListener('change', () => { settings.rideWarnings = pg.rideWarn.checked; save(); });
 pg.rideNext.addEventListener('change', () => { settings.rideNext = pg.rideNext.checked; save(); });
 pg.rideRec.addEventListener('change', () => { settings.rideRecord = pg.rideRec.checked; save(); renderStartLabel(); });
 pg.rideRiders.addEventListener('change', () => { settings.riders = pg.rideRiders.checked; save(); });
 pg.rideBoardBtn.addEventListener('click', () => { els.boardBtn.click(); setTimeout(fillRide, 1500); });
-pg.rideMoreBtn.addEventListener('click', () => els.settingsBtn.click());
-pg.rideGoBtn.addEventListener('click', () => {
+pg.rideMoreBtn.addEventListener('click', () => {
   pg.ride.hidden = true;
-  if (cameraOn()) return;
-  els.intro.hidden = false; // shows the camera's errors, if any; hidden once it runs
-  startCamera();
+  openSettings({ page: true, back: 'ride' });
+});
+pg.rideGoBtn.addEventListener('click', () => {
+  if (cameraOn()) { pg.ride.hidden = true; return; }
+  startCamera(); // Ride settings stays up until the camera runs, and shows its errors
 });
 /** The ride's voice switches, over the workout's own voice settings. */
 function rideDef(def) {
@@ -552,18 +563,95 @@ function rideDef(def) {
   return { ...def, voice: { ...def.voice, ...off }, intervals: def.intervals.map(quiet) };
 }
 /** Start timing, or Record + time when Ride settings asks for video. */
-const recordsRide = () => !!settings.rideRecord && !(ncam && !ncam.canRecord());
+/**
+ * Why this phone can't film now (Record video is greyed out with this), or
+ * null. Browser: MediaRecorder is checked when recording starts.
+ */
+function recBlocked() {
+  if (!native) return null;
+  if (typeof native.recSupported !== 'function') return 'Needs a newer TrackTime app: install the latest one to record.';
+  if (settings.slowmo) return "Off while Slow-motion 120 fps is on (Settings › Camera): the phone can't film and time at 120 at once.";
+  try { return native.recSupported() ? null : "This phone can't film while timing (needs Android 10 or newer)."; } catch { return 'Recording is not available in this app.'; }
+}
+const recordsRide = () => !!settings.rideRecord && !recBlocked();
 function renderStartLabel() {
   if (isActive()) return;
   els.startLabel.textContent = recordsRide() ? 'Start + record' : 'Start timing';
+  els.startIcon.setAttribute('href', recordsRide() ? '#i-dot' : '#i-play');
+  els.startBtn.classList.toggle('records', recordsRide());
 }
 workouts.renderHome();
+
+// ---------- tab bar (this phone times): Workouts, Sessions, Record, Riders, Settings ----------
+// Shown on the pages before the camera; Record opens Ride settings for the
+// workout picked on the Workouts tab, then the camera.
+const tb = Object.fromEntries(['tabBar', 'tabRecord', 'sessPage', 'reviewPage', 'ridersPage', 'homePicked'].map((id) => [id, $(id)]));
+let tab = 'home';
+function tabPagesOff() {
+  if (els.settings.open && els.settings.classList.contains('page')) els.settings.close();
+  if (!tb.reviewPage.hidden) tb.reviewPage.dispatchEvent(new Event('tt-leave'));
+  tb.sessPage.hidden = true; tb.reviewPage.hidden = true; tb.ridersPage.hidden = true;
+}
+function setTabBar(on, active = tab) {
+  tb.tabBar.hidden = !on;
+  document.body.classList.toggle('tabs-on', on);
+  if (!on) return;
+  tab = active;
+  const lit = active === 'review' ? 'sessions' : active;
+  for (const b of tb.tabBar.querySelectorAll('[data-tab]')) {
+    const here = b.dataset.tab === lit;
+    b.classList.toggle('on', here);
+    if (here) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+}
+/** One of the tab pages ('home', 'sessions', 'review', 'riders'); quiet: the page fills itself. */
+function showTab(name, { quiet = false } = {}) {
+  if (appMode !== 'track' || isActive()) return;
+  if (name === 'home') { showHome(); return; }
+  workouts.closeAll();
+  pg.home.hidden = true; pg.ride.hidden = true;
+  if (name !== 'review') tabPagesOff();
+  tb.sessPage.hidden = name !== 'sessions';
+  tb.reviewPage.hidden = name !== 'review';
+  tb.ridersPage.hidden = name !== 'riders';
+  setTabBar(true, name);
+  if (quiet) return;
+  if (name === 'sessions') openSessions();
+  if (name === 'riders') renderRidersBook();
+}
+tb.tabBar.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]');
+  if (!b) return;
+  if (b.dataset.tab === 'settings') {
+    if (appMode !== 'track' || isActive()) return;
+    workouts.closeAll();
+    tabPagesOff();
+    pg.home.hidden = true; pg.ride.hidden = true;
+    openSettings({ page: true });
+    setTabBar(true, 'settings');
+    return;
+  }
+  showTab(b.dataset.tab);
+});
+tb.tabRecord.addEventListener('click', () => {
+  if (isActive()) return;
+  tabPagesOff();
+  showRide();
+});
+/** "Record: 4 × 10 laps" under the workouts, so the middle button says what it starts. */
+function renderPicked() {
+  const el = $('homePicked'), on = appMode === 'track';
+  el.hidden = !on;
+  if (!on) return;
+  const b = document.createElement('b');
+  b.textContent = workouts.label();
+  el.replaceChildren('Record rides: ', b);
+}
 
 // ---------- modes: this phone times (TrackTime) or controls one (Remote) ----------
 // Chosen every time the app opens; a QR link (#remote=CODE) goes straight to Remote.
 const MODE_KEY = 'tracktime.mode.v1';
 const md = Object.fromEntries(['modePage', 'modeTrack', 'modeRemote', 'modeTrackLast', 'modeRemoteLast'].map((id) => [id, $(id)]));
-let appMode = null;          // 'track' | 'remote'
 let remote = null;           // the coach's remote page (js/remoteView.js)
 let host = null;             // this phone as the camera phone (js/remote.js)
 const rideBtnText = $('wkRideBtn').lastChild;
@@ -575,6 +663,7 @@ function showModes() {
   remote?.close();
   workouts.closeAll();
   pg.home.hidden = true; pg.ride.hidden = true;
+  tabPagesOff(); setTabBar(false);
   const last = lastMode();
   md.modeTrackLast.hidden = last !== 'track';
   md.modeRemoteLast.hidden = last !== 'remote';
@@ -585,6 +674,7 @@ function enterTrack() {
   keepMode('track');
   md.modePage.hidden = true;
   rideBtnText.textContent = 'Ride with these numbers';
+  renderModeSwitch();
   showHome();
   startHost();
 }
@@ -592,8 +682,10 @@ function enterRemote(code = null) {
   appMode = 'remote';
   keepMode('remote');
   md.modePage.hidden = true;
-  pg.home.hidden = true; pg.ride.hidden = true; els.intro.hidden = true;
+  pg.home.hidden = true; pg.ride.hidden = true;
+  tabPagesOff(); setTabBar(false);
   rideBtnText.textContent = 'Send to camera phone';
+  renderModeSwitch();
   remote ??= initRemote({
     storage: localStore(), showToast, arm, brokers: linkOverrides(location.search).brokers,
     pickWorkout: () => { remote.close(); showHome(); },
@@ -610,6 +702,34 @@ function remoteRide() {
 md.modeTrack.addEventListener('click', enterTrack);
 md.modeRemote.addEventListener('click', () => enterRemote());
 pg.homeModeBtn.addEventListener('click', () => { if (!cameraOn()) showModes(); });
+// Top-right Record / Remote switch on the tab pages and the Remote page (CSS shows it there).
+const modeSwitch = $('modeSwitch');
+function renderModeSwitch() {
+  for (const b of modeSwitch.querySelectorAll('[data-mode]')) {
+    const on = b.dataset.mode === appMode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+}
+/** The switch sits in the top row of whichever page is showing (no floating over titles). */
+function placeModeSwitch() {
+  const set = els.settings;
+  const page = set.open && set.classList.contains('page') && !set.classList.contains('over-cam')
+    ? set : [pg.home, $('sessPage'), $('ridersPage'), $('remotePage')].find((p) => !p.hidden);
+  const host = page?.querySelector('.page-head, .sheet-head');
+  if (host && modeSwitch.parentElement !== host) host.append(modeSwitch);
+}
+{
+  const mo = new MutationObserver(placeModeSwitch);
+  for (const el of [pg.home, $('sessPage'), $('ridersPage'), $('remotePage'), els.settings]) mo.observe(el, { attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
+}
+modeSwitch.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mode]');
+  if (!b || b.dataset.mode === appMode || isActive() || cameraOn()) return;
+  if (b.dataset.mode === 'remote') enterRemote();
+  else { remote?.leave(); remote?.close(); enterTrack(); }
+  renderModeSwitch();
+});
 pg.homeRemoteBack.addEventListener('click', () => { pg.home.hidden = true; remote.open(); });
 window.addEventListener('hashchange', () => {
   const code = codeFromHash(location.hash);
@@ -660,7 +780,7 @@ function remoteState() {
   return {
     mode: cameraOn() ? state : 'off', active, now: Math.round(nowDet()),
     fps: cameraOn() ? rates.app : 0, battery: batteryPct, decimals: settings.decimals,
-    voiceCoach: settings.voice === 'coach', recWanted: !!settings.rideRecord, canRecord: !(ncam && !ncam.canRecord()), rec: !!recorder,
+    voiceCoach: settings.voice === 'coach', recWanted: !!settings.rideRecord, canRecord: !recBlocked(), rec: !!recorder,
     board: !!els.boardStatus?.classList.contains('ok'),
     pick: active ? null : { def: workouts.current(), label: workouts.label() },
     wk: wk ? { def: wk.def, taps: wk.taps.map((x) => ({ type: x.type, t: Math.round(x.t) })), paused: wk.paused, muted: wk.muted, live: wk.live } : null,
@@ -830,11 +950,32 @@ function sessionSettings() {
 }
 function persistSession(s = session) {
   if (!s || s.startedAt === null) return; // nothing worth keeping before the first crossing
+  if (s === session && wk && s.workout) markWorkoutLaps(s);
   store.saveTiming(s).catch(() => { /* storage full or blocked: laps still on screen */ });
+}
+/**
+ * Each lap's workout block and target, kept with the session so the review
+ * can group laps by block and colour them (session laps and counter laps
+ * are in the same order).
+ */
+function markWorkoutLaps(s) {
+  try {
+    const ivs = wk.run.intervals;
+    s.workout.ivs ||= ivs.map((iv) => ({ label: intervalLine(iv), rest: iv.kind === 'rest' }));
+    const byAt = new Map(wkSnap().laps.map((l) => [l.at, l]));
+    counter.laps.forEach((c, i) => {
+      const w = byAt.get(c.at), l = s.laps[i];
+      if (!w || !l || l.lap !== c.lap) return;
+      const iv = ivs[w.interval];
+      l.iv = w.interval;
+      if (iv && iv.kind !== 'rest' && iv.type === 'steady' && Number.isFinite(iv.targetMs)) { l.tgt = iv.targetMs; l.tol = iv.toleranceMs; }
+    });
+  } catch { /* the laps are kept without blocks */ }
 }
 /** Ends the current session; keeps it when it has laps, drops it otherwise. */
 function finishSession() {
   const s = session;
+  if (s && wk && s.workout) markWorkoutLaps(s);
   session = null;
   if (!s) return;
   s.endedAt = Date.now();
@@ -859,12 +1000,16 @@ function setState(s) {
   els.statusIcon.setAttribute('href', `#${st.icon}`);
   [...els.statusSteps.children].forEach((i, k) => i.classList.toggle('on', k < st.step));
   const active = isActive();
+  if (active) leavePagesForTiming();
   disarm(els.startBtn, () => {});
   els.startLabel.textContent = active ? (recorder ? 'Stop recording' : 'Stop') : recordsRide() ? 'Start + record' : 'Start timing';
   els.startIcon.setAttribute('href', active ? '#i-stop' : '#i-play');
+  els.startBtn.classList.remove('records');
   els.startBtn.className = active ? 'btn main stop' : 'btn main primary full';
   els.actions.classList.toggle('timing', active);
-  els.recBtn.hidden = active || (!!ncam && !ncam.canRecord()); // app: version 6+, not slow-motion
+  els.recBtn.hidden = true; // Record video in Ride settings decides; Start runs Record + time
+  if (!active) renderStartLabel();
+  $('camClose').hidden = active;
   els.settingsBtn.className = active ? 'btn main icon ghost' : 'btn ghost';
   els.markBtn.hidden = !(active && recorder);
   els.sendBtn.hidden = active || !lastSession?.laps.length;
@@ -876,6 +1021,15 @@ function setState(s) {
   drawOverlay();
 }
 const isActive = () => state === 'learning' || state === 'armed' || state === 'timing';
+/** Timing started (here or from the coach's phone): the camera screen comes to the front. */
+function leavePagesForTiming() {
+  const bar = $('tabBar');
+  if (bar.hidden) return;
+  bar.hidden = true;
+  document.body.classList.remove('tabs-on');
+  for (const id of ['home', 'sessPage', 'reviewPage', 'ridersPage']) $(id).hidden = true;
+  if (els.settings.open && els.settings.classList.contains('page')) els.settings.close();
+}
 /** Set up with no laps: a compact top (status + marker hint) and no lap row. */
 function renderLayout() {
   const setupEmpty = state === 'setup' && !counter.laps.length;
@@ -888,9 +1042,20 @@ function renderLayout() {
 }
 
 // ---------- camera ----------
-els.cameraBtn.addEventListener('click', startCamera);
+/** Ride settings › Turn on camera: the page stays until the picture is up. */
+function cameraStarting(on) {
+  pg.rideGoBtn.disabled = on;
+  setText(pg.rideGoLabel, on ? 'Starting camera…' : cameraOn() ? 'Done' : 'Turn on camera');
+}
+function cameraRunning() {
+  cameraStarting(false);
+  pg.ride.hidden = true;
+  els.hud.hidden = false;
+  els.panel.hidden = false;
+}
 async function startCamera() {
   els.cameraError.hidden = true;
+  cameraStarting(true);
   if (native) { startNativeCamera(); return; }
   if (!navigator.mediaDevices?.getUserMedia) {
     showCameraError("This browser can't use the camera", 'Open the app in Safari or Chrome over https.');
@@ -910,22 +1075,23 @@ async function startCamera() {
   els.video.hidden = false;
   els.video.srcObject = stream;
   await els.video.play().catch(() => {});
-  els.intro.hidden = true;
-  els.hud.hidden = false;
-  els.panel.hidden = false;
+  cameraRunning();
   stream.getVideoTracks()[0].addEventListener('ended', () => {
     stopTiming();
-    showCameraError('The camera stopped', 'Tap Turn on camera to start it again.');
     els.hud.hidden = true;
     els.panel.hidden = true;
-    els.intro.hidden = false;
+    stream = null;
+    els.video.hidden = true;
+    showRide();
+    showCameraError('The camera stopped', 'Tap the button below to start it again.');
   });
   setState('setup');
-  scheduleFrame();
+  // After Close the browser loop is still waiting on the video element: it carries on with the new stream.
+  if (!webLoop) { webLoop = true; scheduleFrame(); }
 }
+let webLoop = false;
 async function startNativeCamera() {
   const cam = new NativeCamera(native);
-  els.cameraBtn.disabled = true;
   try {
     await startNativeWithFallback(cam);
   } catch (err) {
@@ -938,14 +1104,10 @@ async function startNativeCamera() {
       showCameraError("The camera didn't start", `${err?.message || 'Unknown error'}. Close other camera apps and try again.`);
     }
     return;
-  } finally {
-    els.cameraBtn.disabled = false;
   }
   ncam = cam;
   document.documentElement.classList.add('native-cam');
-  els.intro.hidden = true;
-  els.hud.hidden = false;
-  els.panel.hidden = false;
+  cameraRunning();
   setState('setup');
   scheduleFrame();
 }
@@ -1064,8 +1226,34 @@ function showCameraError(title, msg) {
   els.cameraErrorTitle.textContent = title;
   els.cameraErrorText.textContent = msg;
   els.cameraError.hidden = false;
-  els.cameraBtnLabel.textContent = 'Try the camera again';
+  cameraStarting(false);
+  setText(pg.rideGoLabel, 'Try the camera again');
 }
+
+/**
+ * Close (✕ on the camera screen, outside timing): the camera goes off and the
+ * tab pages come back. The line markers and the last session are kept.
+ */
+function stopCamera() {
+  if (isActive() || recorder) return;
+  if (ncam) {
+    const cam = ncam;
+    ncam = null;
+    try { cam.stop(); } catch { /* already off */ }
+    document.documentElement.classList.remove('native-cam');
+  }
+  if (stream) {
+    for (const t of stream.getTracks()) t.stop();
+    stream = null;
+    els.video.srcObject = null;
+    els.video.hidden = true;
+  }
+  if (els.settings.open) els.settings.close();
+  els.hud.hidden = true;
+  els.panel.hidden = true;
+  showHome();
+}
+$('camClose').addEventListener('click', stopCamera);
 
 // ---------- frame loop ----------
 const hasVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
@@ -1308,6 +1496,7 @@ els.startBtn.addEventListener('click', async () => {
     return;
   }
   if (recordsRide()) { els.recBtn.click(); return; }
+  if (settings.rideRecord && recBlocked()) showToast(`Timing without video. ${recBlocked()}`, 'info');
   startTiming();
 });
 
@@ -1325,6 +1514,7 @@ function startTiming() {
   // A TrackTime-made workout is sent without a plan; one from a Pacemaker link keeps it.
   session = newSession({ plan: wk && wk.source !== 'plan' ? null : plan, settings: sessionSettings() });
   if (wk) session.workout = { def: wk.def, taps: wk.taps };
+  if (recorder) session.recId = recorder.id; // the video of this session (Sessions tab)
   announcedBlock = 0;
   els.summary.hidden = true;
   renderLaps();
@@ -1885,19 +2075,6 @@ function detectorTuning() {
 }
 
 // ---------- settings dialog ----------
-/** "24 saved" and "2 · 1.2 GB" under the Sessions and Recordings tiles. */
-async function fillTiles() {
-  try {
-    const list = await store.listTimings();
-    els.sessionsSub.textContent = `${list.length} saved`;
-  } catch { els.sessionsSub.textContent = 'Saved laps'; }
-  try {
-    const recs = (await store.listSessions()).filter((x) => x.id !== recorder?.id);
-    const est = await navigator.storage?.estimate?.();
-    els.recordingsSub.textContent = recs.length
-      ? `${recs.length}${est?.usage ? ` · ${formatBytes(est.usage)}` : ''}` : 'None yet';
-  } catch { els.recordingsSub.textContent = 'Videos and logs'; }
-}
 function fillSettings() {
   els.ignoreSec.value = settings.ignoreSec;
   renderDecimals();
@@ -1916,15 +2093,53 @@ function fillSettings() {
   fillRidersSettings();
   if (!native) $('camInfo').textContent = `${describeCamera()} Now: ${ratesText()}`;
 }
-els.settingsBtn.addEventListener('click', () => {
+/** Settings: a sheet over the camera, or the Settings tab's page (page: true). */
+function openSettings({ page = false, back = null } = {}) {
   fillSettings();
+  $('settingsBack').hidden = !back;
+  $('settingsBack').setAttribute('aria-label', back === 'camera' ? 'Back to the camera' : 'Back to Ride settings');
+  settingsBackTo = back;
   if (native) fillCamera();
-  fillTiles();
   els.copyNote.hidden = true;
-  els.settings.showModal();
-  els.settingsBtn.setAttribute('aria-expanded', 'true');
+  if (els.settings.open) els.settings.close();
+  // From the camera it is the same page as the Settings tab, over the camera (modal, no tab bar).
+  const overCamera = back === 'camera';
+  els.settings.classList.toggle('page', page || overCamera);
+  els.settings.classList.toggle('over-cam', overCamera);
+  rideGroupsTo(overCamera);
+  if (page && !overCamera) els.settings.show(); else els.settings.showModal();
+  els.settingsBtn.setAttribute('aria-expanded', String(!page));
+}
+let settingsBackTo = null; // 'ride': the page's back arrow returns to Ride settings; 'camera': to the camera
+els.settingsBtn.addEventListener('click', () => openSettings({ back: 'camera' }));
+$('settingsBack').addEventListener('click', () => {
+  els.settings.close();
+  if (settingsBackTo === 'ride') showRide();
 });
-els.settings.addEventListener('close', () => els.settingsBtn.setAttribute('aria-expanded', 'false'));
+els.settings.addEventListener('close', () => {
+  els.settingsBtn.setAttribute('aria-expanded', 'false');
+  els.settings.classList.remove('page', 'over-cam');
+  rideGroupsTo(false);
+});
+/**
+ * Over the camera, Settings starts with the Ride settings switches (voice,
+ * warnings, Record video, riders): the same controls, moved in while it is open.
+ */
+function rideGroupsTo(inSettings) {
+  const g = $('rideGroups'), slot = $('setRideSlot');
+  slot.hidden = !inSettings;
+  if (inSettings) {
+    fillRide();
+    if (isActive() || recorder) {
+      pg.rideRec.disabled = true;
+      pg.rideRecRow.classList.add('off');
+      setText(pg.rideRecNote, 'Change it after Stop.');
+    }
+    if (g.parentElement !== slot) slot.append(g);
+  } else if (g.parentElement !== pg.ride) {
+    pg.ride.insertBefore(g, pg.rideMoreBtn);
+  }
+}
 els.ignoreSec.addEventListener('change', () => {
   const v = Math.round(Number(els.ignoreSec.value));
   settings.ignoreSec = Number.isFinite(v) ? Math.min(60, Math.max(3, v)) : 14;
@@ -1987,6 +2202,7 @@ els.decimals.addEventListener('click', (e) => {
 els.voice.addEventListener('change', (e) => {
   if (e.target.name !== 'voice') return;
   settings.voice = e.target.value; announcer.mode = settings.voice; save();
+  pg.rideCoach.checked = settings.voice === 'coach';
 });
 // High contrast: the setting when set, otherwise the system's "more contrast".
 const moreContrast = window.matchMedia?.('(prefers-contrast: more)');
@@ -2203,11 +2419,12 @@ function fillRidersSettings() {
   els.ridersForget.disabled = !n;
 }
 els.ridersOn.addEventListener('change', () => { settings.riders = els.ridersOn.checked; save(); });
-els.ridersForget.addEventListener('click', () => {
+function forgetRiders() {
   riderBook = new RiderBook();
   try { localStorage.removeItem(RIDERS_KEY); } catch { /* ignored */ }
   fillRidersSettings();
-});
+}
+els.ridersForget.addEventListener('click', forgetRiders);
 
 // ---------- Telegram mini app ----------
 function setupTelegram() {
@@ -2246,6 +2463,8 @@ els.fpsMax.addEventListener('change', async () => {
 });
 els.slowmo.addEventListener('change', async () => {
   settings.slowmo = els.slowmo.checked; save();
+  renderStartLabel(); // no video in slow-motion: Start says so
+  if (!pg.ride.hidden) fillRide();
   if (ncam && !isActive()) await restartNativeCamera();
   else fillCamera();
 });
@@ -2425,6 +2644,12 @@ async function snapshotSetup(jpeg = null) {
 initLists({
   arm,
   recordingId: () => recorder?.id,
+  lastSession: () => lastSession,
+  openSessions: () => showTab('sessions'),
+});
+initSessions({
+  arm,
+  recordingId: () => recorder?.id,
   sessionId: () => session?.id,
   lastSession: () => lastSession,
   forgetLastSession: (id) => {
@@ -2436,12 +2661,16 @@ initLists({
   openFinish: openSavedFinish,
   openRiders: (s) => ridersView.open(s),
   riderBook: () => bookToJSON(riderBook),
-  backToSettings: () => {
-    fillSettings();
-    fillTiles();
-    els.copyNote.hidden = true;
-    els.settings.showModal();
-  },
+  showPage: (name) => showTab(name === 'review' ? 'review' : 'sessions', { quiet: true }),
+});
+initRidersBook({
+  arm,
+  book: () => riderBook,
+  saved: () => { saveRiderBook(); fillRidersSettings(); },
+  forgetAll: forgetRiders,
+  available: ridersAvailable,
+  on: () => settings.riders !== false,
+  setOn: (v) => { settings.riders = !!v; save(); },
 });
 
 
@@ -2452,6 +2681,8 @@ readPlanLink();
 setupNative();
 if (bootCode) enterRemote(bootCode);
 else if (bootPlan) enterTrack(); // a Pacemaker plan link: this phone times
-else showModes();
+// No mode page: the last mode used (Record the first time); the top-right switch changes it.
+else if (lastMode() === 'remote') enterRemote();
+else enterTrack();
 renderPlan();
 renderLaps();
