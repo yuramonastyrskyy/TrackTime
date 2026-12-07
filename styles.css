@@ -931,3 +931,10 @@ html.native-cam .tt video { display: none; }
 .tt .rb-row > .meta { margin: 0 14px 8px; font-size: 13px; }
 .tt .rb-row > .btn.danger { margin: 0 14px 14px; }
 .tt .note.left { text-align: left; }
+
+/* Settings as the Settings tab's page (non-modal, under the tab bar) */
+.tt dialog.sheet.page { inset: 0; z-index: 31; max-height: none; height: calc(100dvh / var(--tt-ui-scale)); max-width: calc(560px / var(--tt-ui-scale)); border: 0; border-radius: 0; }
+.tt dialog.sheet.page .grab, .tt dialog.sheet.page .sheet-foot { display: none; }
+.tt dialog.sheet.page .sheet-head { border-bottom: 0; padding-top: calc(var(--tt-safe-top) + 8px); }
+.tt dialog.sheet.page .sheet-head h2 { font-size: 32px; }
+.tt dialog.sheet.page .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 130px); }

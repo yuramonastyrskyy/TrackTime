@@ -52,11 +52,9 @@ const els = {
   summary: $('summary'), sumMeta: $('sumMeta'), sumBest: $('sumBest'), sumAvg: $('sumAvg'),
   sumThird: $('sumThird'), sumThirdK: $('sumThirdK'), sumBars: $('sumBars'),
   sendBtn: $('sendBtn'), sendNote: $('sendNote'),
-  sessionsBtn: $('sessionsBtn'), sessions: $('sessions'), sessList: $('sessList'),
-  recordingsBtn: $('recordingsBtn'), recordings: $('recordings'), recList: $('recList'),
   toastText: $('toastText'), toastIcon: $('toastIcon'), startLabel: $('startLabel'), startIcon: $('startIcon'),
   sendLabel: $('sendLabel'), sendIcon: $('sendIcon'), sumTitle: $('sumTitle'), cameraBtnLabel: $('cameraBtnLabel'),
-  sessionsSub: $('sessionsSub'), recordingsSub: $('recordingsSub'),
+
   riders: $('riders'), ridersGroup: $('ridersGroup'), ridersOn: $('ridersOn'), ridersKnown: $('ridersKnown'), ridersForget: $('ridersForget'),
   openAppBtn: $('openAppBtn'), nativeGroup: $('nativeGroup'), camRate: $('camRate'), camExposure: $('camExposure'),
   expDarker: $('expDarker'), expBrighter: $('expBrighter'),
@@ -573,6 +571,7 @@ workouts.renderHome();
 const tb = Object.fromEntries(['tabBar', 'tabRecord', 'sessPage', 'reviewPage', 'ridersPage', 'homePicked'].map((id) => [id, $(id)]));
 let tab = 'home';
 function tabPagesOff() {
+  if (els.settings.open && els.settings.classList.contains('page')) els.settings.close();
   if (!tb.reviewPage.hidden) tb.reviewPage.dispatchEvent(new Event('tt-leave'));
   tb.sessPage.hidden = true; tb.reviewPage.hidden = true; tb.ridersPage.hidden = true;
 }
@@ -583,7 +582,7 @@ function setTabBar(on, active = tab) {
   tab = active;
   const lit = active === 'review' ? 'sessions' : active;
   for (const b of tb.tabBar.querySelectorAll('[data-tab]')) {
-    const here = b.dataset.tab === lit || (b.dataset.tab === 'settings' && els.settings.open);
+    const here = b.dataset.tab === lit;
     b.classList.toggle('on', here);
     if (here) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -607,9 +606,12 @@ tb.tabBar.addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
   if (!b) return;
   if (b.dataset.tab === 'settings') {
-    els.settingsBtn.click();
-    setTabBar(true, tab);
-    els.settings.addEventListener('close', () => { if (!tb.tabBar.hidden) setTabBar(true, tab); }, { once: true });
+    if (appMode !== 'track' || isActive()) return;
+    workouts.closeAll();
+    tabPagesOff();
+    pg.home.hidden = true; pg.ride.hidden = true;
+    openSettings({ page: true });
+    setTabBar(true, 'settings');
     return;
   }
   showTab(b.dataset.tab);
@@ -976,6 +978,7 @@ function leavePagesForTiming() {
   bar.hidden = true;
   document.body.classList.remove('tabs-on');
   for (const id of ['home', 'sessPage', 'reviewPage', 'ridersPage']) $(id).hidden = true;
+  if (els.settings.open && els.settings.classList.contains('page')) els.settings.close();
 }
 /** Set up with no laps: a compact top (status + marker hint) and no lap row. */
 function renderLayout() {
@@ -1987,19 +1990,6 @@ function detectorTuning() {
 }
 
 // ---------- settings dialog ----------
-/** "24 saved" and "2 · 1.2 GB" under the Sessions and Recordings tiles. */
-async function fillTiles() {
-  try {
-    const list = await store.listTimings();
-    els.sessionsSub.textContent = `${list.length} saved`;
-  } catch { els.sessionsSub.textContent = 'Saved laps'; }
-  try {
-    const recs = (await store.listSessions()).filter((x) => x.id !== recorder?.id);
-    const est = await navigator.storage?.estimate?.();
-    els.recordingsSub.textContent = recs.length
-      ? `${recs.length}${est?.usage ? ` · ${formatBytes(est.usage)}` : ''}` : 'None yet';
-  } catch { els.recordingsSub.textContent = 'Videos and logs'; }
-}
 function fillSettings() {
   els.ignoreSec.value = settings.ignoreSec;
   renderDecimals();
@@ -2018,15 +2008,21 @@ function fillSettings() {
   fillRidersSettings();
   if (!native) $('camInfo').textContent = `${describeCamera()} Now: ${ratesText()}`;
 }
-els.settingsBtn.addEventListener('click', () => {
+/** Settings: a sheet over the camera, or the Settings tab's page (page: true). */
+function openSettings({ page = false } = {}) {
   fillSettings();
   if (native) fillCamera();
-  fillTiles();
   els.copyNote.hidden = true;
-  els.settings.showModal();
-  els.settingsBtn.setAttribute('aria-expanded', 'true');
+  if (els.settings.open) els.settings.close();
+  els.settings.classList.toggle('page', page);
+  if (page) els.settings.show(); else els.settings.showModal();
+  els.settingsBtn.setAttribute('aria-expanded', String(!page));
+}
+els.settingsBtn.addEventListener('click', () => openSettings());
+els.settings.addEventListener('close', () => {
+  els.settingsBtn.setAttribute('aria-expanded', 'false');
+  els.settings.classList.remove('page');
 });
-els.settings.addEventListener('close', () => els.settingsBtn.setAttribute('aria-expanded', 'false'));
 els.ignoreSec.addEventListener('change', () => {
   const v = Math.round(Number(els.ignoreSec.value));
   settings.ignoreSec = Number.isFinite(v) ? Math.min(60, Math.max(3, v)) : 14;
@@ -2530,12 +2526,6 @@ initLists({
   recordingId: () => recorder?.id,
   lastSession: () => lastSession,
   openSessions: () => showTab('sessions'),
-  backToSettings: () => {
-    fillSettings();
-    fillTiles();
-    els.copyNote.hidden = true;
-    els.settings.showModal();
-  },
 });
 initSessions({
   arm,

@@ -1,4 +1,4 @@
-// Settings > Recordings (video files) and Send to Pacemaker, plus the small
+// Recordings (video files, opened from the Sessions tab) and Send to Pacemaker, plus the small
 // DOM helpers the Sessions tab shares (js/sessionsView.js).
 // DOM only; app.js passes in what it owns through initLists().
 import { sessionFiles, shareOrDownload, store, formatBytes } from './recorder.js';
@@ -6,36 +6,31 @@ import { sendSession, apiFor } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  settings: $('settings'), recordingsBtn: $('recordingsBtn'), recordings: $('recordings'), recList: $('recList'),
+  recordings: $('recordings'), recList: $('recList'),
   recStorage: $('recStorage'), recStorageText: $('recStorageText'), recStorageFill: $('recStorageFill'),
-  sessionsBtn: $('sessionsBtn'),
   sendBtn: $('sendBtn'), sendNote: $('sendNote'), sendLabel: $('sendLabel'), sendIcon: $('sendIcon'),
 };
 
 /**
  * What the lists need from app.js:
  * arm(btn, onArm, onDisarm) two-tap guard; recordingId() id of the recording
- * running now; lastSession() the last finished session; backToSettings()
- * reopens Settings from the Recordings back arrow (when it came from there);
- * openSessions() the Sessions tab.
+ * running now; lastSession() the last finished session; openSessions() the
+ * Sessions tab (the Recordings back arrow).
  */
 let ctx = null;
-let recFrom = 'settings'; // where the Recordings back arrow goes: 'settings' | 'sessions'
 export function initLists(c) {
   ctx = c;
-  els.recordingsBtn.addEventListener('click', () => { els.settings.close(); recFrom = 'settings'; openRecordings(); });
-  els.sessionsBtn.addEventListener('click', () => { els.settings.close(); ctx.openSessions(); });
   els.sendBtn.addEventListener('click', () => {
     const s = ctx.lastSession();
     if (s) sendToPacemaker(s, els.sendBtn, els.sendNote);
   });
   els.recordings.querySelector('[data-back]').addEventListener('click', () => {
     els.recordings.close();
-    if (recFrom === 'settings') ctx.backToSettings(); else ctx.openSessions();
+    ctx.openSessions();
   });
 }
-/** Recordings opened from the Sessions tab: its back arrow returns there. */
-export function openRecordingsFromSessions() { recFrom = 'sessions'; return openRecordings(); }
+/** Recordings, opened from the Sessions tab. */
+export function openRecordingsFromSessions() { return openRecordings(); }
 
 // Recordings list. Files are built before the buttons appear, so a tap can
 // open the share sheet straight away (phones need that).

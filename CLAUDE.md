@@ -17,7 +17,7 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 
 ## Where things live (read the part you need; app.js is ~50 KB, grep `// ----------` for its sections)
 - `js/app.js`: wiring: state, camera, frame loop, timing, laps, overlay/markers, settings dialog, record mode.
-- `js/lists.js`: Settings > Recordings, Send to Pacemaker. `js/sessionsView.js` Sessions tab + review + lap view (rules in `js/history.js`, Node-tested). `js/ridersBookView.js` Riders tab. Tab bar + Record: app.js section "tab bar".
+- `js/lists.js`: Recordings (video files), Send to Pacemaker. Settings is a sheet over the camera and the Settings tab page (`openSettings({ page })`). `js/sessionsView.js` Sessions tab + review + lap view (rules in `js/history.js`, Node-tested). `js/ridersBookView.js` Riders tab. Tab bar + Record: app.js section "tab bar".
 - `js/detector.js` line sampling + lap logic · `js/glsampler.js` GPU pixel reads · `js/speech.js` voice/clips
 - `js/recorder.js` Record + time (video parts, IndexedDB, log/CSV) and session storage
 - `js/plan.js` Pacemaker plans · `js/session.js` sessions + sending · `js/lapLink.js` link to the laptop stopwatch

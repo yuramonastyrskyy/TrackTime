@@ -31,7 +31,7 @@ Tips:
 
 - The video is saved in 10-minute parts (about 190 MB each), straight into the browser's storage as it records. If the page crashes, what was recorded so far is kept.
 - **Mark**: tap it whenever the lead rider really crosses the line. The marks are the "true" crossings the detector is compared against.
-- **Stop recording** opens **Recordings**: save or share each video part, and the log (JSON), an events table (CSV) and a setup photo with the markers. Recordings stay in the app (Settings → Recordings) until you delete them.
+- **Stop recording** opens **Recordings**: save or share each video part, and the log (JSON), an events table (CSV) and a setup photo with the markers. Recordings stay in the app (Sessions → Video files, or the Video tab of the session) until you delete them.
 - Settings → **Record sound with the video** also records the microphone (handy for the coach's calls). On iPhone this can make the Bluetooth speaker quieter, so try it before relying on it.
 - The log has every crossing the detector saw (counted, ignored by the 14-second rule), every lap, mark, undo, the markers and settings, and once a second the frame rate and how covered the line was. Times are given both from the start of the session and as the time inside each video part.
 
@@ -91,7 +91,7 @@ The Android app (`android/`, a [Capacitor](https://capacitorjs.com) shell) opens
 - **Hundredths.** Each frame carries the camera sensor's own time, and a crossing is placed between two frames from how much of the line each one covered. The screen, sessions and Pacemaker get 17.43; the voice still says 17.4.
 - Only the finish-line pixels are read from each frame (natively, from the camera's brightness plane) and handed to the same `js/detector.js`. The preview is drawn natively behind the transparent page.
 - **Who crossed first (rider recognition).** No tags: in the first lap the app learns each rider's jersey, helmet and bike colours (plus an appearance model) from the frames around the crossing, then names who crossed first at the end of every lap. Nothing is said or asked during timing. After **Stop**, the session card shows each lap's leader; **Check riders** opens the review: laps the app was unsure about are marked **?**, tap a rider to say who it really was (or *New rider* / *Not a team rider*), tap a name to change it. The riders and names are kept for the next session (**Settings → Riders (app) → Forget** clears them). **Send to Pacemaker** includes the leader of each lap and the riders' names. Works best when riders' kit or bikes differ in colour.
-- **Record + time** in the app (app version 6+, Android 10+, not in slow-motion mode): the app films 720p at 60 fps, no sound, in 10-minute MP4 parts into **Movies/TrackTime** on the phone (Gallery or Files; copy them to a computer by USB). Tapping it restarts the camera for a moment, then timing starts as usual. The log, events table, setup photo and photo-finish pictures are under **Settings → Recordings**; in the app their Save buttons put them in **Download/TrackTime**. About 45 MB a minute.
+- **Record + time** in the app (app version 6+, Android 10+, not in slow-motion mode): the app films 720p at 60 fps, no sound, in 10-minute MP4 parts into **Movies/TrackTime** on the phone (Gallery or Files; copy them to a computer by USB). Tapping it restarts the camera for a moment, then timing starts as usual. The log, events table, setup photo and photo-finish pictures are under **Sessions → Video files**; in the app their Save buttons put them in **Download/TrackTime**. About 45 MB a minute.
 - **Pacemaker plans:** a plan link opens in the phone's browser; on Android it shows **Open the plan in the TrackTime app**, which hands the plan over.
 
 Install: download `TrackTime.apk` from the newest **Release** (`https://github.com/yuramonastyrskyy/TrackTime/releases/latest/download/TrackTime.apk`) on the phone and open it (allow installs from the browser when asked). The **Android app** workflow builds it when `android/` changes. A pull request that touches the app gets a separate **TrackTime preview** app (pre-release `app-preview`) that loads `/preview/` and installs next to the real one.
@@ -114,7 +114,7 @@ Code:
 - `js/detector.js`: line sampling, crossing detection and lap logic (no browser APIs, tested in Node).
 - `js/speech.js`: announcements, using the coach's voice (`audio/coach/`), the phone's voice or the recorded clips in `audio/en/`.
 - `js/app.js`: camera, markers, screens and settings.
-- `js/lists.js`: Settings → Recordings, and Send to Pacemaker.
+- `js/lists.js`: Recordings (video files) and Send to Pacemaker.
 - `js/sessionsView.js`: the Sessions tab, session review and lap view; `js/history.js` its rules (Node-tested). `js/ridersBookView.js`: the Riders tab (rename, merge, forget known riders).
 - `js/recorder.js`: Record + log mode (video parts, IndexedDB storage, log and CSV, sharing), and storage for timing sessions.
 - `js/plan.js`: Pacemaker plans: reading the link, the plan clock, targets, breaks and lap colours (no browser APIs, tested in Node).
