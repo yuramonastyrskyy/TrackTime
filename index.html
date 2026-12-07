@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=52">
+  <link rel="stylesheet" href="styles.css?v=53">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -43,6 +43,7 @@
       <symbol id="i-speaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/></symbol>
       <symbol id="i-warn" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5L19 17.5H1z"/><path d="M10 8v4"/></symbol>
       <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-3h8l2 3h3v12H3z"/><circle cx="12" cy="12.5" r="3.5"/></symbol>
+      <symbol id="i-remote" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="10" height="15" rx="2"/><path d="M10 18h2"/><path d="M15 5a4 4 0 0 1 4 4"/><path d="M15 1.5a7.5 7.5 0 0 1 7.5 7.5"/></symbol>
       <symbol id="i-cam-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-3h8l2 3h3v12H3z"/><path d="M4 4l16 16"/></symbol>
       <symbol id="i-logo" viewBox="0 0 34 34"><rect x="15" y="3" width="4" height="28" rx="1" fill="#f4f1ea"/><rect x="3" y="11" width="28" height="3" rx="1.5" fill="#3e9bff"/><rect x="3" y="21" width="28" height="3" rx="1.5" fill="#e5484d"/></symbol>
       <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
@@ -59,15 +60,113 @@
     <video id="video" playsinline muted autoplay hidden></video>
     <canvas id="overlay" class="overlay" aria-hidden="true"></canvas>
 
-    <section id="home" class="intro page" aria-labelledby="homeTitle">
+    <section id="modePage" class="intro page" aria-labelledby="modeTitle" hidden>
       <div class="brand">
         <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
-        <div><h1 id="homeTitle">TrackTime</h1><p class="tagline">What are we riding today?</p></div>
+        <div><h1 id="modeTitle">TrackTime</h1><p class="tagline">How is this phone used today?</p></div>
+      </div>
+      <button id="modeTrack" class="mode-card" type="button">
+        <span class="home-top"><svg aria-hidden="true"><use href="#i-camera"/></svg><b>TrackTime</b><span id="modeTrackLast" class="home-pill" hidden>Last used</span></span>
+        <small>This phone goes on the tripod at the finish line and times the laps.</small>
+        <span class="btn main primary full">Time laps here</span>
+      </button>
+      <button id="modeRemote" class="mode-card remote" type="button">
+        <span class="home-top"><svg aria-hidden="true"><use href="#i-remote"/></svg><b>Remote</b><span id="modeRemoteLast" class="home-pill" hidden>Last used</span></span>
+        <small>Control the tripod phone from here: workout, start, pause, finish, live laps.</small>
+        <span class="btn main amber full">Use as remote</span>
+      </button>
+    </section>
+
+    <section id="remotePage" class="intro page rc" aria-labelledby="rcTitle" hidden>
+      <button id="rcBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Modes</button>
+      <div id="rcHead" class="status rc-head"><svg aria-hidden="true"><use href="#i-remote"/></svg><span id="rcTitle" class="st-label">Remote</span><span id="rcLive" class="rc-live"><i></i><span id="rcLiveText"></span></span></div>
+
+      <div id="rcConnect" class="rc-view" hidden>
+        <div class="card rc-pad">
+          <h2>Connect to the camera phone</h2>
+          <p class="tagline">On the tripod phone: Ride settings › Coach remote › Add a remote. Point this phone's camera at the QR code, or type the code.</p>
+          <input id="rcCode" class="rc-code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7P2QX" aria-label="Code from the camera phone">
+          <label class="rc-name"><span>This phone's name</span><input id="rcName" class="wk-input" maxlength="30" autocomplete="off"></label>
+          <button id="rcPairBtn" class="btn main primary full" type="button">Connect</button>
+          <p id="rcPairNote" class="note" role="status" hidden></p>
+          <button id="rcPairBack" class="btn sm ghost" type="button" hidden>Back to remembered phones</button>
+        </div>
+      </div>
+
+      <div id="rcPick" class="rc-view" hidden>
+        <h3 class="group-h">Remembered camera phones</h3>
+        <div id="rcHosts" class="card"></div>
+        <button id="rcAddBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>Add camera phone (scan or code)</button>
+        <p class="note">Each phone uses its own mobile data or the hall Wi-Fi.</p>
+      </div>
+
+      <div id="rcMain" class="rc-view" hidden>
+        <div id="rcLost" class="rc-lost" role="alert" hidden><b id="rcLostTitle"></b><small id="rcLostSub"></small></div>
+        <div id="rcCam" class="card rc-cam"><div class="home-top"><b id="rcCamName"></b><small id="rcCamInfo"></small></div><small id="rcCamSub"></small></div>
+        <div id="rcDim" class="rc-dim">
+          <div id="rcBoard" class="board rc-board" hidden>
+            <span class="lap-label">Last lap</span>
+            <span id="rcLast" class="lastlap empty">--.-</span>
+            <div class="lap-row"><span id="rcTag" class="tag" hidden></span><span id="rcInfo" class="lapinfo"></span></div>
+          </div>
+          <section id="rcStrip" class="plan wk-strip" aria-label="Workout" hidden>
+            <div class="plan-top"><span id="rcHeadB" class="plan-block"></span><span id="rcMute" class="plan-name"></span></div>
+            <div class="plan-main">
+              <div>
+                <div class="plan-line"><i id="rcSwatch" class="wk-sw"></i><span id="rcWhere"></span></div>
+                <div id="rcTarget" class="plan-target"><span id="rcTargetV"></span> <small id="rcTargetS"></small></div>
+              </div>
+              <div class="pm-r"><div id="rcLeft" class="plan-left"></div><div id="rcLeftSub" class="plan-sub"></div></div>
+            </div>
+            <div class="plan-next wk-foot"><span>Total <b id="rcTotal"></b></span><span>Laps <b id="rcLapsN"></b></span><span id="rcNext" class="wk-next"></span></div>
+          </section>
+          <ol id="rcLaps" class="rc-laps" aria-label="Lap times, newest first" hidden></ol>
+          <section id="rcSummary" class="summary" aria-label="Session summary" hidden>
+            <div class="sum-head"><b id="rcSumTitle">This session</b><span id="rcSumMeta"></span></div>
+            <div class="stats">
+              <div class="stat"><div class="k">Best</div><div id="rcSumBest" class="v c-good"></div></div>
+              <div class="stat"><div class="k">Average</div><div id="rcSumAvg" class="v"></div></div>
+              <div class="stat"><div id="rcSumThirdK" class="k">On target</div><div id="rcSumThird" class="v"></div></div>
+            </div>
+            <div id="rcSumIntervals" class="wk-sum" hidden></div>
+          </section>
+          <section id="rcWkCard" class="wk-card" aria-label="Workout" hidden>
+            <div class="wk-card-top"><span class="wk-card-k">Workout</span><b id="rcWkName"></b><button id="rcWkChange" class="btn sm ghost" type="button">Change</button></div>
+            <div id="rcWkMeta" class="wk-card-meta"></div>
+            <div id="rcWkChart" class="wk-chart"></div>
+            <div id="rcWkLine" class="wk-card-line"></div>
+          </section>
+          <div id="rcSwitches" class="card" hidden>
+            <label class="row" id="rcRecRow"><span class="lbl"><b>Record video</b><small>Start becomes Start + record</small></span><input id="rcRec" class="sw" type="checkbox"></label>
+            <label class="row"><span class="lbl"><b>Coach voice</b><small>Lap times in the coach's words</small></span><input id="rcVoice" class="sw" type="checkbox"></label>
+          </div>
+          <p id="rcHint" class="note" hidden></p>
+          <button id="rcSendBtn" class="btn main send full" type="button" hidden><svg aria-hidden="true"><use href="#i-send"/></svg><span id="rcSendLabel">Send to Pacemaker</span></button>
+          <a id="rcSentLink" class="btn ghost full" target="_blank" rel="noopener" hidden>Open in Pacemaker</a>
+          <button id="rcStartBtn" class="btn main primary full" type="button" hidden><svg aria-hidden="true"><use id="rcStartIcon" href="#i-play"/></svg><span id="rcStartLabel">Start timing</span></button>
+          <div id="rcCtl" class="wk-ctl" hidden>
+            <button id="rcPause" class="btn" type="button"><svg aria-hidden="true"><use id="rcPauseIcon" href="#i-pause"/></svg><span id="rcPauseLabel">Pause</span></button>
+            <button id="rcSkip" class="btn" type="button"><svg aria-hidden="true"><use href="#i-skip"/></svg><span id="rcSkipLabel">Skip</span></button>
+            <button id="rcMuteBtn" class="btn" type="button"><svg aria-hidden="true"><use id="rcMuteIcon" href="#i-speaker"/></svg><span id="rcMuteLabel">Mute</span></button>
+            <button id="rcFinish" class="btn stop" type="button"><svg aria-hidden="true"><use href="#i-stop"/></svg><span id="rcFinishLabel">Finish</span></button>
+          </div>
+          <button id="rcStopBtn" class="btn main stop full" type="button" hidden><svg aria-hidden="true"><use href="#i-stop"/></svg><span id="rcStopLabel">Stop</span></button>
+        </div>
+        <button id="rcOther" class="btn sm ghost" type="button">Pick another phone</button>
+      </div>
+    </section>
+
+    <section id="home" class="intro page" aria-labelledby="homeTitle" hidden>
+      <div class="brand">
+        <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
+        <div><h1 id="homeTitle">TrackTime</h1><p id="homeTag" class="tagline">What are we riding today?</p></div>
       </div>
       <div id="homeList" class="home-list"></div>
       <button id="homeNewBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>New workout</button>
       <button id="homeManageBtn" class="btn sm ghost" type="button">Rename, duplicate or delete workouts</button>
       <a id="openAppBtn" class="btn ghost full open-app" hidden>Open the plan in the TrackTime app</a>
+      <button id="homeModeBtn" class="btn sm ghost" type="button"><svg aria-hidden="true"><use href="#i-remote"/></svg>Use this phone as a remote</button>
+      <button id="homeRemoteBack" class="btn main primary full" type="button" hidden>Back to the remote</button>
     </section>
 
     <section id="ride" class="intro page" aria-labelledby="rideTitle" hidden>
@@ -83,6 +182,7 @@
       <div class="card">
         <label class="row" id="rideRecRow"><span class="lbl"><b>Record video</b><small>Records the ride while timing (Record + time)</small></span><input id="rideRec" class="sw" type="checkbox"></label>
         <label class="row" id="rideRidersRow"><span class="lbl"><b>Who led each lap</b><small>Recognises riders by their colours (app)</small></span><input id="rideRiders" class="sw" type="checkbox"></label>
+        <div class="row" id="rideRemoteRow"><span class="lbl"><b>Coach remote</b><small id="rideRemoteText">Control this phone from the coach's phone</small></span><button id="rideRemoteBtn" class="btn sm ghost" type="button">Set up</button></div>
         <div class="row" id="rideBoardRow"><span class="lbl"><b>Time board</b><small id="rideBoardText">Not connected</small></span><button id="rideBoardBtn" class="btn sm ghost" type="button">Connect</button></div>
       </div>
       <button id="rideMoreBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg>More settings</button>
@@ -138,6 +238,7 @@
         <span id="fps"></span>
         <span id="recInfo" class="rec" hidden></span>
         <span id="linkPill" hidden></span>
+        <span id="rcPill" hidden></span>
       </div>
       <div id="status" class="status st-setup" role="status">
         <svg aria-hidden="true"><use id="statusIcon" href="#i-setup"/></svg>
@@ -365,6 +466,11 @@
             </div>
           </section>
 
+          <section class="group" aria-labelledby="gRemote">
+            <h3 id="gRemote" class="group-h">Coach remote</h3>
+            <div class="card"><div class="row"><span class="lbl"><b>Control from the coach's phone</b><small id="rcSetText">Nobody paired yet</small></span><button id="rcHostBtn" class="btn sm ghost" type="button">Open</button></div></div>
+          </section>
+
           <section class="group" aria-labelledby="gBoard">
             <h3 id="gBoard" class="group-h">Time board</h3>
             <div class="card">
@@ -520,6 +626,42 @@
         </footer>
       </form>
     </dialog>
+    <dialog id="rcHost" class="sheet" aria-labelledby="rcHostTitle">
+      <form method="dialog" class="sheet-form">
+        <div class="grab"></div>
+        <header class="sheet-head"><h2 id="rcHostTitle">Coach remote</h2></header>
+        <div class="sheet-body">
+          <p class="sheet-intro">The coach's phone can pick the workout, start, pause and finish, and see the laps live. Each phone uses its own mobile data or the hall Wi-Fi. Set up stays on this phone.</p>
+          <div id="rcPairBox" class="card rc-pair" hidden>
+            <p>On the coach's phone: open the camera and point it here.</p>
+            <div id="rcQr" class="rc-qr" aria-label="QR code"></div>
+            <p>or open the app › Remote and type</p>
+            <div id="rcPairCode" class="rc-pcode"></div>
+            <span class="linkstat"><i></i><span id="rcPairState">Waiting for the coach's phone…</span></span>
+          </div>
+          <div class="card">
+            <label class="row"><span class="lbl"><b>This phone's name</b><small>Shown on the coach's phone</small></span><input id="rcHostName" class="wk-input rc-hname" maxlength="30" autocomplete="off"></label>
+          </div>
+          <h3 class="group-h">Remembered remotes</h3>
+          <div id="rcRemotes" class="card"></div>
+          <div class="card">
+            <label class="row"><span class="lbl"><b>Connect remembered remotes automatically</b><small>Off: each visit, tap Allow when one connects.</small></span><input id="rcAuto" class="sw" type="checkbox"></label>
+          </div>
+          <button id="rcAddRemote" class="btn main amber full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>Add a remote (show QR)</button>
+        </div>
+        <footer class="sheet-foot"><button class="btn main primary full" value="close">Done</button></footer>
+      </form>
+    </dialog>
+
+    <dialog id="rcAsk" class="sheet" aria-labelledby="rcAskTitle">
+      <form method="dialog" class="sheet-form">
+        <div class="grab"></div>
+        <header class="sheet-head"><h2 id="rcAskTitle">Coach remote</h2></header>
+        <div class="sheet-body"><p id="rcAskText" class="sheet-intro"></p></div>
+        <footer class="sheet-foot stacked"><button id="rcAllowBtn" class="btn main primary full" value="allow">Allow</button><button class="btn ghost full" value="no">Not now</button></footer>
+      </form>
+    </dialog>
+
     <dialog id="wkList" class="sheet" aria-labelledby="wkListTitle">
       <form method="dialog" class="sheet-form">
         <div class="grab"></div>
@@ -574,6 +716,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=52"></script>
+  <script type="module" src="js/app.js?v=53"></script>
 </body>
 </html>

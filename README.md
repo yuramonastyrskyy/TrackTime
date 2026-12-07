@@ -45,11 +45,21 @@ node test/run-clip.mjs tracktime-2026-11-14_0812-part1.mp4 --log tracktime-2026-
 
 A workout is a list of blocks, built like Pacemaker's track builder: each block has a length (minutes or laps), where (Above blue, Below blue, Corridor) and a lap time: one time to hold (± tolerance), two with a dash for between, two with the arrow to build up. Add rests and repeats (×2–20), and drag blocks by their grip to reorder. Lap times 13–27 s.
 
-- **Opening the app** shows every saved workout and **Free riding** (lap times only, no plan). Tapping a workout opens it in the builder: **Ride with these numbers** (changes are for today only), or **Save** / **Save as new** first. Then **Ride settings** (coach voice, pace warnings, next block and countdown, record video, time board, who led each lap; More settings for the rest), then **Turn on camera**. The Warm-up (Розминка) comes with the app.
+- **Opening the app** asks how this phone is used today: **TrackTime** (it times, on the tripod) or **Remote** (it controls the tripod phone, see Coach remote). TrackTime shows every saved workout and **Free riding** (lap times only, no plan). Tapping a workout opens it in the builder: **Ride with these numbers** (changes are for today only), or **Save** / **Save as new** first. Then **Ride settings** (coach voice, pace warnings, next block and countdown, record video, time board, who led each lap; More settings for the rest), then **Turn on camera**. The Warm-up (Розминка) comes with the app.
 - **Set up** shows the workout the next Start rides; **Change** goes back to the list.
 - **While riding** the strip shows the block, the line and target (shorthand "4.0 · 24.0 s"), the time or laps left, total time, laps and the next block. Laps are coloured against the target and said in the coach's voice, with warnings, the next block and the countdown. **Pause** stops the clocks (the first crossing after Resume starts a new lap), **Skip** ends the block at the next crossing, **Mute** silences the voice, **Finish** (two taps) ends it. **Edit** sets the last lap's time.
 - Timing stops by itself when the last block is done. The summary lists each block: done, skipped, partial or not started.
 - A Pacemaker plan link becomes a workout too, and can be saved.
+
+## Coach remote
+
+The coach's phone controls the tripod phone: picks or edits the workout (the same list and builder), turns record video and the coach voice on or off, starts, pauses, resumes, skips, mutes and finishes, and sees the last lap, the block and every lap live. After Finish it shows the summary and **Send to Pacemaker** (sent by the tripod phone; **Open in Pacemaker** then opens on the coach's phone). Set up (placing the rings) and lap Undo/Edit stay on the tripod phone.
+
+- **Pair once.** On the tripod phone: Ride settings › **Coach remote** › **Add a remote** (also in Settings). It shows a QR code and a 6-letter code. The coach points her phone camera at the QR: TrackTime opens in Remote mode and connects. Or open the app › **Remote** and type the code. Both phones remember each other: next time the tripod phone opens in TrackTime mode, the coach opens Remote, and it connects to the remembered phone by itself.
+- **Remembered phones.** The tripod phone lists its remotes (**Remove** stops one at once; the others stay paired) and a switch to ask **Allow** each visit instead of connecting automatically. The coach's phone lists the camera phones it knows, online or offline.
+- **Connection.** No hotspot: each phone uses its own mobile data or the hall Wi-Fi, through the same public MQTT relays as the stopwatch link (HiveMQ and EMQX, `tracktime/v1/r/<phone id>`). The tripod phone sends its state every 2 s and at once on a change; lap times are measured on the tripod phone, so the delay never touches them. Pairing uses an ECDH key exchange (the key never travels) and every command is signed (HMAC), so only paired phones can control the tripod phone.
+- **When it drops.** The tripod phone carries on (timing, voice, recording, board) and shows `coach offline` in the top line. After 6 s without news the coach's screen greys out and its buttons do nothing: taps are never kept for later. When it is back, missed laps fill in.
+- Testing: `node test/remote-e2e.mjs [shots-dir]` runs both phones in two browser pages against local brokers (`?relay=ws://…` points the app at other brokers).
 
 ## With Pacemaker
 
@@ -119,9 +129,10 @@ The clips in `audio/en/` are generated with espeak-ng. You can replace any of th
 ```sh
 npm test                                   # lap logic, sampling, plans and sessions (prints failures + a summary)
 npm run test:verbose                       # every test by name
-node scripts/screenshot.mjs shot.png --click cameraBtn   # phone screenshot with a fake camera (needs Playwright)
+node scripts/screenshot.mjs shot.png --click modeTrack,cameraBtn   # phone screenshot with a fake camera (needs Playwright)
 CLIPS_DIR=path/to/video_footage npm test   # also replays trimmed_01..03.mp4 (needs ffmpeg)
 node test/run-clip.mjs clip.mp4            # print what the app would announce for a video
+node test/remote-e2e.mjs [shots-dir]       # coach remote: two pages, local brokers (needs Playwright + ws)
 ```
 
 ## Preview of a pull request

@@ -21,6 +21,11 @@ import { initLists, openRecordings, resetSendBtn, formatDuration, refreshReview 
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN } from './nativeCamera.js';
 import { RiderRun, RiderBook, bookFromJSON, bookToJSON } from './riders.js';
 import { RidersView, leaderOf } from './ridersView.js';
+import { RemoteHost } from './remote.js';
+import { codeFromHash, packLaps, lapsKey } from './remoteProto.js';
+import { initRemote } from './remoteView.js';
+import { parseWorkout } from './workout.js';
+import { sendSession, apiFor } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -417,20 +422,22 @@ function renderWkCtl() {
   wkEls.wkMuteIcon.setAttribute('href', wk.muted ? '#i-mute' : '#i-speaker');
   setText(wkEls.wkMuteLabel, wk.muted ? 'Unmute' : 'Mute');
 }
-wkEls.wkPause.addEventListener('click', () => {
-  if (!wkLive()) return;
-  wk.paused = !wk.paused;
+function wkSetPaused(on) {
+  if (!wkLive() || wk.paused === on) return;
+  wk.paused = on;
   // After a pause the next crossing starts a new lap: the lap across it counts nowhere.
   if (!wk.paused) counter.restartNext();
   wkTap(wk.paused ? 'pause' : 'resume');
-});
-wkEls.wkSkip.addEventListener('click', () => wkTap('skip'));
-wkEls.wkMuteBtn.addEventListener('click', () => {
+}
+function wkSetMuted(on) {
   if (!wkLive()) return;
-  wk.muted = !wk.muted;
+  wk.muted = on;
   if (wk.muted) wk.voice.clear();
   wkTick();
-});
+}
+wkEls.wkPause.addEventListener('click', () => { if (wkLive()) wkSetPaused(!wk.paused); });
+wkEls.wkSkip.addEventListener('click', () => wkTap('skip'));
+wkEls.wkMuteBtn.addEventListener('click', () => { if (wkLive()) wkSetMuted(!wk.muted); });
 const resetFinish = () => { wkEls.wkFinish.classList.remove('armed'); setText(wkEls.wkFinishLabel, 'Finish'); };
 wkEls.wkFinish.addEventListener('click', () => {
   if (!wkLive()) return;
@@ -472,13 +479,13 @@ workouts = initWorkouts({
   showToast, arm, disarm, storage: localStore(),
   canChange: () => !isActive(),
   onChange: () => { workouts?.renderHome(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
-  onRide: showRide,
+  onRide: () => (appMode === 'remote' ? remoteRide() : showRide()),
   onHome: showHome,
 });
 if (plan) workouts.setPlan(planWorkout(plan));
 
 // ---------- opening pages: workout first, then ride settings, then the camera ----------
-const pg = Object.fromEntries(['home', 'ride', 'homeNewBtn', 'homeManageBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
+const pg = Object.fromEntries(['home', 'ride', 'homeTag', 'homeModeBtn', 'homeRemoteBack', 'rideRemoteRow', 'rideRemoteText', 'rideRemoteBtn', 'homeNewBtn', 'homeManageBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
   'rideRec', 'rideRecRow', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
   .map((id) => [id, $(id)]));
 const cameraOn = () => !!(stream || ncam);
@@ -486,6 +493,10 @@ function showHome() {
   if (isActive()) return;
   workouts.closeAll();
   workouts.renderHome();
+  const rem = appMode === 'remote';
+  pg.homeModeBtn.hidden = rem;
+  pg.homeRemoteBack.hidden = !rem;
+  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone' : 'What are we riding today?');
   pg.ride.hidden = true;
   pg.home.hidden = false;
   els.intro.hidden = true;
@@ -547,6 +558,265 @@ function renderStartLabel() {
   els.startLabel.textContent = recordsRide() ? 'Start + record' : 'Start timing';
 }
 workouts.renderHome();
+
+// ---------- modes: this phone times (TrackTime) or controls one (Remote) ----------
+// Chosen every time the app opens; a QR link (#remote=CODE) goes straight to Remote.
+const MODE_KEY = 'tracktime.mode.v1';
+const md = Object.fromEntries(['modePage', 'modeTrack', 'modeRemote', 'modeTrackLast', 'modeRemoteLast'].map((id) => [id, $(id)]));
+let appMode = null;          // 'track' | 'remote'
+let remote = null;           // the coach's remote page (js/remoteView.js)
+let host = null;             // this phone as the camera phone (js/remote.js)
+const rideBtnText = $('wkRideBtn').lastChild;
+function lastMode() { try { return localStorage.getItem(MODE_KEY); } catch { return null; } }
+function keepMode(m) { try { localStorage.setItem(MODE_KEY, m); } catch { /* private mode */ } }
+function showModes() {
+  if (isActive()) return;
+  appMode = null;
+  remote?.close();
+  workouts.closeAll();
+  pg.home.hidden = true; pg.ride.hidden = true;
+  const last = lastMode();
+  md.modeTrackLast.hidden = last !== 'track';
+  md.modeRemoteLast.hidden = last !== 'remote';
+  md.modePage.hidden = false;
+}
+function enterTrack() {
+  appMode = 'track';
+  keepMode('track');
+  md.modePage.hidden = true;
+  rideBtnText.textContent = 'Ride with these numbers';
+  showHome();
+  startHost();
+}
+function enterRemote(code = null) {
+  appMode = 'remote';
+  keepMode('remote');
+  md.modePage.hidden = true;
+  pg.home.hidden = true; pg.ride.hidden = true; els.intro.hidden = true;
+  rideBtnText.textContent = 'Send to camera phone';
+  remote ??= initRemote({
+    storage: localStore(), showToast, arm, brokers: linkOverrides(location.search).brokers,
+    pickWorkout: () => { remote.close(); showHome(); },
+    showModes,
+  });
+  remote.open(code);
+}
+/** Remote mode: the workout picked in the list or builder goes to the camera phone. */
+function remoteRide() {
+  pg.home.hidden = true;
+  remote.sendWorkout(workouts.current());
+  remote.open();
+}
+md.modeTrack.addEventListener('click', enterTrack);
+md.modeRemote.addEventListener('click', () => enterRemote());
+pg.homeModeBtn.addEventListener('click', () => { if (!cameraOn()) showModes(); });
+pg.homeRemoteBack.addEventListener('click', () => { pg.home.hidden = true; remote.open(); });
+window.addEventListener('hashchange', () => {
+  const code = codeFromHash(location.hash);
+  if (!code || isActive() || cameraOn()) return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignored */ }
+  enterRemote(code);
+});
+
+// ---------- coach remote: the camera phone's side ----------
+const rcEls = Object.fromEntries(['rcPill', 'rcHost', 'rcPairBox', 'rcQr', 'rcPairCode', 'rcPairState', 'rcHostName', 'rcRemotes', 'rcAuto', 'rcAddRemote',
+  'rcAsk', 'rcAskText', 'rcHostBtn', 'rcSetText'].map((id) => [id, $(id)]));
+let batteryPct = null;
+navigator.getBattery?.().then((b) => {
+  const read = () => { batteryPct = Math.round(b.level * 100); };
+  read(); b.addEventListener('levelchange', read);
+}).catch(() => {});
+function startHost() {
+  if (!host) {
+    host = new RemoteHost({
+      store: localStore(), brokers: linkOverrides(location.search).brokers,
+      getState: remoteState,
+      onCommand: remoteCommand,
+      onChange: renderRemoteHost,
+      onPresence: (r, on) => {
+        if (on) showToast(`${r.name} connected: the coach's phone can control this one`);
+        else showToast(`${r.name} offline. Timing carries on here.`, 'info');
+      },
+      onAsk: (r) => {
+        if (rcEls.rcAsk.open) return;
+        rcEls.rcAskText.textContent = `${r.name} wants to control this phone (workout, start, pause, finish).`;
+        rcEls.rcAsk.dataset.rid = r.id;
+        rcEls.rcAsk.showModal();
+      },
+    });
+    let lastSig = '';
+    setInterval(() => { // the state goes out at once when something the coach sees changed
+      const sig = [state, cameraOn(), lapsKey(counter.laps), counter.startTime, wk?.taps.length, wk?.paused, wk?.muted, wk?.live, settings.voice,
+        settings.rideRecord, !!recorder, JSON.stringify(workouts.current())?.length, workouts.label(), lastSession?.sentAt].join('|');
+      if (sig !== lastSig) { lastSig = sig; host.push(); }
+    }, 250);
+  }
+  host.ensure();
+  renderRemoteHost();
+}
+function remoteState() {
+  const laps = counter.laps;
+  const active = isActive();
+  return {
+    mode: cameraOn() ? state : 'off', active, now: Math.round(nowDet()),
+    fps: cameraOn() ? rates.app : 0, battery: batteryPct, decimals: settings.decimals,
+    voiceCoach: settings.voice === 'coach', recWanted: !!settings.rideRecord, canRecord: !(ncam && !ncam.canRecord()), rec: !!recorder,
+    board: !!els.boardStatus?.classList.contains('ok'),
+    pick: active ? null : { def: workouts.current(), label: workouts.label() },
+    wk: wk ? { def: wk.def, taps: wk.taps.map((x) => ({ type: x.type, t: Math.round(x.t) })), paused: wk.paused, muted: wk.muted, live: wk.live } : null,
+    startTime: counter.startTime === null ? null : Math.round(counter.startTime),
+    restarts: counter.restarts.map((t) => Math.round(t)),
+    lk: lapsKey(laps), laps: packLaps(laps),
+    ended: !active && !!lastSession && laps.length > 0,
+    canSend: !active && !!lastSession?.laps.length,
+    sent: lastSession?.sent ? { web: lastSession.sent.web || null } : null,
+  };
+}
+async function remoteCommand(cmd) {
+  const a = cmd.args && typeof cmd.args === 'object' ? cmd.args : {};
+  const no = (note) => ({ ok: false, note });
+  recorder?.log('remote', { detail: cmd.type });
+  switch (cmd.type) {
+    case 'start':
+      if (isActive()) return { ok: true };
+      if (!cameraOn() || state !== 'setup') return no('The camera phone is not in Set up yet.');
+      if (typeof a.record === 'boolean') { settings.rideRecord = a.record; save(); }
+      if (recordsRide()) { els.recBtn.click(); return { ok: true }; }
+      return startTiming() === false ? no('Could not start timing on the camera phone.') : { ok: true };
+    case 'stop':
+      if (!isActive()) return { ok: true };
+      if (wkLive() && counter.startTime !== null) wkTap('finish'); else stopTiming();
+      return { ok: true };
+    case 'pause': case 'resume':
+      if (!wkLive()) return no('No workout is running.');
+      wkSetPaused(cmd.type === 'pause');
+      return { ok: true };
+    case 'skip':
+      if (!wkLive() || wkEls.wkSkip.disabled) return no('Nothing to skip right now.');
+      wkTap('skip');
+      return { ok: true };
+    case 'mute':
+      if (!wkLive()) return no('No workout is running.');
+      wkSetMuted(!!a.on);
+      return { ok: true };
+    case 'workout': {
+      if (isActive()) return no('Stop timing first, then change the workout.');
+      if (!a.def) { workouts.setRemote(null); return { ok: true }; }
+      const r = parseWorkout(a.def).workout ? parseWorkout(a.def) : parseWorkout(a.def, { plan: true });
+      if (!r.workout) return no(r.error);
+      workouts.setRemote(a.def);
+      if (!pg.ride.hidden) fillRide();
+      return { ok: true };
+    }
+    case 'voice':
+      settings.voice = a.coach ? 'coach' : 'auto';
+      announcer.mode = settings.voice; save();
+      if (!pg.ride.hidden) fillRide();
+      return { ok: true };
+    case 'record':
+      settings.rideRecord = !!a.on; save(); renderStartLabel();
+      if (!pg.ride.hidden) fillRide();
+      return { ok: true };
+    case 'send': {
+      const s = lastSession;
+      if (isActive() || !s?.laps.length) return no('Nothing to send yet.');
+      try {
+        const answer = await sendSession(s, { api: apiFor(s) });
+        s.sentAt = Date.now();
+        s.sent = answer;
+        await store.saveTiming(s).catch(() => {});
+        return { ok: true };
+      } catch { return no("Could not send. Check the camera phone's internet and try again."); }
+    }
+    default: return no('Unknown command.');
+  }
+}
+function remotesLine() {
+  if (!host?.remotes.length) return "Control this phone from the coach's phone";
+  const on = host.connected().map((r) => r.name);
+  return on.length ? `${on.join(', ')} connected` : `${host.remotes.length} remembered · none connected now`;
+}
+function renderRemoteHost() {
+  if (!host) return;
+  const on = host.connected(), gone = host.missing();
+  rcEls.rcPill.hidden = !on.length && !gone.length;
+  rcEls.rcPill.textContent = on.length ? 'coach ✓' : 'coach offline';
+  rcEls.rcPill.className = on.length ? 'ok' : 'warn';
+  setText(pg.rideRemoteText, remotesLine());
+  setText(rcEls.rcSetText, remotesLine());
+  if (rcEls.rcHost.open) renderRemoteSheet();
+}
+function renderRemoteSheet() {
+  const rows = host.remotes.map((r) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const lbl = document.createElement('span');
+    lbl.className = 'lbl';
+    const b = document.createElement('b'); b.textContent = r.name;
+    const sm = document.createElement('small');
+    sm.textContent = host.isPresent(r.id) ? 'Connected now' : r.last ? `Last connected ${new Date(r.last).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not connected yet';
+    lbl.append(b, sm);
+    row.append(lbl);
+    if (host.isPresent(r.id)) { const p = document.createElement('span'); p.className = 'rc-on'; p.textContent = 'Live'; row.append(p); }
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'btn sm ghost'; del.textContent = 'Remove';
+    del.addEventListener('click', () => {
+      const second = arm(del, () => { del.textContent = 'Tap again'; del.classList.add('armed'); }, () => { del.textContent = 'Remove'; del.classList.remove('armed'); });
+      if (second) host.remove(r.id);
+    });
+    row.append(del);
+    return row;
+  });
+  if (!rows.length) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.textContent = 'None yet. Tap Add a remote and scan the code with the coach’s phone.';
+    rows.push(row);
+  }
+  const key = JSON.stringify(host.remotes.map((r) => [r.id, r.name, host.isPresent(r.id), r.last]));
+  if (rcEls.rcRemotes.dataset.key !== key) { rcEls.rcRemotes.dataset.key = key; rcEls.rcRemotes.replaceChildren(...rows); }
+  rcEls.rcAuto.checked = host.book.auto;
+  if (host.code) {
+    const n = host.remotes.length;
+    if (rcEls.rcPairBox.dataset.n !== undefined && Number(rcEls.rcPairBox.dataset.n) < n) {
+      rcEls.rcPairState.textContent = `Connected: ${host.remotes[0].name}. Another phone can scan too.`;
+      rcEls.rcPairBox.querySelector('.linkstat').classList.add('ok');
+    }
+    rcEls.rcPairBox.dataset.n = String(n);
+  }
+}
+async function openRemoteSheet() {
+  startHost();
+  rcEls.rcHostName.value = host.book.name;
+  rcEls.rcPairBox.hidden = true;
+  renderRemoteSheet();
+  if (!rcEls.rcHost.open) rcEls.rcHost.showModal();
+}
+async function showPairing() {
+  const code = host.openPairing();
+  rcEls.rcPairBox.hidden = false;
+  rcEls.rcPairBox.dataset.n = String(host.remotes.length);
+  rcEls.rcPairBox.querySelector('.linkstat').classList.remove('ok');
+  rcEls.rcPairState.textContent = "Waiting for the coach's phone…";
+  rcEls.rcPairCode.textContent = `${code.slice(0, 3)} ${code.slice(3)}`;
+  const url = `${location.origin}${location.pathname}#remote=${code}`;
+  rcEls.rcQr.replaceChildren();
+  try {
+    const { default: qrcode } = await import('./vendor/qrcode.js');
+    const q = qrcode(0, 'M');
+    q.addData(url);
+    q.make();
+    rcEls.rcQr.innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  } catch { rcEls.rcQr.textContent = url; }
+  rcEls.rcPairBox.scrollIntoView({ block: 'nearest' });
+}
+rcEls.rcAddRemote.addEventListener('click', showPairing);
+rcEls.rcHost.addEventListener('close', () => { host?.closePairing(); renderRemoteHost(); });
+rcEls.rcHostName.addEventListener('change', () => host.rename(rcEls.rcHostName.value));
+rcEls.rcAuto.addEventListener('change', () => host.setAuto(rcEls.rcAuto.checked));
+rcEls.rcAsk.addEventListener('close', () => { if (rcEls.rcAsk.returnValue === 'allow') host.allow(rcEls.rcAsk.dataset.rid); });
+pg.rideRemoteBtn.addEventListener('click', openRemoteSheet);
+rcEls.rcHostBtn.addEventListener('click', () => { els.settings.close(); openRemoteSheet(); });
 
 // ---------- timing sessions (kept in IndexedDB as they go) ----------
 let session = null;          // the session being timed
@@ -2175,7 +2445,13 @@ initLists({
 });
 
 
+const bootCode = codeFromHash(location.hash);
+const bootPlan = !!planFromHash(location.hash);
+if (bootCode) try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignored */ }
 readPlanLink();
 setupNative();
+if (bootCode) enterRemote(bootCode);
+else if (bootPlan) enterTrack(); // a Pacemaker plan link: this phone times
+else showModes();
 renderPlan();
 renderLaps();

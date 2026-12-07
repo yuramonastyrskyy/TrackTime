@@ -742,3 +742,57 @@ html.native-cam .tt video { display: none; }
 .tt .wk-conn { width: 50px; height: 50px; background: transparent; border: 1.5px dashed var(--tt-surface-3); font-size: 26px; }
 .tt .wk-conn.range, .tt .wk-conn.build { border-style: solid; }
 .tt .wk-say { font-size: 16px; }
+
+/* ---------- modes + coach remote ---------- */
+.tt .btn.amber { background: var(--tt-amber); color: var(--tt-on-light); box-shadow: none; }
+.tt .mode-card { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 18px 16px; border: 1px solid var(--tt-border); border-radius: var(--tt-r-lg); background: var(--tt-surface-1); color: var(--tt-text); text-align: left; font: inherit; cursor: pointer; }
+.tt .mode-card .home-top svg { width: 28px; height: 28px; flex: none; }
+.tt .mode-card .home-top b { font-size: 24px; }
+.tt .mode-card small { font-size: 15px; color: var(--tt-text-2); line-height: 1.4; }
+.tt .mode-card.remote { border-color: var(--tt-amber); }
+.tt .mode-card .btn { pointer-events: none; }
+.tt .ops .warn { color: var(--tt-amber); }
+.tt .rc { gap: 12px; }
+.tt .rc-view { display: flex; flex-direction: column; gap: 12px; }
+.tt .rc-view[hidden], .tt .rc-dim[hidden] { display: none; }
+.tt .rc-head { position: relative; }
+.tt .rc-head.st-paused { background: var(--tt-amber); color: var(--tt-on-light); }
+.tt .rc-live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: rgba(70,195,123,.18); color: var(--tt-good); }
+.tt .rc-head.st-timing .rc-live { background: rgba(255,255,255,.18); color: #fff; }
+.tt .rc-live.warn { background: rgba(245,200,76,.18); color: var(--tt-amber); }
+.tt .rc-live i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.tt .rc-pad { padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+.tt .rc-pad h2 { margin: 0; font-size: 21px; }
+.tt .rc-code { width: 100%; padding: 12px; border-radius: var(--tt-r-md); border: 1px solid var(--tt-surface-3); background: var(--tt-bg); color: var(--tt-text); font: 800 34px/1.1 var(--tt-font-mono); letter-spacing: .3em; text-align: center; text-transform: uppercase; }
+.tt .rc-name { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--tt-text-2); }
+.tt .rc-cam { padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; }
+.tt .rc-cam small { font-size: 14px; color: var(--tt-text-2); }
+.tt .rc-cam .home-top small { margin-left: auto; white-space: nowrap; }
+.tt .rc-lost { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border-radius: var(--tt-r-lg); border: 1px solid var(--tt-amber); background: rgba(245,200,76,.08); }
+.tt .rc-lost b { color: var(--tt-amber); font-size: 17px; }
+.tt .rc-lost small { color: var(--tt-text-2); font-size: 14px; }
+.tt .rc-dim { display: flex; flex-direction: column; gap: 12px; transition: opacity .2s; }
+.tt .rc-dim.dim { opacity: .4; }
+.tt .rc-board { display: flex; flex-direction: column; }
+.tt .rc-board .lastlap { font-size: 112px; }
+.tt .rc-laps { list-style: none; margin: 0; padding: 4px 16px; border-radius: var(--tt-r-lg); background: var(--tt-surface-1); border: 1px solid var(--tt-border); max-height: 40vh; overflow-y: auto; }
+.tt .rc-lap { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-top: 1px solid var(--tt-border); font-variant-numeric: tabular-nums; }
+.tt .rc-lap:first-child { border-top: 0; }
+.tt .rc-lap .n { width: 32px; font-size: 14px; font-weight: 700; color: var(--tt-text-2); }
+.tt .rc-lap .v { width: 80px; font-size: 24px; font-weight: 800; }
+.tt .rc-lap .d { font-size: 14px; color: var(--tt-text-2); }
+.tt .rc-lap .b { margin-left: auto; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tt-good); }
+.tt .rc .wk-ctl .btn.busy, .tt .rc .btn.busy { opacity: .7; }
+.tt #rcOther { align-self: center; color: var(--tt-text-2); box-shadow: none; }
+.tt .rc-pair { padding: 14px 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.tt .rc-pair p { margin: 0; font-size: 15px; color: var(--tt-text-2); }
+.tt .rc-qr { width: min(240px, 60vw); background: #fff; padding: 8px; border-radius: 12px; }
+.tt .rc-qr svg { display: block; width: 100%; height: auto; }
+.tt .rc-pcode { font: 800 38px/1 var(--tt-font-mono); letter-spacing: .14em; }
+.tt .rc-hname { max-width: 46%; }
+.tt .rc-on { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--tt-good); }
+.tt .rc .btn.sm.armed, .tt #rcRemotes .btn.armed { background: var(--tt-red-fill); color: #fff; }
+.tt .rc-head { background: var(--tt-surface-1); box-shadow: inset 0 0 0 1px var(--tt-border); }
+.tt .rc-head.st-timing { background: var(--tt-red-fill); box-shadow: none; }
+.tt #rcHost .card { flex: none; }
+.tt .rc-head.st-paused .rc-live { background: rgba(10,22,34,.15); color: var(--tt-on-light); }

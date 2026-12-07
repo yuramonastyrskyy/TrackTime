@@ -70,6 +70,12 @@ export class MqttPublisher {
     if (this.status === 'open') this.sendSubscribe(topic);
   }
 
+  unsubscribe(topic) {
+    if (!this.topics.delete(topic) || this.status !== 'open') return;
+    const id = (this.packetId++ & 0xffff) || 1;
+    try { this.ws?.send(packet(0xa2, [id >> 8, id & 0xff, ...str(topic)])); } catch { /* closing */ }
+  }
+
   /** Returns the publish counter (truthy) when written to an open socket, else 0. */
   publish(topic, payload) {
     if (this.status !== 'open' || !this.ws) return 0;
