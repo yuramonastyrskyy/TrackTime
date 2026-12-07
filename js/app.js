@@ -496,7 +496,7 @@ function showHome() {
   workouts.closeAll();
   workouts.renderHome();
   const rem = appMode === 'remote';
-  pg.homeModeBtn.hidden = rem;
+  pg.homeModeBtn.hidden = true; // the top-right Record / Remote switch does this now
   pg.homeRemoteBack.hidden = !rem;
   setText(pg.homeTag, rem ? 'Pick a workout for the camera phone' : 'What are we riding today?');
   pg.ride.hidden = true;
@@ -674,6 +674,7 @@ function enterTrack() {
   keepMode('track');
   md.modePage.hidden = true;
   rideBtnText.textContent = 'Ride with these numbers';
+  renderModeSwitch();
   showHome();
   startHost();
 }
@@ -684,6 +685,7 @@ function enterRemote(code = null) {
   pg.home.hidden = true; pg.ride.hidden = true;
   tabPagesOff(); setTabBar(false);
   rideBtnText.textContent = 'Send to camera phone';
+  renderModeSwitch();
   remote ??= initRemote({
     storage: localStore(), showToast, arm, brokers: linkOverrides(location.search).brokers,
     pickWorkout: () => { remote.close(); showHome(); },
@@ -700,6 +702,22 @@ function remoteRide() {
 md.modeTrack.addEventListener('click', enterTrack);
 md.modeRemote.addEventListener('click', () => enterRemote());
 pg.homeModeBtn.addEventListener('click', () => { if (!cameraOn()) showModes(); });
+// Top-right Record / Remote switch on the tab pages and the Remote page (CSS shows it there).
+const modeSwitch = $('modeSwitch');
+function renderModeSwitch() {
+  for (const b of modeSwitch.querySelectorAll('[data-mode]')) {
+    const on = b.dataset.mode === appMode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+}
+modeSwitch.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mode]');
+  if (!b || b.dataset.mode === appMode || isActive() || cameraOn()) return;
+  if (b.dataset.mode === 'remote') enterRemote();
+  else { remote?.leave(); remote?.close(); enterTrack(); }
+  renderModeSwitch();
+});
 pg.homeRemoteBack.addEventListener('click', () => { pg.home.hidden = true; remote.open(); });
 window.addEventListener('hashchange', () => {
   const code = codeFromHash(location.hash);
