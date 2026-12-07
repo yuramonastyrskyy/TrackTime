@@ -4,7 +4,8 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 
 ## Commands
 - `npm test`: quiet (failures + one summary line). `npm run test:verbose` for every test.
-- `node scripts/screenshot.mjs out.png --click cameraBtn,settingsBtn`: phone-size screenshot with a fake camera; prints app errors, exit 1 on any. `--hash '#pm=…'`, `--size 844x390`, `--scale 2`. Elements hidden before the camera is on need `cameraBtn` first.
+- `node scripts/screenshot.mjs out.png --click modeTrack,cameraBtn,settingsBtn`: phone-size screenshot with a fake camera; prints app errors, exit 1 on any. `--hash '#pm=…'`, `--size 844x390`, `--scale 2`. The app opens on the mode choice: `modeTrack` (this phone times) or `modeRemote`. Elements hidden before the camera is on need `cameraBtn` first.
+- `node test/remote-e2e.mjs [shots-dir]`: coach remote end to end (two pages, local MQTT brokers; needs `ws`).
 - `node test/run-clip.mjs part.mp4 --log log.json [--rest]`: replay a recorded clip through the detector (needs ffmpeg).
 - `bash scripts/build-pages.sh <live> <pr> <num> <out>`: the Pages build (live at /, newest open PR at /preview/).
 
@@ -24,6 +25,7 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 - `js/riders.js` rider identification (crossings, matching, review data; Node-tested) · `js/ridersView.js` leaders under the summary + review sheet. App side: `RiderEngine.java`/`RiderVision.java` (plain Java + ONNX Runtime, models in `android/app/src/main/assets/riders/`); `android/tools/RiderReplay.java` replays a clip through them on a desktop.
 - `js/board.js` LED time board over Web Bluetooth, or in the app via `window.TrackTimeBoard` (`TrackBoardPlugin.java`, own VERSION) (service 7a1e0001-…) · `board/time_board/time_board.ino` its ESP32 firmware (HUB75 64x32 panel, Arduino IDE), `board/pin_test/` wiring check. Keep the UUIDs in both in step.
 - `js/nativeCamera.js` the Android app's camera (window.TrackTimeNative) · `android/` Capacitor shell; native camera in `TrackCameraPlugin.java`. Gradle builds only in GitHub Actions (`android.yml`; Google's Maven is blocked in Claude's cloud container). Bump `TrackCameraPlugin.VERSION` + `NATIVE_MIN` when the interface changes.
+- Coach remote: `js/remoteProto.js` pairing/signing/books/state rules (Node-tested, crypto.subtle only) · `js/remote.js` RelayBus, RemoteHost (tripod), RemoteClient (coach) · `js/remoteView.js` the Remote page · app.js sections "modes" and "coach remote" · `js/vendor/qrcode.js` (MIT, vendored).
 - `audio/en/*.m4a`: voice clips, binary; never read them.
 - Coach workouts: rules in `docs/workouts.md` (confirmed by the owner, don't change without them), status, design and next steps in `docs/workouts-handoff.md`. `js/workout.js` model + rules (blocks, rests, repeats like Pacemaker) · `js/workoutEngine.js` `runWorkout()` replays events into a snapshot · `js/workoutVoice.js` phrases + `VoiceQueue` · `js/presets.js` saved workouts · `js/workoutView.js` card, list, builder, running strip, summary · app.js section "coach workouts" (`wk`, `wkTick`).
 - `scripts/coach-voice/calls.txt`: the coach's words, written the way she speaks (surzhyk). Don't correct spelling without the owner's OK; generating clips spends their ElevenLabs credits.

@@ -240,7 +240,7 @@ export function initWorkouts(ctx) {
     els.card.hidden = !show || !def;
     els.pick.hidden = !show || !!def;
     if (!def) return;
-    els.cardName.textContent = def.name + (current.source === 'session' ? ' (changed for today)' : current.source === 'plan' ? ' (Pacemaker)' : '');
+    els.cardName.textContent = def.name + (current.source === 'session' ? ' (changed for today)' : current.source === 'plan' ? ' (Pacemaker)' : current.source === 'remote' ? ' (from the coach)' : '');
     els.cardMeta.textContent = workoutMeta(def);
     els.cardChart.innerHTML = profileSvg(def, 40);
     els.cardLine.textContent = def.intervals.map((st) => (st.kind === 'set' ? `${st.times}× (${st.intervals.length} blocks)` : intervalLine(st))).join(' · ');
@@ -713,13 +713,18 @@ export function initWorkouts(ctx) {
       if (w) { none = false; current = { def: sessionCopy({ ...w, id: w.id ?? 'plan' }), presetId: null, source: 'plan' }; } else if (current?.source === 'plan') { current = null; refreshCurrent(); }
       ctx.onChange();
     },
+    /** A workout sent from the coach's phone (null: Free riding), for the next Start. */
+    setRemote(def) {
+      if (def) { none = false; current = { def: structuredClone(def), presetId: null, source: 'remote' }; } else { none = true; current = null; }
+      ctx.onChange();
+    },
     openLapEdit,
     closeAll() { for (const d of [els.list, els.edit]) if (d.open) d.close(); },
     renderHome,
     openList,
     newWorkout: () => openBuilder({}),
     /** Name of what the next Start rides, for the Ride settings page. */
-    label: () => (current?.def ? current.def.name + (current.source === 'session' ? ' (changed for today)' : '') : 'Free riding'),
+    label: () => (current?.def ? current.def.name + (current.source === 'session' ? ' (changed for today)' : current.source === 'remote' ? ' (from the coach)' : '') : 'Free riding'),
   };
 }
 
