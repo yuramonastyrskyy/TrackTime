@@ -538,6 +538,7 @@ pg.rideBack.addEventListener('click', showHome);
 pg.rideCoach.addEventListener('change', () => {
   settings.voice = pg.rideCoach.checked ? 'coach' : 'auto';
   announcer.mode = settings.voice; save();
+  for (const r of els.voice.querySelectorAll('input[name="voice"]')) r.checked = r.value === settings.voice;
 });
 pg.rideWarn.addEventListener('change', () => { settings.rideWarnings = pg.rideWarn.checked; save(); });
 pg.rideNext.addEventListener('change', () => { settings.rideNext = pg.rideNext.checked; save(); });
@@ -2075,6 +2076,7 @@ function openSettings({ page = false, back = null } = {}) {
   const overCamera = back === 'camera';
   els.settings.classList.toggle('page', page || overCamera);
   els.settings.classList.toggle('over-cam', overCamera);
+  rideGroupsTo(overCamera);
   if (page && !overCamera) els.settings.show(); else els.settings.showModal();
   els.settingsBtn.setAttribute('aria-expanded', String(!page));
 }
@@ -2087,7 +2089,27 @@ $('settingsBack').addEventListener('click', () => {
 els.settings.addEventListener('close', () => {
   els.settingsBtn.setAttribute('aria-expanded', 'false');
   els.settings.classList.remove('page', 'over-cam');
+  rideGroupsTo(false);
 });
+/**
+ * Over the camera, Settings starts with the Ride settings switches (voice,
+ * warnings, Record video, riders): the same controls, moved in while it is open.
+ */
+function rideGroupsTo(inSettings) {
+  const g = $('rideGroups'), slot = $('setRideSlot');
+  slot.hidden = !inSettings;
+  if (inSettings) {
+    fillRide();
+    if (isActive() || recorder) {
+      pg.rideRec.disabled = true;
+      pg.rideRecRow.classList.add('off');
+      setText(pg.rideRecNote, 'Change it after Stop.');
+    }
+    if (g.parentElement !== slot) slot.append(g);
+  } else if (g.parentElement !== pg.ride) {
+    pg.ride.insertBefore(g, pg.rideMoreBtn);
+  }
+}
 els.ignoreSec.addEventListener('change', () => {
   const v = Math.round(Number(els.ignoreSec.value));
   settings.ignoreSec = Number.isFinite(v) ? Math.min(60, Math.max(3, v)) : 14;
@@ -2150,6 +2172,7 @@ els.decimals.addEventListener('click', (e) => {
 els.voice.addEventListener('change', (e) => {
   if (e.target.name !== 'voice') return;
   settings.voice = e.target.value; announcer.mode = settings.voice; save();
+  pg.rideCoach.checked = settings.voice === 'coach';
 });
 // High contrast: the setting when set, otherwise the system's "more contrast".
 const moreContrast = window.matchMedia?.('(prefers-contrast: more)');

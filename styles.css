@@ -953,3 +953,8 @@ html.native-cam .tt video { display: none; }
 .tt #startBtn.records svg { color: var(--tt-red-fill); }
 .tt #rideRecRow.off b { color: var(--tt-text-2); }
 .tt #rideRecRow.off small { color: var(--tt-amber); }
+
+/* Ride settings switches: in place on Ride settings, moved into Settings over the camera. */
+.tt .ride-groups { display: contents; }
+.tt #setRideSlot .ride-groups { display: flex; flex-direction: column; gap: 8px; }
+.tt #setRideSlot .ride-groups > .group-h, .tt #setRideSlot #rideRemoteRow, .tt #setRideSlot #rideBoardRow { display: none; }

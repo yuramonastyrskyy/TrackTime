@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=59">
+  <link rel="stylesheet" href="styles.css?v=60">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -176,6 +176,7 @@
     <section id="ride" class="intro page" aria-labelledby="rideTitle" hidden>
       <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Workouts</button>
       <div><h1 id="rideTitle">Ride settings</h1><p id="rideSub" class="tagline"></p></div>
+      <div id="rideGroups" class="ride-groups">
       <h3 class="group-h">Voice</h3>
       <div class="card">
         <label class="row"><span class="lbl"><b>Coach voice</b><small>Lap times like the coach: 23.7 is «три-сім». Off: the phone's voice.</small></span><input id="rideCoach" class="sw" type="checkbox"></label>
@@ -188,6 +189,7 @@
         <label class="row" id="rideRidersRow"><span class="lbl"><b>Who led each lap</b><small>Recognises riders by their colours (app)</small></span><input id="rideRiders" class="sw" type="checkbox"></label>
         <div class="row" id="rideRemoteRow"><span class="lbl"><b>Coach remote</b><small id="rideRemoteText">Control this phone from the coach's phone</small></span><button id="rideRemoteBtn" class="btn sm ghost" type="button">Set up</button></div>
         <div class="row" id="rideBoardRow"><span class="lbl"><b>Time board</b><small id="rideBoardText">Not connected</small></span><button id="rideBoardBtn" class="btn sm ghost" type="button">Connect</button></div>
+      </div>
       </div>
       <button id="rideMoreBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg>More settings</button>
       <div id="cameraError" class="err-card" role="alert" hidden>
@@ -388,6 +390,7 @@
         <div class="grab"></div>
         <header class="sheet-head"><button id="settingsBack" class="back" type="button" aria-label="Back to Ride settings" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="settingsTitle">Settings</h2></header>
         <div class="sheet-body">
+          <section id="setRideSlot" class="group" aria-labelledby="gRide" hidden><h3 id="gRide" class="group-h">This ride</h3></section>
           <section class="group" aria-labelledby="gTiming">
             <h3 id="gTiming" class="group-h">Timing</h3>
             <div class="card">
@@ -735,6 +738,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=59"></script>
+  <script type="module" src="js/app.js?v=60"></script>
 </body>
 </html>
