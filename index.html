@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=55">
+  <link rel="stylesheet" href="styles.css?v=66">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -38,6 +38,9 @@
       <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></symbol>
       <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M16 10.5l6-3.5v10l-6-3.5"/></symbol>
+      <symbol id="i-workouts" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+      <symbol id="i-rider" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
+      <symbol id="i-fwd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></symbol>
       <symbol id="i-list-lg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="9" width="36" height="33" rx="6"/><path d="M6 19h36M16 4v9M32 4v9"/></symbol>
       <symbol id="i-film-lg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="12" width="28" height="24" rx="5"/><path d="M32 21l12-7v20l-12-7"/></symbol>
       <symbol id="i-speaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/></symbol>
@@ -78,7 +81,8 @@
     </section>
 
     <section id="remotePage" class="intro page rc" aria-labelledby="rcTitle" hidden>
-      <button id="rcBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Modes</button>
+      <button id="rcBack" class="page-back" type="button" hidden><svg aria-hidden="true"><use href="#i-back"/></svg>Modes</button>
+      <div class="page-head"><div><h1 id="rcPageTitle">Remote</h1><p class="tagline">Control the camera phone</p></div></div>
       <div id="rcHead" class="status rc-head"><svg aria-hidden="true"><use href="#i-remote"/></svg><span id="rcTitle" class="st-label">Remote</span><span id="rcLive" class="rc-live"><i></i><span id="rcLiveText"></span></span></div>
 
       <div id="rcConnect" class="rc-view" hidden>
@@ -156,12 +160,17 @@
       </div>
     </section>
 
+    <div id="modeSwitch" class="mode-switch" role="group" aria-label="Use this phone for">
+      <button type="button" data-mode="track" aria-pressed="false" aria-label="Record: this phone times the laps"><svg aria-hidden="true"><use href="#i-dot"/></svg></button>
+      <button type="button" data-mode="remote" aria-pressed="false" aria-label="Remote: control the camera phone"><svg aria-hidden="true"><use href="#i-remote"/></svg></button>
+    </div>
     <section id="home" class="intro page" aria-labelledby="homeTitle" hidden>
-      <div class="brand">
+      <div class="brand page-head">
         <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
         <div><h1 id="homeTitle">TrackTime</h1><p id="homeTag" class="tagline">What are we riding today?</p></div>
       </div>
       <div id="homeList" class="home-list"></div>
+      <p id="homePicked" class="home-picked" hidden></p>
       <button id="homeNewBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>New workout</button>
       <button id="homeManageBtn" class="btn sm ghost" type="button">Rename, duplicate or delete workouts</button>
       <a id="openAppBtn" class="btn ghost full open-app" hidden>Open the plan in the TrackTime app</a>
@@ -172,6 +181,7 @@
     <section id="ride" class="intro page" aria-labelledby="rideTitle" hidden>
       <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Workouts</button>
       <div><h1 id="rideTitle">Ride settings</h1><p id="rideSub" class="tagline"></p></div>
+      <div id="rideGroups" class="ride-groups">
       <h3 class="group-h">Voice</h3>
       <div class="card">
         <label class="row"><span class="lbl"><b>Coach voice</b><small>Lap times like the coach: 23.7 is «три-сім». Off: the phone's voice.</small></span><input id="rideCoach" class="sw" type="checkbox"></label>
@@ -180,58 +190,88 @@
       </div>
       <h3 class="group-h">Extras</h3>
       <div class="card">
-        <label class="row" id="rideRecRow"><span class="lbl"><b>Record video</b><small>Records the ride while timing (Record + time)</small></span><input id="rideRec" class="sw" type="checkbox"></label>
+        <label class="row" id="rideRecRow"><span class="lbl"><b>Record video</b><small id="rideRecNote">Films the ride while timing; Start becomes Start + record</small></span><input id="rideRec" class="sw" type="checkbox"></label>
         <label class="row" id="rideRidersRow"><span class="lbl"><b>Who led each lap</b><small>Recognises riders by their colours (app)</small></span><input id="rideRiders" class="sw" type="checkbox"></label>
         <div class="row" id="rideRemoteRow"><span class="lbl"><b>Coach remote</b><small id="rideRemoteText">Control this phone from the coach's phone</small></span><button id="rideRemoteBtn" class="btn sm ghost" type="button">Set up</button></div>
         <div class="row" id="rideBoardRow"><span class="lbl"><b>Time board</b><small id="rideBoardText">Not connected</small></span><button id="rideBoardBtn" class="btn sm ghost" type="button">Connect</button></div>
       </div>
-      <button id="rideMoreBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg>More settings</button>
-      <button id="rideGoBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="rideGoLabel">Turn on camera</span></button>
-    </section>
-
-    <section id="intro" class="intro" hidden>
-      <div class="brand">
-        <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
-        <div>
-          <h1>TrackTime</h1>
-          <p class="tagline">Automatic lap timer for the velodrome</p>
-        </div>
       </div>
+      <button id="rideMoreBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-sliders"/></svg>More settings</button>
       <div id="cameraError" class="err-card" role="alert" hidden>
         <svg aria-hidden="true"><use href="#i-cam-off"/></svg>
         <div><strong id="cameraErrorTitle">The camera is off</strong><p id="cameraErrorText"></p></div>
       </div>
-      <div class="illus" aria-hidden="true">
-        <svg viewBox="0 0 342 196" preserveAspectRatio="xMidYMid slice">
-          <rect width="342" height="196" fill="#12263a"/>
-          <rect y="22" width="342" height="20" fill="#2b6cb3"/>
-          <rect y="42" width="342" height="104" fill="#a8733f"/>
-          <rect y="78" width="342" height="3" fill="#2f86e6"/>
-          <rect y="118" width="342" height="4" fill="#d23a3f"/>
-          <polygon points="152,42 190,42 214,146 128,146" fill="#ebe8df"/>
-          <rect y="144" width="342" height="5" fill="#111111"/>
-          <rect y="149" width="342" height="47" fill="#4a8fd0"/>
-          <polygon points="169.5,22 172.5,22 173.5,146 168.5,146" fill="#111111"/>
-          <line x1="171" y1="42" x2="171" y2="146" stroke="#3e9bff" stroke-width="3"/>
-          <circle cx="171" cy="42" r="15" fill="rgba(10,22,34,.55)" stroke="#fff" stroke-width="3"/>
-          <text x="171" y="48" text-anchor="middle" fill="#fff" font-size="15" font-weight="800" font-family="system-ui, sans-serif">1</text>
-          <circle cx="171" cy="146" r="15" fill="rgba(10,22,34,.55)" stroke="#fff" stroke-width="3"/>
-          <text x="171" y="152" text-anchor="middle" fill="#fff" font-size="15" font-weight="800" font-family="system-ui, sans-serif">2</text>
-          <rect x="196" y="28" width="114" height="28" rx="8" fill="rgba(10,22,34,.9)"/>
-          <text x="206" y="47" fill="#fff" font-size="13" font-weight="700" font-family="system-ui, sans-serif">Top of track</text>
-          <rect x="196" y="132" width="114" height="28" rx="8" fill="rgba(10,22,34,.9)"/>
-          <text x="206" y="151" fill="#fff" font-size="13" font-weight="700" font-family="system-ui, sans-serif">Inner edge</text>
-        </svg>
-      </div>
-      <p class="lead">Put the phone on a tripod at the edge of the track, lined up with the finish line, so the white line runs down the middle of the picture.</p>
-      <ol class="steps">
-        <li><span class="sn">1</span><span>Drag the two rings onto the black centre line: 1 at the top of the track, 2 at the inner edge.</span></li>
-        <li><span class="sn">2</span><span>Connect the Bluetooth speaker. Test the voice in Settings.</span></li>
-        <li><span class="sn">3</span><span>Tap Start timing while the line is clear.</span></li>
-      </ol>
-      <div class="spacer"></div>
-      <button id="cameraBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="cameraBtnLabel">Turn on camera</span></button>
+      <button id="rideGoBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-camera"/></svg><span id="rideGoLabel">Turn on camera</span></button>
     </section>
+
+    <section id="sessPage" class="intro page tabpage" aria-labelledby="sessTitle" hidden>
+      <div class="page-head"><div><h1 id="sessTitle">Sessions</h1><p class="tagline">Every timing, newest first. Tap one to review it.</p></div></div>
+      <div id="sessFilters" class="filter-chips" role="group" aria-label="Show">
+        <button type="button" data-f="all" aria-pressed="true">All</button>
+        <button type="button" data-f="video" aria-pressed="false">With video</button>
+        <button type="button" data-f="unsent" aria-pressed="false">Not sent</button>
+        <button type="button" data-f="check" aria-pressed="false">Riders to check</button>
+      </div>
+      <div id="sessListPage" class="hs-list"></div>
+      <button id="sessRecBtn" class="btn sm ghost" type="button"><svg aria-hidden="true"><use href="#i-film"/></svg>Video files: save or delete</button>
+    </section>
+
+    <section id="reviewPage" class="intro page tabpage" aria-labelledby="rvTitle" hidden>
+      <button id="rvBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Sessions</button>
+      <div><h1 id="rvTitle">Session</h1><p id="rvSub" class="tagline"></p></div>
+      <div id="rvStats" class="rv-stats"></div>
+      <div id="rvChartBox" class="rv-chart" hidden><div id="rvChart" class="rv-bars"></div><p id="rvChartNote" class="meta"></p></div>
+      <p id="rvWarn" class="warn" hidden></p>
+      <div id="rvTabs" class="seg-tabs" role="tablist">
+        <button type="button" role="tab" data-t="laps" aria-selected="true">Laps</button>
+        <button type="button" role="tab" data-t="riders" aria-selected="false" id="rvRidersTabBtn">Riders</button>
+        <button type="button" role="tab" data-t="video" aria-selected="false" id="rvVideoTabBtn">Video</button>
+      </div>
+      <div id="rvLaps" role="tabpanel">
+        <p id="rvHint" class="meta"></p>
+        <div id="rvLapList" class="rv-list"></div>
+      </div>
+      <div id="rvRiders" role="tabpanel" hidden>
+        <p id="rvRidersText" class="meta"></p>
+        <div id="rvLeaders" class="leaders" aria-label="Lap leaders"></div>
+        <div class="btn-row">
+          <button id="rvRidersBtn" class="btn sm" type="button">Check riders</button>
+          <button id="rvRidersSave" class="btn sm ghost" type="button" title="Save what the app saw (pictures + features) as a file">Save data</button>
+        </div>
+      </div>
+      <div id="rvVideo" role="tabpanel" hidden>
+        <p id="rvVideoText" class="meta"></p>
+        <div id="rvVideoFiles" class="list"></div>
+      </div>
+      <div class="rv-foot">
+        <button id="rvSend" class="btn main send" type="button">Send to Pacemaker</button>
+        <button id="rvMore" class="btn ghost icon" type="button" aria-label="More" aria-expanded="false">⋯</button>
+      </div>
+      <p id="rvNote" class="note" role="status" hidden></p>
+      <div id="rvMoreRow" class="btn-row" hidden>
+        <a id="rvOpenPm" class="btn sm ghost" hidden>Open in Pacemaker</a>
+        <button id="rvDelete" class="btn sm ghost danger" type="button">Delete session</button>
+      </div>
+    </section>
+
+    <section id="ridersPage" class="intro page tabpage" aria-labelledby="rbTitle" hidden>
+      <div class="page-head"><div><h1 id="rbTitle">Known riders</h1><p class="tagline">Learnt from jersey, helmet and bike colours</p></div></div>
+      <p id="rbNoApp" class="note left" hidden>Riders are recognised by the TrackTime Android app while it times. The riders it has learnt show here.</p>
+      <div class="card">
+        <label class="row"><span class="lbl"><b>Recognise riders</b><small>Names who crossed first each lap. Check the guesses after Stop.</small></span><input id="rbOn" class="sw" type="checkbox"></label>
+      </div>
+      <div id="rbList" class="rb-list"></div>
+      <button id="rbForgetAll" class="btn ghost full danger" type="button">Forget all riders</button>
+    </section>
+
+    <nav id="tabBar" class="tabbar" aria-label="Main" hidden>
+      <button type="button" data-tab="home"><svg aria-hidden="true"><use href="#i-workouts"/></svg><span>Workouts</span></button>
+      <button type="button" data-tab="sessions"><svg aria-hidden="true"><use href="#i-list"/></svg><span>Sessions</span></button>
+      <button type="button" id="tabRecord" class="tab-rec" aria-label="Record: set up the camera for the picked workout"><i></i></button>
+      <button type="button" data-tab="riders"><svg aria-hidden="true"><use href="#i-rider"/></svg><span>Riders</span></button>
+      <button type="button" data-tab="settings"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
+    </nav>
+
 
     <header class="hud compact" id="hud" hidden>
       <div class="ops" id="ops">
@@ -240,10 +280,13 @@
         <span id="linkPill" hidden></span>
         <span id="rcPill" hidden></span>
       </div>
-      <div id="status" class="status st-setup" role="status">
-        <svg aria-hidden="true"><use id="statusIcon" href="#i-setup"/></svg>
-        <span id="statusLabel" class="st-label">Set up</span>
-        <span id="statusSteps" class="st-steps" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span>
+      <div class="hud-top">
+        <button id="camClose" class="cam-close" type="button" aria-label="Close the camera and go back"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+        <div id="status" class="status st-setup" role="status">
+          <svg aria-hidden="true"><use id="statusIcon" href="#i-setup"/></svg>
+          <span id="statusLabel" class="st-label">Set up</span>
+          <span id="statusSteps" class="st-steps" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span>
+        </div>
       </div>
       <div id="setupHint" class="hint">
         <svg aria-hidden="true"><use href="#i-markers"/></svg>
@@ -335,7 +378,7 @@
 
       <div id="actions" class="actions">
         <button id="startBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use id="startIcon" href="#i-play"/></svg><span id="startLabel">Start timing</span></button>
-        <button id="recBtn" class="btn rec" type="button"><svg aria-hidden="true"><use href="#i-dot"/></svg>Record + time</button>
+        <button id="recBtn" class="btn rec" type="button" hidden><svg aria-hidden="true"><use href="#i-dot"/></svg>Record + time</button>
         <button id="settingsBtn" class="btn ghost" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
       </div>
       <div id="wkCtl" class="wk-ctl" hidden>
@@ -350,13 +393,9 @@
     <dialog id="settings" class="sheet" aria-labelledby="settingsTitle">
       <form method="dialog" class="sheet-form">
         <div class="grab"></div>
-        <header class="sheet-head"><h2 id="settingsTitle">Settings</h2></header>
+        <header class="sheet-head"><button id="settingsBack" class="back" type="button" aria-label="Back to Ride settings" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="settingsTitle">Settings</h2></header>
         <div class="sheet-body">
-          <div class="tiles">
-            <button id="sessionsBtn" class="tile" type="button"><svg aria-hidden="true"><use href="#i-list"/></svg><span><b>Sessions</b><small id="sessionsSub">Saved laps</small></span></button>
-            <button id="recordingsBtn" class="tile" type="button"><svg aria-hidden="true"><use href="#i-film"/></svg><span><b>Recordings</b><small id="recordingsSub">Videos and logs</small></span></button>
-          </div>
-
+          <section id="setRideSlot" class="group" aria-labelledby="gRide" hidden><h3 id="gRide" class="group-h">This ride</h3></section>
           <section class="group" aria-labelledby="gTiming">
             <h3 id="gTiming" class="group-h">Timing</h3>
             <div class="card">
@@ -394,7 +433,7 @@
                 <span class="lbl"><b>Frame rate</b><small id="camRate">–</small></span>
               </div>
               <label class="row">
-                <span class="lbl"><b>Slow-motion 120 fps (test)</b><small>Uses the phone's slow-motion mode: a frame every 8 ms instead of 17. Needs good light. Restarts the camera; off goes back to 60.</small></span>
+                <span class="lbl"><b>Slow-motion 120 fps (test)</b><small>Uses the phone's slow-motion mode: a frame every 8 ms instead of 17. Needs good light. Restarts the camera; off goes back to 60. No video recording while it's on.</small></span>
                 <input id="slowmo" class="sw" type="checkbox">
               </label>
               <div class="row">
@@ -569,43 +608,31 @@
       </form>
     </dialog>
 
-    <dialog id="sessions" class="sheet" aria-labelledby="sessionsTitle">
+    <dialog id="lapView" class="sheet" aria-labelledby="lvTitle">
       <form method="dialog" class="sheet-form">
         <div class="grab"></div>
-        <header class="sheet-head">
-          <button class="back" type="button" data-back aria-label="Back to Settings"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
-          <h2 id="sessionsTitle">Sessions</h2>
+        <header class="sheet-head lv-head">
+          <button id="lvPrev" class="back" type="button" aria-label="Previous lap"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+          <h2 id="lvTitle"><small id="lvSub"></small><span id="lvTime"></span> <em id="lvDelta"></em></h2>
+          <button id="lvNext" class="back" type="button" aria-label="Next lap"><svg aria-hidden="true"><use href="#i-fwd"/></svg></button>
         </header>
         <div class="sheet-body tight">
-          <p class="sheet-intro">Every timing session is kept here, newest first. Send one to Pacemaker to check it against the plan and save it there.</p>
-          <div id="sessList" class="list"></div>
+          <h3 class="group-h">Photo-finish</h3>
+          <button id="lvPfBtn" class="lv-pf" type="button" aria-label="Open the photo-finish picture to zoom"><img id="lvPf" alt="Photo-finish picture of this crossing"></button>
+          <p id="lvPfNone" class="meta" hidden></p>
+          <h3 class="group-h" id="lvVidHead">Video</h3>
+          <div id="lvVidBox" class="lv-vid"><video id="lvVideo" playsinline muted preload="metadata"></video></div>
+          <div id="lvVidTools" class="lv-tools">
+            <button id="lvBack1" class="btn sm ghost" type="button">−1 frame</button>
+            <button id="lvReplay" class="btn sm ghost" type="button">Replay</button>
+            <button id="lvSlow" class="btn sm ghost" type="button" aria-pressed="false">Slow ¼×</button>
+            <button id="lvFwd1" class="btn sm ghost" type="button">+1 frame</button>
+          </div>
+          <p id="lvVidNote" class="meta"></p>
+          <h3 class="group-h" id="lvWhoHead">First across</h3>
+          <div id="lvWho" class="card lv-who"></div>
         </div>
         <footer class="sheet-foot"><button class="btn main primary full" value="close">Done</button></footer>
-      </form>
-    </dialog>
-
-    <dialog id="review" class="sheet" aria-labelledby="reviewTitle">
-      <form method="dialog" class="sheet-form">
-        <div class="grab"></div>
-        <header class="sheet-head">
-          <button id="reviewBack" class="back" type="button" aria-label="Back to Sessions"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
-          <h2 id="reviewTitle">Session<small id="reviewSub"></small></h2>
-        </header>
-        <div class="sheet-body tight">
-          <p id="reviewMeta" class="meta"></p>
-          <div id="reviewRiders" class="sum-riders" hidden>
-            <div id="reviewLeaders" class="leaders" aria-label="Lap leaders"></div>
-            <button id="reviewRidersBtn" class="btn sm ghost" type="button">Check riders</button>
-            <button id="reviewRidersSave" class="btn sm ghost" type="button" title="Save what the app saw (pictures + features) as a file">Save data</button>
-          </div>
-          <p id="reviewHint" class="note">Tap a lap to see its photo-finish.</p>
-          <ol id="reviewLaps" class="rv-laps" aria-label="Laps"></ol>
-        </div>
-        <footer class="sheet-foot stacked">
-          <button id="reviewSend" class="btn main send full" type="button" hidden>Send to Pacemaker</button>
-          <p id="reviewNote" class="note" role="status" hidden></p>
-          <button class="btn main primary full" value="close">Done</button>
-        </footer>
       </form>
     </dialog>
 
@@ -613,7 +640,7 @@
       <form method="dialog" class="sheet-form">
         <div class="grab"></div>
         <header class="sheet-head">
-          <button class="back" type="button" data-back aria-label="Back to Settings"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+          <button class="back" type="button" data-back aria-label="Back to Sessions"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
           <h2 id="recordingsTitle">Recordings</h2>
         </header>
         <div class="sheet-body tight">
@@ -716,6 +743,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=55"></script>
+  <script type="module" src="js/app.js?v=66"></script>
 </body>
 </html>

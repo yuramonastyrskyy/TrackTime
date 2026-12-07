@@ -796,3 +796,179 @@ html.native-cam .tt video { display: none; }
 .tt .rc-head.st-timing { background: var(--tt-red-fill); box-shadow: none; }
 .tt #rcHost .card { flex: none; }
 .tt .rc-head.st-paused .rc-live { background: rgba(10,22,34,.15); color: var(--tt-on-light); }
+
+/* ---------- Tab bar: Workouts, Sessions, Record, Riders, Settings ---------- */
+.tt .tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; zoom: var(--tt-ui-scale);
+  display: grid; grid-template-columns: 1fr 1fr 104px 1fr 1fr; align-items: start;
+  padding: 8px max(8px, var(--tt-safe-right)) var(--tt-safe-bottom) max(8px, var(--tt-safe-left));
+  background: var(--tt-surface-1); border-top: 1px solid var(--tt-border);
+}
+.tt .tabbar[hidden] { display: none; }
+.tt .tabbar > button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: var(--tt-hit-min); padding: 4px 0; border: 0; background: none; color: var(--tt-text-2); font: 700 13px var(--tt-font); }
+.tt .tabbar > button svg { width: 26px; height: 26px; }
+.tt .tabbar > button.on { color: var(--tt-text); }
+.tt .tabbar > button.on svg { color: var(--tt-amber); }
+.tt .tabbar .tab-rec { margin-top: -34px; gap: 4px; color: var(--tt-text); }
+.tt .tabbar .tab-rec i { display: block; width: 76px; height: 76px; border-radius: 50%; background: var(--tt-red-fill); box-shadow: 0 0 0 5px var(--tt-text), 0 0 0 9px var(--tt-surface-1); }
+.tt .tabbar .tab-rec:active i { transform: scale(.95); }
+.tt.tabs-on .intro.page { padding-bottom: calc(var(--tt-safe-bottom) + 120px); }
+.tt .intro.tabpage > * { flex: none; }
+
+/* Workouts tab: a tap picks, Edit opens the builder */
+.tt .home-item { position: relative; }
+.tt .home-item .home-card { padding-right: 84px; }
+.tt .home-edit { position: absolute; right: 10px; top: 10px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--tt-surface-2); color: var(--tt-text); font: 700 15px var(--tt-font); }
+.tt .home-card.picked { box-shadow: inset 0 0 0 2.5px var(--tt-amber); border-color: transparent; }
+.tt .home-pill.on { color: var(--tt-on-light); background: var(--tt-amber); box-shadow: none; }
+.tt .home-picked { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--tt-surface-2); color: var(--tt-text-2); font-size: 15px; }
+.tt .home-picked b { color: var(--tt-text); }
+
+/* Sessions tab */
+.tt .filter-chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 2px 4px; }
+.tt .filter-chips button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--tt-surface-1); box-shadow: inset 0 0 0 1px var(--tt-border); color: var(--tt-text-2); font: 700 15px var(--tt-font); }
+.tt .filter-chips button[aria-pressed="true"] { background: var(--tt-text); color: var(--tt-on-light); box-shadow: none; }
+.tt .hs-list { display: flex; flex-direction: column; gap: 10px; }
+.tt .hs-list .group-h { margin: 8px 0 0; }
+.tt .hs-card { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 14px 16px; text-align: left; color: var(--tt-text); font: inherit; }
+.tt .hs-card:disabled { opacity: 1; }
+.tt .hs-top { display: flex; align-items: flex-start; gap: 12px; }
+.tt .hs-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tt .hs-left b { font-size: 19px; }
+.tt .hs-left small, .tt .hs-best small { font-size: 14px; color: var(--tt-text-2); }
+.tt .hs-best { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.tt .hs-best b { font-size: 32px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.tt .hs-bars { display: flex; align-items: flex-end; gap: 2px; height: 34px; }
+.tt .hs-bars:empty { display: none; }
+.tt .hs-bars > * { flex: 1 1 0; min-width: 2px; max-width: 14px; border-radius: 2px 2px 0 0; background: var(--tt-surface-3); border: 0; padding: 0; }
+.tt .hs-bars > .best, .tt .hs-bars > .good { background: var(--tt-good); }
+.tt .hs-bars > .slow { background: var(--tt-slow); }
+.tt .hs-bars > .veryslow { background: var(--tt-veryslow); }
+.tt .hs-bars > .fast { background: var(--tt-fast); }
+.tt .pill.vid { color: var(--tt-blue); box-shadow: inset 0 0 0 1.5px var(--tt-blue); }
+.tt .pill.warn { color: var(--tt-amber); box-shadow: inset 0 0 0 1.5px var(--tt-amber); }
+.tt #sessRecBtn { align-self: center; color: var(--tt-text-2); box-shadow: none; }
+
+/* Session review */
+.tt #reviewPage h1 { font-size: 28px; }
+.tt .rv-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tt .rv-stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border-radius: 12px; background: var(--tt-surface-1); }
+.tt .rv-stat b { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.tt .rv-stat span { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--tt-text-2); }
+.tt .rv-chart { padding: 12px 12px 8px; border-radius: 14px; background: var(--tt-surface-1); }
+.tt .rv-chart .meta { margin: 6px 0 0; font-size: 13px; }
+.tt .rv-bars { display: flex; align-items: flex-end; gap: 2px; height: 90px; overflow-x: auto; }
+.tt .rv-bars > * { flex: 1 0 5px; max-width: 18px; border-radius: 3px 3px 0 0; background: var(--tt-surface-3); border: 0; padding: 0; cursor: pointer; }
+.tt .rv-bars > .best, .tt .rv-bars > .good { background: var(--tt-good); }
+.tt .rv-bars > .slow { background: var(--tt-slow); }
+.tt .rv-bars > .veryslow { background: var(--tt-veryslow); }
+.tt .rv-bars > .fast { background: var(--tt-fast); }
+.tt .seg-tabs { display: flex; padding: 4px; border-radius: 12px; background: var(--tt-surface-1); }
+.tt .seg-tabs button { flex: 1; min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--tt-text-2); font: 700 16px var(--tt-font); }
+.tt .seg-tabs button[aria-selected="true"] { background: var(--tt-surface-2); color: var(--tt-text); }
+.tt #rvLaps, .tt #rvRiders, .tt #rvVideo { display: flex; flex-direction: column; gap: 8px; }
+.tt #rvLaps[hidden], .tt #rvRiders[hidden], .tt #rvVideo[hidden] { display: none; }
+.tt #rvLaps .meta, .tt #rvRiders .meta, .tt #rvVideo .meta { margin: 0; }
+.tt .rv-list { display: flex; flex-direction: column; }
+.tt .rv-block { margin: 12px 0 4px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tt-timber); }
+.tt .rv-block.rest { color: var(--tt-text-2); }
+.tt .rv-row { width: 100%; min-height: 50px; display: grid; grid-template-columns: 46px 70px 52px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 6px 4px; background: none; border: 0; border-top: 1px solid var(--tt-border); color: var(--tt-text); font: 16px var(--tt-font); text-align: left; cursor: pointer; }
+.tt .rv-row .n { font-size: 14px; color: var(--tt-text-2); font-weight: 700; }
+.tt .rv-row .t { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.tt .rv-row.best .t { color: var(--tt-good); }
+.tt .rv-row .d { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.tt .rv-row .who { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; color: var(--tt-text-2); }
+.tt .rv-row .who img { height: 32px; max-width: 32px; object-fit: cover; border-radius: 5px; border: 2px solid var(--tt-good); }
+.tt .rv-row .who.unsure img { border-color: var(--tt-amber); border-style: dashed; }
+.tt .rv-row .who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt .rv-row .who em, .tt .lv-who em { font-style: normal; font-weight: 800; color: var(--tt-on-light); background: var(--tt-amber); border-radius: 50%; width: 18px; height: 18px; line-height: 18px; text-align: center; flex: none; font-size: 12px; }
+.tt .rv-row .ic { display: flex; gap: 6px; }
+.tt .rv-row .ic i { display: block; width: 16px; height: 16px; }
+.tt .rv-row .ic .pf { border-radius: 3px; box-shadow: inset 0 0 0 2px var(--tt-amber); }
+.tt .rv-row .ic .vd { background: var(--tt-blue); clip-path: polygon(15% 5%, 95% 50%, 15% 95%); }
+.tt .d.good, .tt #lvDelta.good { color: var(--tt-good); }
+.tt .d.slow, .tt #lvDelta.slow { color: var(--tt-slow); }
+.tt .d.veryslow, .tt #lvDelta.veryslow { color: var(--tt-veryslow); }
+.tt .d.fast, .tt #lvDelta.fast { color: var(--tt-fast); }
+.tt .rv-foot { display: flex; gap: 8px; margin-top: 6px; }
+.tt .rv-foot .btn.main { flex: 1; }
+.tt .rv-foot .icon { width: var(--tt-hit-main); flex: none; font-size: 24px; }
+
+/* Lap view */
+.tt .lv-head h2 { text-align: center; display: flex; flex-direction: column; align-items: center; }
+.tt .lv-head h2 small { font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tt-text-2); }
+.tt .lv-head #lvTime { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tt .lv-head #lvDelta { font-style: normal; font-size: 18px; font-weight: 800; }
+.tt .lv-head .back { margin-left: 0; color: var(--tt-blue); }
+.tt .lv-head .back:disabled { color: var(--tt-text-3); }
+.tt #lapView .group-h { margin: 6px 0 0; }
+.tt #lapView .group-h[hidden] { display: none; }
+.tt .lv-pf { display: block; width: 100%; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: #000; }
+.tt .lv-pf img { display: block; width: 100%; max-height: 240px; object-fit: cover; }
+.tt .lv-vid { border-radius: 12px; overflow: hidden; background: #000; }
+.tt .lv-vid video, html.native-cam .tt .lv-vid video { position: static; display: block; width: 100%; height: auto; max-height: 300px; object-fit: contain; }
+.tt .lv-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.tt .lv-tools .btn { padding: 0 6px; }
+.tt .lv-tools [aria-pressed="true"] { background: var(--tt-text); color: var(--tt-on-light); }
+.tt .lv-vid[hidden], .tt .lv-tools[hidden], .tt .lv-pf[hidden] { display: none; }
+.tt .lv-who { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.tt .lv-who[hidden] { display: none; }
+.tt .lv-who img { height: 40px; border-radius: 6px; }
+.tt .lv-who b { flex: 1; font-size: 17px; }
+
+/* Riders tab */
+.tt .rb-list { display: flex; flex-direction: column; gap: 8px; }
+.tt .rb-row { padding: 0; display: flex; flex-direction: column; }
+.tt .rb-top { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: none; color: var(--tt-text); text-align: left; font: inherit; }
+.tt .rb-top img, .tt .rb-nopic { width: 48px; height: 48px; object-fit: cover; border-radius: 10px; flex: none; background: var(--tt-surface-2); }
+.tt .rb-txt { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.tt .rb-txt b { font-size: 18px; }
+.tt .rb-txt small { flex-basis: 100%; font-size: 13px; color: var(--tt-text-2); }
+.tt .hs-card .pill, .tt .rb-txt .pill { height: auto; min-height: 24px; padding: 3px 10px; line-height: 1.25; text-decoration: none; }
+.tt .rb-edit { color: var(--tt-blue); font-weight: 700; }
+.tt .rb-ed { display: flex; align-items: flex-end; gap: 8px; padding: 0 14px 12px; }
+.tt .rb-field { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--tt-text-2); }
+.tt .rb-row > .meta { margin: 0 14px 8px; font-size: 13px; }
+.tt .rb-row > .btn.danger { margin: 0 14px 14px; }
+.tt .note.left { text-align: left; }
+
+/* Settings as the Settings tab's page (non-modal, under the tab bar) */
+.tt dialog.sheet.page { inset: 0; z-index: 31; max-height: none; height: calc(100dvh / var(--tt-ui-scale)); max-width: calc(560px / var(--tt-ui-scale)); border: 0; border-radius: 0; }
+.tt dialog.sheet.page .grab, .tt dialog.sheet.page .sheet-foot { display: none; }
+.tt dialog.sheet.page .sheet-head { border-bottom: 0; padding-top: calc(var(--tt-safe-top) + 8px); }
+.tt dialog.sheet.page .sheet-head h2 { font-size: 32px; }
+.tt dialog.sheet.page .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 130px); }
+.tt dialog.sheet.page.over-cam .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 32px); }
+.tt dialog.sheet.page.over-cam::backdrop { background: var(--tt-bg, #0b1520); }
+
+/* Camera screen: ✕ closes the camera (outside timing) */
+.tt .hud-top { display: flex; align-items: stretch; gap: 8px; }
+.tt .hud-top .status { flex: 1; min-width: 0; }
+.tt .cam-close { pointer-events: auto; flex: none; width: var(--tt-hit-min); border: 0; border-radius: var(--tt-r-md); background: var(--tt-surface-2); color: var(--tt-text); display: grid; place-items: center; }
+.tt .cam-close svg { width: 22px; height: 22px; }
+.tt .cam-close[hidden] { display: none; }
+
+/* One Start button: Record video (Ride settings) turns it into Start + record */
+.tt .actions:not(.timing) #settingsBtn { grid-column: 1 / -1; }
+.tt #startBtn.records svg { color: var(--tt-red-fill); }
+.tt #rideRecRow.off b { color: var(--tt-text-2); }
+.tt #rideRecRow.off small { color: var(--tt-amber); }
+
+/* Ride settings switches: in place on Ride settings, moved into Settings over the camera. */
+.tt .ride-groups { display: contents; }
+.tt #setRideSlot .ride-groups { display: flex; flex-direction: column; gap: 8px; }
+.tt #setRideSlot .ride-groups > .group-h, .tt #setRideSlot #rideRemoteRow, .tt #setRideSlot #rideBoardRow { display: none; }
+
+/* Record / Remote switch: two icons at the right of each page's title row */
+.tt .page-head { display: flex; align-items: flex-start; gap: 12px; }
+.tt .page-head > div:not(.logo):not(.mode-switch) { flex: 1; min-width: 0; }
+.tt .brand.page-head { align-items: center; }
+.tt .mode-switch { display: none; flex: none; padding: 3px; gap: 2px; border-radius: 999px; background: var(--tt-surface-2); box-shadow: inset 0 0 0 1px var(--tt-surface-3); margin-top: 4px; }
+.tt .brand .mode-switch, .tt .sheet-head .mode-switch { margin-top: 0; }
+.tt .sheet-head .mode-switch { margin-left: auto; }
+body.tabs-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { display: flex; }
+.tt dialog.sheet:not(.page) .mode-switch, .tt dialog.sheet.over-cam .mode-switch { display: none; }
+.tt .mode-switch button { display: grid; place-items: center; width: 46px; height: 38px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--tt-text-2); }
+.tt .mode-switch button svg { width: 20px; height: 20px; }
+.tt .mode-switch button[data-mode="track"] svg { width: 12px; height: 12px; color: var(--tt-red); }
+.tt .mode-switch button.on { background: var(--tt-text); color: var(--tt-on-light); }

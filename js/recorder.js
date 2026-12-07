@@ -133,6 +133,8 @@ export const store = {
   // Photo-finish pictures of a timing session: { blob, width, height, t0, stepMs, frames, frameMs, rowInner, ... }.
   saveFinish: (sid, key, pic) => tx('finishes', 'readwrite', (s) => { s.put(pic, [sid, key]); }),
   deleteFinish: (sid, key) => tx('finishes', 'readwrite', (s) => { s.delete([sid, key]); }),
+  /** Every picture's key [session id, crossing key], to count them per session. */
+  finishKeys: () => tx('finishes', 'readonly', (s) => reqP(s.getAllKeys())),
   /** Map crossing key -> picture, for one session. */
   listFinishes: (sid) => tx('finishes', 'readonly', (s) => Promise.all([reqP(s.getAllKeys(finishRange(sid))), reqP(s.getAll(finishRange(sid)))]))
     .then(([keys, vals]) => new Map(keys.map((k, i) => [k[1], vals[i]]))),

@@ -280,6 +280,33 @@ export class RiderBook {
   }
 
   byId(id) { return this.riders.find((x) => x.id === id) || null; }
+
+  /** Drops one rider (the app learns them again as new if they ride). */
+  forget(id) {
+    const n = this.riders.length;
+    this.riders = this.riders.filter((x) => x.id !== id);
+    return this.riders.length < n;
+  }
+
+  /**
+   * Two riders that are one person: dropId's samples go to keepId (newest
+   * kept, sure ones first when over the limit) and dropId is gone.
+   */
+  merge(keepId, dropId) {
+    const keep = this.byId(keepId), drop = this.byId(dropId);
+    if (!keep || !drop || keep === drop) return false;
+    const all = keep.samples.concat(drop.samples);
+    const max = this.tuning.maxSamples;
+    while (all.length > max) {
+      const i = all.findIndex((s) => !s.sure);
+      all.splice(i >= 0 ? i : 0, 1);
+    }
+    keep.samples = all;
+    keep.thumb ||= drop.thumb;
+    keep.centroid = null;
+    this.riders = this.riders.filter((x) => x !== drop);
+    return true;
+  }
 }
 
 /** Lap leader: the first rider to cross near the lap's crossing time (ms). */

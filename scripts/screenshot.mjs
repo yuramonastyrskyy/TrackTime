@@ -81,8 +81,11 @@ try {
   await page.goto(base + hash, { waitUntil: 'load' });
   await page.waitForTimeout(300);
   for (const id of clicks) {
-    // The app opens on the workout list: cameraBtn means Free riding, then Turn on camera.
-    const ids = id === 'cameraBtn' && !(await page.locator('#cameraBtn').isVisible()) ? ['homeFree', 'rideGoBtn'] : [id];
+    // No mode page any more: modeTrack is where the app opens, modeRemote is the top-right switch.
+    if (id === 'modeTrack') continue;
+    if (id === 'modeRemote') { await page.locator('#modeSwitch [data-mode="remote"]').click(); await page.waitForTimeout(300); continue; }
+    // The app opens on the workout list: cameraBtn means pick Free riding, Record, then Turn on camera.
+    const ids = id === 'cameraBtn' && !(await page.locator('#cameraBtn').isVisible()) ? ['homeFree', 'tabRecord', 'rideGoBtn'] : [id];
     try { for (const one of ids) await page.locator(`#${one}`).click({ timeout: 5000 }); } catch {
       errors.push(`could not tap #${id} (not visible?)`);
       break;
