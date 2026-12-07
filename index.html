@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=65">
+  <link rel="stylesheet" href="styles.css?v=66">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -82,6 +82,7 @@
 
     <section id="remotePage" class="intro page rc" aria-labelledby="rcTitle" hidden>
       <button id="rcBack" class="page-back" type="button" hidden><svg aria-hidden="true"><use href="#i-back"/></svg>Modes</button>
+      <div class="page-head"><div><h1 id="rcPageTitle">Remote</h1><p class="tagline">Control the camera phone</p></div></div>
       <div id="rcHead" class="status rc-head"><svg aria-hidden="true"><use href="#i-remote"/></svg><span id="rcTitle" class="st-label">Remote</span><span id="rcLive" class="rc-live"><i></i><span id="rcLiveText"></span></span></div>
 
       <div id="rcConnect" class="rc-view" hidden>
@@ -159,12 +160,12 @@
       </div>
     </section>
 
-    <div id="modeSwitch" class="mode-switch" role="group" aria-label="Mode">
-      <button type="button" data-mode="track" aria-pressed="false"><svg aria-hidden="true"><use href="#i-dot"/></svg>Record</button>
-      <button type="button" data-mode="remote" aria-pressed="false"><svg aria-hidden="true"><use href="#i-remote"/></svg>Remote</button>
+    <div id="modeSwitch" class="mode-switch" role="group" aria-label="Use this phone for">
+      <button type="button" data-mode="track" aria-pressed="false" aria-label="Record: this phone times the laps"><svg aria-hidden="true"><use href="#i-dot"/></svg></button>
+      <button type="button" data-mode="remote" aria-pressed="false" aria-label="Remote: control the camera phone"><svg aria-hidden="true"><use href="#i-remote"/></svg></button>
     </div>
     <section id="home" class="intro page" aria-labelledby="homeTitle" hidden>
-      <div class="brand">
+      <div class="brand page-head">
         <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
         <div><h1 id="homeTitle">TrackTime</h1><p id="homeTag" class="tagline">What are we riding today?</p></div>
       </div>
@@ -204,7 +205,7 @@
     </section>
 
     <section id="sessPage" class="intro page tabpage" aria-labelledby="sessTitle" hidden>
-      <div><h1 id="sessTitle">Sessions</h1><p class="tagline">Every timing, newest first. Tap one to review it.</p></div>
+      <div class="page-head"><div><h1 id="sessTitle">Sessions</h1><p class="tagline">Every timing, newest first. Tap one to review it.</p></div></div>
       <div id="sessFilters" class="filter-chips" role="group" aria-label="Show">
         <button type="button" data-f="all" aria-pressed="true">All</button>
         <button type="button" data-f="video" aria-pressed="false">With video</button>
@@ -254,7 +255,7 @@
     </section>
 
     <section id="ridersPage" class="intro page tabpage" aria-labelledby="rbTitle" hidden>
-      <div><h1 id="rbTitle">Known riders</h1><p class="tagline">Learnt from jersey, helmet and bike colours</p></div>
+      <div class="page-head"><div><h1 id="rbTitle">Known riders</h1><p class="tagline">Learnt from jersey, helmet and bike colours</p></div></div>
       <p id="rbNoApp" class="note left" hidden>Riders are recognised by the TrackTime Android app while it times. The riders it has learnt show here.</p>
       <div class="card">
         <label class="row"><span class="lbl"><b>Recognise riders</b><small>Names who crossed first each lap. Check the guesses after Stop.</small></span><input id="rbOn" class="sw" type="checkbox"></label>
@@ -742,6 +743,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=65"></script>
+  <script type="module" src="js/app.js?v=66"></script>
 </body>
 </html>

@@ -714,10 +714,10 @@ function renderModeSwitch() {
 /** The switch sits in the top row of whichever page is showing (no floating over titles). */
 function placeModeSwitch() {
   const set = els.settings;
-  const host = set.open && set.classList.contains('page') && !set.classList.contains('over-cam')
-    ? set.querySelector('.sheet-form')
-    : [pg.home, $('sessPage'), $('ridersPage'), $('remotePage')].find((p) => !p.hidden);
-  if (host && modeSwitch.parentElement !== host) host.prepend(modeSwitch);
+  const page = set.open && set.classList.contains('page') && !set.classList.contains('over-cam')
+    ? set : [pg.home, $('sessPage'), $('ridersPage'), $('remotePage')].find((p) => !p.hidden);
+  const host = page?.querySelector('.page-head, .sheet-head');
+  if (host && modeSwitch.parentElement !== host) host.append(modeSwitch);
 }
 {
   const mo = new MutationObserver(placeModeSwitch);
