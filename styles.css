@@ -938,6 +938,8 @@ html.native-cam .tt video { display: none; }
 .tt dialog.sheet.page .sheet-head { border-bottom: 0; padding-top: calc(var(--tt-safe-top) + 8px); }
 .tt dialog.sheet.page .sheet-head h2 { font-size: 32px; }
 .tt dialog.sheet.page .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 130px); }
+.tt dialog.sheet.page.over-cam .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 32px); }
+.tt dialog.sheet.page.over-cam::backdrop { background: var(--tt-bg, #0b1520); }
 
 /* Camera screen: ✕ closes the camera (outside timing) */
 .tt .hud-top { display: flex; align-items: stretch; gap: 8px; }

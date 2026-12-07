@@ -2066,23 +2066,27 @@ function fillSettings() {
 function openSettings({ page = false, back = null } = {}) {
   fillSettings();
   $('settingsBack').hidden = !back;
+  $('settingsBack').setAttribute('aria-label', back === 'camera' ? 'Back to the camera' : 'Back to Ride settings');
   settingsBackTo = back;
   if (native) fillCamera();
   els.copyNote.hidden = true;
   if (els.settings.open) els.settings.close();
-  els.settings.classList.toggle('page', page);
-  if (page) els.settings.show(); else els.settings.showModal();
+  // From the camera it is the same page as the Settings tab, over the camera (modal, no tab bar).
+  const overCamera = back === 'camera';
+  els.settings.classList.toggle('page', page || overCamera);
+  els.settings.classList.toggle('over-cam', overCamera);
+  if (page && !overCamera) els.settings.show(); else els.settings.showModal();
   els.settingsBtn.setAttribute('aria-expanded', String(!page));
 }
-let settingsBackTo = null; // 'ride': the page's back arrow returns to Ride settings
-els.settingsBtn.addEventListener('click', () => openSettings());
+let settingsBackTo = null; // 'ride': the page's back arrow returns to Ride settings; 'camera': to the camera
+els.settingsBtn.addEventListener('click', () => openSettings({ back: 'camera' }));
 $('settingsBack').addEventListener('click', () => {
   els.settings.close();
   if (settingsBackTo === 'ride') showRide();
 });
 els.settings.addEventListener('close', () => {
   els.settingsBtn.setAttribute('aria-expanded', 'false');
-  els.settings.classList.remove('page');
+  els.settings.classList.remove('page', 'over-cam');
 });
 els.ignoreSec.addEventListener('change', () => {
   const v = Math.round(Number(els.ignoreSec.value));
