@@ -15,7 +15,8 @@ export class RidersView {
    * changed(session): after a correction or a new name (save the session and
    * the book). closed(session): the sheet was closed.
    */
-  constructor({ book, decimals, changed, closed = () => {} }) {
+  constructor({ book, decimals, changed, closed = () => {}, sync = (s) => s }) {
+    this.sync = sync;
     this.book = book;
     this.decimals = decimals;
     this.changed = changed;
@@ -84,6 +85,7 @@ export class RidersView {
   /** The sheet for a session (the one just timed, or a saved one). */
   open(session) {
     if (!session) return;
+    this.sync(session);
     this.session = session;
     this.pick = null;
     this.render();

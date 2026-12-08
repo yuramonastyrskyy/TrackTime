@@ -416,6 +416,10 @@ export class RiderBook {
     while (keep.looks.length > (this.tuning.maxLooks ?? 8)) keep.looks.shift();
     keep.thumb ||= drop.thumb;
     this.riders = this.riders.filter((x) => x !== drop);
+    // Saved sessions still say dropId: syncSaved moves them to keepId.
+    this.aliases = this.aliases || {};
+    for (const k of Object.keys(this.aliases)) if (this.aliases[k] === dropId) this.aliases[k] = keepId;
+    this.aliases[dropId] = keepId;
     return true;
   }
 
@@ -714,7 +718,7 @@ export function unsureLeaders(riders, keys) {
 /** The book as plain data (rounded), to keep between sessions. */
 export function bookToJSON(book) {
   return {
-    v: 1, nextId: book.nextId, fv: book.fv,
+    v: 1, nextId: book.nextId, fv: book.fv, ...(book.aliases && Object.keys(book.aliases).length ? { aliases: book.aliases } : {}),
     centre: book.centre && { col: book.centre.col.map(r3), emb: book.centre.emb ? book.centre.emb.map(r3) : null, n: book.centre.n },
     riders: book.riders.map((r) => ({
       id: r.id, name: r.name, thumb: r.thumb,
@@ -728,6 +732,7 @@ export function bookFromJSON(o, tuning = RIDER_TUNING) {
   if (!o || o.v !== 1 || !Array.isArray(o.riders)) return b;
   b.nextId = Number(o.nextId) || o.riders.length + 1;
   b.fv = Number(o.fv) || 1;
+  if (o.aliases && typeof o.aliases === 'object') b.aliases = { ...o.aliases };
   b.centre = o.centre && Array.isArray(o.centre.col) ? { col: o.centre.col, emb: o.centre.emb || null, n: Number(o.centre.n) || 20 } : null;
   const sample = (s) => ({ col: s.col, emb: s.emb || null, sure: !!s.sure, ...(s.from ? { from: String(s.from) } : {}) });
   // Books kept before looks (one list of samples per rider) become one look each.
@@ -739,6 +744,35 @@ export function bookFromJSON(o, tuning = RIDER_TUNING) {
     id: String(r.id), name: String(r.name || r.id), thumb: typeof r.thumb === 'string' ? r.thumb : null, looks: looksOf(r),
   })).filter((r) => r.looks.length);
   return b;
+}
+
+/**
+ * Brings a saved session's rider names in line with the kept book: renames
+ * show, and a rider merged into another becomes that one. Riders the book
+ * forgot keep the name they had. Returns true when something changed.
+ */
+export function syncSaved(riders, book) {
+  if (!riders?.riders || !book) return false;
+  let changed = false;
+  const al = book.aliases || {};
+  const to = (id) => { let n = 0; while (al[id] && n++ < 20) id = al[id]; return id; };
+  const mapId = (o, k) => { if (o[k] && o[k] !== IGNORED) { const t = to(o[k]); if (t !== o[k]) { o[k] = t; changed = true; } } };
+  for (const l of Object.values(riders.laps || {})) {
+    mapId(l, 'leader');
+    for (const q of l.order || []) mapId(q, 'id');
+  }
+  const seen = new Set();
+  const out = [];
+  for (const r of riders.riders) {
+    const t = to(r.id);
+    if (t !== r.id) { changed = true; r.id = t; }
+    const b = book.byId(t);
+    if (b && b.name !== r.name) { r.name = b.name; changed = true; }
+    if (seen.has(r.id)) { changed = true; continue; }
+    seen.add(r.id); out.push(r);
+  }
+  if (out.length !== riders.riders.length) riders.riders = out;
+  return changed;
 }
 
 /** Rider fields for the Pacemaker payload (see sessionPayload). */
