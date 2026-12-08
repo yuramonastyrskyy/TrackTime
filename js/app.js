@@ -21,7 +21,7 @@ import { initLists, openRecordings, resetSendBtn, formatDuration } from './lists
 import { initSessions, openSessions, refreshReview } from './sessionsView.js';
 import { initRidersBook, renderRidersBook } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN } from './nativeCamera.js';
-import { RiderRun, RiderBook, bookFromJSON, bookToJSON } from './riders.js';
+import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved } from './riders.js';
 import { RidersView, leaderOf } from './ridersView.js';
 import { RemoteHost } from './remote.js';
 import { codeFromHash, packLaps, lapsKey } from './remoteProto.js';
@@ -838,7 +838,7 @@ async function remoteCommand(cmd) {
       if (!pg.ride.hidden) fillRide();
       return { ok: true };
     case 'send': {
-      const s = lastSession;
+      const s = syncRiders(lastSession);
       if (isActive() || !s?.laps.length) return no('Nothing to send yet.');
       try {
         const answer = await sendSession(s, { api: apiFor(s) });
@@ -2399,7 +2399,14 @@ function attachRiders(s) {
   saveRiderBook();
 }
 
+/** Names (and merges) from the Riders book into a saved session; kept when they changed. */
+function syncRiders(s) {
+  if (s?.riders && syncSaved(s.riders, riderBook)) persistSession(s);
+  return s;
+}
+
 const ridersView = new RidersView({
+  sync: syncRiders,
   book: () => riderBook,
   decimals: () => settings.decimals,
   changed: (s) => {
@@ -2660,6 +2667,7 @@ initSessions({
   livePictures: (s) => (s === lastSession && !session && finishes.size ? finishes : null),
   openFinish: openSavedFinish,
   openRiders: (s) => ridersView.open(s),
+  syncRiders,
   riderBook: () => bookToJSON(riderBook),
   showPage: (name) => showTab(name === 'review' ? 'review' : 'sessions', { quiet: true }),
 });

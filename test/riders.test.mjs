@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -308,4 +308,28 @@ test('reassignSaved moves a session rider to another kept rider and the book fol
   // Someone new.
   const nid = reassignSaved(saved, book, b.id, null, 'day2');
   assert.ok(nid && nid !== a.id && nid !== b.id && book.byId(nid));
+});
+
+test('syncSaved shows book renames and merges in a saved session', () => {
+  const look = { samples: [{ col: [1], emb: null, sure: true }], centroid: null };
+  const book = new RiderBook();
+  book.riders = [{ id: 'r1', name: 'Rider 20', thumb: null, looks: [look] }, { id: 'r2', name: 'Bob', thumb: null, looks: [look] }];
+  const S = () => ({
+    riders: [{ id: 'r1', name: 'Rider 20' }, { id: 'r2', name: 'Rider 2' }, { id: 'r9', name: 'Gone' }],
+    laps: { 1: { leader: 'r2', sure: true, order: [{ id: 'r2' }, { id: 'r1' }] } },
+  });
+  book.rename('r1', 'Андрійчик');
+  const s = S();
+  assert.equal(syncSaved(s, book), true);
+  assert.deepEqual(s.riders.map((r) => r.name), ['Андрійчик', 'Bob', 'Gone']);
+  assert.equal(syncSaved(s, book), false);
+  book.merge('r1', 'r2');
+  const s2 = S();
+  syncSaved(s2, book);
+  assert.equal(s2.riders.length, 2);
+  assert.equal(s2.riders[1].id, 'r9');
+  assert.equal(s2.laps[1].leader, 'r1');
+  assert.deepEqual(ridersPayload(s2, [1]).laps[1].order, ['r1', 'r1']);
+  const again = bookFromJSON(bookToJSON(book));
+  assert.equal(again.aliases.r2, 'r1');
 });

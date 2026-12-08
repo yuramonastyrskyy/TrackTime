@@ -96,7 +96,7 @@ export async function openSessions() {
   try { keys = await store.finishKeys(); } catch { /* no pictures */ }
   // The session just timed is the object the app holds (its riders may still be coming in).
   const last = ctx.lastSession();
-  list = list.map((x) => (last && x.id === last.id ? last : x));
+  list = list.map((x) => ctx.syncRiders?.(last && x.id === last.id ? last : x) ?? x);
   list.sort((a, b) => startOf(b) - startOf(a));
   const pics = new Map();
   for (const k of keys) pics.set(k[0], (pics.get(k[0]) || 0) + 1);
