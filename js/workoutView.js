@@ -341,7 +341,8 @@ export function initWorkouts(ctx) {
       <label class="wk-num big"><input data-f="len" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.len)}" aria-label="Length"></label>
       ${seg('unit', [['min', 'minutes'], ['laps', 'laps']], b.unit, 'Length in')}</div>`;
     if (b.kind === 'ride') {
-      html += `<span class="wk-lbl">Where</span><div class="wk-where">${TRACK_POSITIONS.map((p) => `<button type="button" class="wk-wb pos-${p.id}${b.where === p.id ? ' on' : ''}" data-act="where" data-v="${p.id}" data-p="${path}" aria-pressed="${b.where === p.id}"><i></i><span>${p.en}</span></button>`).join('')}</div>`;
+      // Left to right from the bottom of the track: Corridor, Below blue, Above blue (Yuriy).
+      html += `<span class="wk-lbl">Where</span><div class="wk-where">${[...TRACK_POSITIONS].reverse().map((p) => `<button type="button" class="wk-wb pos-${p.id}${b.where === p.id ? ' on' : ''}" data-act="where" data-v="${p.id}" data-p="${path}" aria-pressed="${b.where === p.id}"><i></i><span>${p.en}</span></button>`).join('')}</div>`;
       const mode = b.mode ?? 'hold';
       html += `<span class="wk-lbl">Lap time</span>${seg('mode', [['hold', 'Hold'], ['range', 'Range'], ['build', 'Build-up']], mode, 'Lap time')}
         <div class="wk-lt mode-${mode}">
