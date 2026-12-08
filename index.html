@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=69">
+  <link rel="stylesheet" href="styles.css?v=70">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -255,12 +255,14 @@
     </section>
 
     <section id="ridersPage" class="intro page tabpage" aria-labelledby="rbTitle" hidden>
-      <div class="page-head"><div><h1 id="rbTitle">Known riders</h1><p class="tagline">Learnt from jersey, helmet and bike colours</p></div></div>
+      <button id="rbBack" class="page-back" type="button" hidden><svg aria-hidden="true"><use href="#i-back"/></svg>Riders</button>
+      <div class="page-head"><div><h1 id="rbTitle">Known riders</h1><p id="rbTag" class="tagline">Learnt from jersey, helmet and bike colours</p></div></div>
       <p id="rbNoApp" class="note left" hidden>Riders are recognised by the TrackTime Android app while it times. The riders it has learnt show here.</p>
       <div class="card">
         <label class="row"><span class="lbl"><b>Recognise riders</b><small>Names who crossed first each lap. Check the guesses after Stop.</small></span><input id="rbOn" class="sw" type="checkbox"></label>
       </div>
       <div id="rbList" class="rb-list"></div>
+      <div id="rbBar" class="rider-pick rb-bar" hidden></div>
       <button id="rbForgetAll" class="btn ghost full danger" type="button">Forget all riders</button>
     </section>
 
@@ -735,6 +737,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=69"></script>
+  <script type="module" src="js/app.js?v=70"></script>
 </body>
 </html>
