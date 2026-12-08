@@ -7,7 +7,8 @@
 // characteristic: we write what to show as colour|time|line ("g|23.8|b",
 // "a|--"), or "!B<0-255>" to set the brightness, optionally followed by
 // "N<seconds>": the lap ignore time, so the board's radio can nap after each
-// time ("!B60N14"; older firmware reads just the brightness).
+// time ("!B60N14"; older firmware reads just the brightness). We always send
+// the whole time; the firmware trims it to "3.8" itself (SHORT_TIME).
 
 export const BOARD_SERVICE = '7a1e0001-5c2b-4d8e-9f00-7472616b7469';
 export const BOARD_TEXT = '7a1e0002-5c2b-4d8e-9f00-7472616b7469';

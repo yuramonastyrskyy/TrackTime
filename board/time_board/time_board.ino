@@ -11,6 +11,8 @@
 // "o|24.6" orange (slow), "r|25.4" red (too slow), "p|22.9" purple (fast),
 // "w|..." white, "a|" or no prefix: amber. Optional riding line at the end:
 // "g|23.8|b" adds a bar on the right edge: r red, b blue, y yellow.
+// SHORT_TIME (on by default) shows only the last digit of the seconds and the
+// tenths: "20.9" shows as "0.9", "1:02.3" as "2.3", in bigger, wider-spaced digits.
 
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <BLEDevice.h>
@@ -34,6 +36,10 @@ const bool DEMO = false;
 // sideways or dots go missing here too, the cause is the wires/clock, not the
 // drawing code. Set true, upload, look, set back to false.
 const bool LINE_TEST = false;
+
+// Short time: show only the last digit of the seconds + tenths ("20.9" -> "0.9").
+// Laps run 16-27 s, so the riders know the tens. false = the whole time.
+const bool SHORT_TIME = true;
 
 const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|1:02.3", "p|9.9", "--"};
 
@@ -78,7 +84,7 @@ bool shownConnected = false;
 // ---------- big 7-segment style digits ----------
 // Segment bits: a=top b=top-right c=bottom-right d=bottom e=bottom-left f=top-left g=middle
 const uint8_t SEG[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
-const int TOP = 1, H = 30, GAP = 2;
+const int TOP = 1, H = 30;
 
 int charWidth(char ch, int w, int t) {
   if (ch >= '0' && ch <= '9') return w;
@@ -98,6 +104,13 @@ void drawDigit(int x, uint8_t bits, int w, int t) {
   if (bits & 0x40) panel->fillRect(x, y + h2 - t / 2, w, t, digitColor);          // g
 }
 
+// "23.8" -> "3.8", "1:02.3" -> "2.3", "9.9" -> "9.9"; anything else ("--") as is.
+const char *shortTime(char *buf) {
+  char *dot = strchr(buf, '.');
+  if (!dot || dot == buf || dot[-1] < '0' || dot[-1] > '9') return buf;
+  return dot - 1;
+}
+
 const int BAR_W = 3;   // riding-line bar on the right edge
 
 void drawTime(const char *msg) {
@@ -111,14 +124,19 @@ void drawTime(const char *msg) {
   char *bar = strchr(buf, '|');
   if (bar) { line = bar[1]; *bar = 0; }
   const char *s = buf;
+  if (SHORT_TIME) s = shortTime(buf);
   const int AREA = line ? 64 - BAR_W - 2 : 64;
   if (line) panel->fillRect(64 - BAR_W, 0, BAR_W, 32, colorFor(line));
-  // Pick the widest digits that fit (16 px max).
-  int w = 16, t = 4, total = 0;
+  // Pick the widest digits that fit (22 px max). Short texts ("0.9", "--")
+  // get wide gaps so the digits read apart from far away.
+  int n = 0;
+  for (const char *p = s; *p; p++) if (charWidth(*p, 1, 1)) n++;
+  const int GAP = n <= 3 ? 5 : 2;
+  int w = 22, t = 5, total = 0;
   for (; w >= 6; w--) {
-    t = w >= 13 ? 4 : 3;
-    total = 0; int n = 0;
-    for (const char *p = s; *p; p++) { int cw = charWidth(*p, w, t); if (cw) { total += cw; n++; } }
+    t = w >= 18 ? 5 : w >= 13 ? 4 : 3;
+    total = 0;
+    for (const char *p = s; *p; p++) total += charWidth(*p, w, t);
     if (n > 1) total += (n - 1) * GAP;
     if (total <= AREA) break;
   }
