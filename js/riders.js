@@ -545,6 +545,51 @@ export class RiderBook {
     return true;
   }
 
+  /**
+   * Some samples (by index) of look `li` of rider id are another look: a
+   * new look of the same rider (to null), another look of theirs (to
+   * { look }), or another rider (to { rider }: their closest look when
+   * alike, else a new one; rider null = someone new). The look keeps at
+   * least one sample. `thumb` pictures the look they start, if new.
+   * Returns { rider, look } where they went, or null.
+   */
+  moveSamples(id, li, sampleIdx, to = null, thumb = null) {
+    const r = this.byId(id), look = r?.looks[li];
+    const pick = new Set(sampleIdx);
+    if (!look || !pick.size) return null;
+    const moved = look.samples.filter((_, i) => pick.has(i));
+    const keep = look.samples.filter((_, i) => !pick.has(i));
+    if (!moved.length || !keep.length) return null;
+    let dest = r, target = null;
+    if (to && 'rider' in to) {
+      if (to.rider === id) return null;
+      dest = to.rider ? this.byId(to.rider) : null;
+      if (to.rider && !dest) return null;
+      if (!dest) {
+        dest = { id: `${this.prefix}${this.nextId++}`, name: `Rider ${this.riders.length + 1}`, looks: [], thumb: thumb || null };
+        this.riders.push(dest);
+      } else if (this.centre && dest.looks.length) {
+        const near = this.nearestLook(dest, moved[0]);
+        if (near && near.sim >= (this.tuning.sameLook ?? 0.8)) target = near.look;
+      }
+    } else if (to && to.look != null) {
+      target = r.looks[to.look];
+      if (!target || target === look) return null;
+    }
+    look.samples = keep;
+    look.centroid = null;
+    if (!target) target = this.addLook(dest);
+    target.samples = target.samples.concat(moved);
+    while (target.samples.length > this.tuning.maxSamples) {
+      const drop = target.samples.findIndex((x) => !x.sure);
+      target.samples.splice(drop >= 0 ? drop : 0, 1);
+    }
+    target.centroid = null;
+    if (!target.thumb && thumb) target.thumb = thumb;
+    if (!dest.thumb && thumb) dest.thumb = thumb;
+    return { rider: dest.id, look: dest.looks.indexOf(target) };
+  }
+
   /** A name for look `li` of rider id ('' takes it away). */
   nameLook(id, li, name) {
     const look = this.byId(id)?.looks[li];

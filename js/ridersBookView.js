@@ -271,7 +271,8 @@ function moveTo(book, r, idx, toId) {
 function renderLook(book, r, li) {
   const look = r.looks[li];
   els.rbTitle.textContent = lookTitle(look, li);
-  const p = lookPictures(book, r.id, sessions)[li] || { pics: [], days: [], missing: look.samples.length };
+  const allPics = lookPictures(book, r.id, sessions);
+  const p = allPics[li] || { pics: [], days: [], missing: look.samples.length };
   const out = [];
   const inp = h('input', 'rname wide');
   inp.value = look.name || ''; inp.maxLength = 30; inp.placeholder = 'Name this look (optional), e.g. yellow bike';
@@ -280,7 +281,7 @@ function renderLook(book, r, li) {
   inp.addEventListener('change', () => { if (book.nameLook(r.id, li, inp.value)) changed(); });
   out.push(inp);
   out.push(h('p', 'note left rb-note', p.pics.length
-    ? `The pictures the app learnt this look from${p.days.length ? ` (${p.days.map(dayText).join(', ')})` : ''}. Tick any that aren't ${r.name} and remove them.`
+    ? `The pictures the app learnt this look from${p.days.length ? ` (${p.days.map(dayText).join(', ')})` : ''}. Tick any that don't belong: move them to another look or rider, or remove them.`
     : 'No pictures kept for this look: the sessions it was learnt from were deleted or saved before pictures were kept.'));
   if (p.pics.length) {
     const grid = h('div', 'rgrid');
@@ -340,9 +341,41 @@ function renderLook(book, r, li) {
     const cl = h('button', 'btn sm ghost', 'Clear');
     cl.type = 'button';
     cl.addEventListener('click', () => { view = { ...view, ticked: new Set() }; render(); });
+    const mv = h('button', 'btn sm', 'Move to…');
+    mv.type = 'button';
+    mv.disabled = left <= 0;
+    mv.addEventListener('click', () => { view = { ...view, moving: view.moving === 'pics' ? null : 'pics' }; render(); });
     const a = h('div', 'pick-actions');
-    a.append(rm, cl);
+    a.append(mv, rm, cl);
     bar.append(h('p', 'pick-title', `${plural(view.ticked.size, 'picture')} ticked`), a);
+    if (view.moving === 'pics' && left > 0) {
+      const idx = [...view.ticked];
+      const thumb = p.pics.find((x) => view.ticked.has(x.sample))?.thumb || null;
+      const move = (to) => {
+        const res = book.moveSamples(r.id, li, idx, to, thumb);
+        if (!res) return;
+        view = { id: r.id, look: li, ticked: new Set() };
+        changed();
+      };
+      // Another look of this rider, or a new one.
+      const looks = h('div', 'rchips');
+      r.looks.forEach((l, i) => {
+        if (i === li) return;
+        const b = h('button', 'rchip');
+        b.type = 'button';
+        b.append(picture(l.thumb || allPics[i]?.pics[0]?.thumb || null, ''), h('small', null, lookTitle(l, i)));
+        b.addEventListener('click', () => move({ look: i }));
+        looks.append(b);
+      });
+      const nl = h('button', 'rchip new');
+      nl.type = 'button';
+      nl.append(h('span', 'plus', '+'), h('small', null, 'New look'));
+      nl.addEventListener('click', () => move(null));
+      looks.append(nl);
+      bar.append(h('p', 'pick-title', `Another look of ${r.name}`), looks);
+      // Or someone else.
+      bar.append(h('p', 'pick-title', 'Someone else'), riderChips(book.riders.filter((x) => x.id !== r.id), (id) => move({ rider: id })));
+    }
     bar.hidden = false;
   }
 }

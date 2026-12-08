@@ -437,3 +437,28 @@ test('rider profile: looks merge, move, forget, lose pictures, and find their pi
   assert.equal(again.byId(b.id).looks[0].name, 'red');
   assert.equal(again.byId(a.id).looks[0].thumb, 'T0');
 });
+
+test('rider profile: pictures in one look move to a new look, another look or another rider', () => {
+  const book = new RiderBook();
+  const [a, b] = book.nameRiders([group(1, 1, 1, 10, 3), group(2, 2, 2, 10, 50)], 2, 'day1');
+  const A = book.byId(a.id);
+  // Two kits ended up in one look: samples 0-2 are kit 5.
+  A.looks[0].samples.unshift(...group(5, 5, 5, 3, 700).crossings.map(({ col, emb }) => ({ col, emb, sure: false })));
+  const n = A.looks[0].samples.length;
+  assert.equal(book.moveSamples(a.id, 0, A.looks[0].samples.map((_, i) => i), null), null, 'a look keeps one');
+  const to = book.moveSamples(a.id, 0, [0, 1, 2], null, 'K5');
+  assert.deepEqual(to, { rider: a.id, look: 1 });
+  assert.equal(A.looks[0].samples.length, n - 3);
+  assert.equal(A.looks[1].samples.length, 3);
+  assert.equal(A.looks[1].thumb, 'K5');
+  // One of them back into look 1, then two to B (kit 5 is not like B's look: a new look of B).
+  assert.deepEqual(book.moveSamples(a.id, 1, [0], { look: 0 }), { rider: a.id, look: 0 });
+  const B = book.byId(b.id);
+  assert.deepEqual(book.moveSamples(a.id, 1, [0], { rider: b.id }), { rider: b.id, look: 1 });
+  assert.equal(B.looks.length, 2);
+  // To someone new.
+  book.moveSamples(a.id, 0, [0], { rider: null }, 'N');
+  const c = book.riders[book.riders.length - 1];
+  assert.ok(c.id !== a.id && c.id !== b.id && c.looks[0].samples.length === 1 && c.thumb === 'N');
+  assert.equal(book.moveSamples(a.id, 0, [0], { rider: a.id }), null);
+});
