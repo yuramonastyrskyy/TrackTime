@@ -490,7 +490,7 @@ workouts = initWorkouts({
 if (plan) workouts.setPlan(planWorkout(plan));
 
 // ---------- opening pages: workout first, then ride settings, then the camera ----------
-const pg = Object.fromEntries(['home', 'ride', 'homeTag', 'homeModeBtn', 'homeRemoteBack', 'rideRemoteRow', 'rideRemoteText', 'rideRemoteBtn', 'homeNewBtn', 'homeManageBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
+const pg = Object.fromEntries(['home', 'ride', 'homeTag', 'homeModeBtn', 'homeRemoteBack', 'rideRemoteRow', 'rideRemoteText', 'rideRemoteBtn', 'homeNewBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
   'rideRec', 'rideRecRow', 'rideRecNote', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
   .map((id) => [id, $(id)]));
 const cameraOn = () => !!(stream || ncam);
@@ -501,7 +501,7 @@ function showHome() {
   const rem = appMode === 'remote';
   pg.homeModeBtn.hidden = true; // the top-right Record / Remote switch does this now
   pg.homeRemoteBack.hidden = !rem;
-  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone' : 'What are we riding today?');
+  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone.' : 'Pick what to ride, then Record.');
   pg.ride.hidden = true;
   tabPagesOff();
   pg.home.hidden = false;
@@ -536,7 +536,6 @@ function fillRide() {
   setText(pg.rideGoLabel, cameraOn() ? 'Done' : 'Turn on camera');
 }
 pg.homeNewBtn.addEventListener('click', () => workouts.newWorkout());
-pg.homeManageBtn.addEventListener('click', () => workouts.openList());
 pg.rideBack.addEventListener('click', showHome);
 pg.rideCoach.addEventListener('change', () => {
   settings.voice = pg.rideCoach.checked ? 'coach' : 'auto';
@@ -588,7 +587,7 @@ workouts.renderHome();
 // ---------- tab bar (this phone times): Workouts, Sessions, Record, Riders, Settings ----------
 // Shown on the pages before the camera; Record opens Ride settings for the
 // workout picked on the Workouts tab, then the camera.
-const tb = Object.fromEntries(['tabBar', 'tabRecord', 'sessPage', 'reviewPage', 'ridersPage', 'homePicked'].map((id) => [id, $(id)]));
+const tb = Object.fromEntries(['tabBar', 'tabRecord', 'homeRecord', 'homeRecordLabel', 'sessPage', 'reviewPage', 'ridersPage'].map((id) => [id, $(id)]));
 let tab = 'home';
 function tabPagesOff() {
   if (els.settings.open && els.settings.classList.contains('page')) els.settings.close();
@@ -598,8 +597,11 @@ function tabPagesOff() {
 function setTabBar(on, active = tab) {
   tb.tabBar.hidden = !on;
   document.body.classList.toggle('tabs-on', on);
-  if (!on) return;
+  if (!on) { document.body.classList.remove('tab-home'); return; }
   tab = active;
+  // Workouts tab: a wide "Record · name" button stands in for the round one.
+  tb.tabBar.classList.toggle('at-home', active === 'home');
+  document.body.classList.toggle('tab-home', active === 'home');
   const lit = active === 'review' ? 'sessions' : active;
   for (const b of tb.tabBar.querySelectorAll('[data-tab]')) {
     const here = b.dataset.tab === lit;
@@ -636,19 +638,19 @@ tb.tabBar.addEventListener('click', (e) => {
   }
   showTab(b.dataset.tab);
 });
-tb.tabRecord.addEventListener('click', () => {
+function recordTap() {
   if (isActive()) return;
+  workouts.closeAll();
   tabPagesOff();
   showRide();
-});
-/** "Record: 4 × 10 laps" under the workouts, so the middle button says what it starts. */
+}
+tb.tabRecord.addEventListener('click', recordTap);
+tb.homeRecord.addEventListener('click', recordTap);
+/** "Record · Розминка" on the Workouts tab, so the button says what it starts. */
 function renderPicked() {
-  const el = $('homePicked'), on = appMode === 'track';
-  el.hidden = !on;
-  if (!on) return;
-  const b = document.createElement('b');
-  b.textContent = workouts.label();
-  el.replaceChildren('Record rides: ', b);
+  if (!workouts) return;
+  setText($('homeRecordLabel'), `Record · ${workouts.label()}`);
+  $('homeRecord').setAttribute('aria-label', `Record ${workouts.label()}: set up the camera`);
 }
 
 // ---------- modes: this phone times (TrackTime) or controls one (Remote) ----------
@@ -714,17 +716,18 @@ function renderModeSwitch() {
     b.setAttribute('aria-pressed', String(on));
   }
 }
-/** The switch sits in the top row of whichever page is showing (no floating over titles). */
+/**
+ * The switch sits in the title row of the Workouts page, and of the Remote
+ * page in Remote mode (people change mode once a session at most).
+ */
 function placeModeSwitch() {
-  const set = els.settings;
-  const page = set.open && set.classList.contains('page') && !set.classList.contains('over-cam')
-    ? set : [pg.home, $('sessPage'), $('ridersPage'), $('remotePage')].find((p) => !p.hidden);
-  const host = page?.querySelector('.page-head, .sheet-head');
+  const page = [pg.home, $('remotePage')].find((p) => !p.hidden);
+  const host = page?.querySelector('.page-head');
   if (host && modeSwitch.parentElement !== host) host.append(modeSwitch);
 }
 {
   const mo = new MutationObserver(placeModeSwitch);
-  for (const el of [pg.home, $('sessPage'), $('ridersPage'), $('remotePage'), els.settings]) mo.observe(el, { attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
+  for (const el of [pg.home, $('remotePage')]) mo.observe(el, { attributes: true, attributeFilter: ['hidden'] });
 }
 modeSwitch.addEventListener('click', (e) => {
   const b = e.target.closest('[data-mode]');
