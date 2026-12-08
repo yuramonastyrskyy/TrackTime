@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=73">
+  <link rel="stylesheet" href="styles.css?v=74">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -128,7 +128,7 @@
           <section id="rcSummary" class="summary" aria-label="Session summary" hidden>
             <div class="sum-head"><b id="rcSumTitle">This session</b><span id="rcSumMeta"></span></div>
             <div class="stats">
-              <div class="stat"><div class="k">Best</div><div id="rcSumBest" class="v c-good"></div></div>
+              <div class="stat"><div class="k">Best</div><div id="rcSumBest" class="v"></div></div>
               <div class="stat"><div class="k">Average</div><div id="rcSumAvg" class="v"></div></div>
               <div class="stat"><div id="rcSumThirdK" class="k">On target</div><div id="rcSumThird" class="v"></div></div>
             </div>
@@ -236,7 +236,7 @@
         <div id="rvLeaders" class="leaders" aria-label="Lap leaders"></div>
         <div class="btn-row">
           <button id="rvRidersBtn" class="btn sm" type="button">Check riders</button>
-          <button id="rvRidersSave" class="btn sm ghost" type="button" title="Save what the app saw (pictures + features) as a file">Save data</button>
+          <button id="rvRidersSave" class="btn sm ghost dev-only" type="button" title="Save what the app saw (pictures + features) as a file">Save data</button>
         </div>
       </div>
       <div id="rvVideo" role="tabpanel" hidden>
@@ -277,7 +277,7 @@
 
     <header class="hud compact" id="hud" hidden>
       <div class="ops" id="ops">
-        <span id="fps"></span>
+        <span id="fps" class="dev-only"></span>
         <span id="recInfo" class="rec" hidden></span>
         <span id="linkPill" hidden></span>
         <span id="rcPill" hidden></span>
@@ -310,7 +310,7 @@
       <section id="summary" class="summary" aria-label="Session summary" hidden>
         <div class="sum-head"><b id="sumTitle">This session</b><span id="sumMeta"></span></div>
         <div class="stats">
-          <div class="stat"><div class="k">Best</div><div id="sumBest" class="v c-good"></div></div>
+          <div class="stat"><div class="k">Best</div><div id="sumBest" class="v"></div></div>
           <div class="stat"><div class="k">Average</div><div id="sumAvg" class="v"></div></div>
           <div class="stat"><div id="sumThirdK" class="k">On target</div><div id="sumThird" class="v"></div></div>
         </div>
@@ -435,10 +435,10 @@
           <section id="nativeGroup" class="group" aria-labelledby="gCamera" hidden>
             <h3 id="gCamera" class="group-h">Camera (app)</h3>
             <div class="card">
-              <div class="row">
+              <div class="row dev-only">
                 <span class="lbl"><b>Frame rate</b><small id="camRate">–</small></span>
               </div>
-              <label class="row">
+              <label class="row dev-only">
                 <span class="lbl"><b>Slow-motion 120 fps (test)</b><small>Uses the phone's slow-motion mode: a frame every 8 ms instead of 17. Needs good light. Restarts the camera; off goes back to 60. No video recording while it's on.</small></span>
                 <input id="slowmo" class="sw" type="checkbox">
               </label>
@@ -479,14 +479,14 @@
             <h3 id="gFinish" class="group-h">Photo-finish</h3>
             <div class="card">
               <label class="row">
-                <span class="lbl"><b>Camera at 60 fps</b><small>Sharper photo-finish when the phone offers it; the fps pill shows what you get. Record + time always uses 30 fps. Tap a lap to see its picture.</small></span>
+                <span class="lbl"><b>Camera at 60 fps</b><small>Sharper photo-finish when the phone offers it. Record + time always uses 30 fps. Tap a lap to see its picture.</small></span>
                 <input id="fps60" class="sw" type="checkbox" checked>
               </label>
-              <label class="row">
+              <label class="row dev-only">
                 <span class="lbl"><b>Top frame rate (test)</b><small>Asks the camera for the most frames per second it says it can do, in the browser and in the app. Below shows what it offers and what you get. Record + time still uses 30 fps.</small></span>
                 <input id="fpsMax" class="sw" type="checkbox">
               </label>
-              <p id="camInfo" class="row meta" role="status"></p>
+              <p id="camInfo" class="row meta dev-only" role="status"></p>
             </div>
           </section>
 
@@ -561,9 +561,13 @@
           </section>
 
           <section class="group" aria-labelledby="gTesting">
-            <h3 id="gTesting" class="group-h">Testing</h3>
+            <h3 id="gTesting" class="group-h">Developer</h3>
             <div class="card">
               <label class="row">
+                <span class="lbl"><b>Developer options</b><small>Shows test switches, frame rates (the fps line over the camera) and Save data on riders. For tuning at the track; a coach doesn't need them.</small></span>
+                <input id="devMode" class="sw" type="checkbox">
+              </label>
+              <label class="row dev-only">
                 <span class="lbl"><b>Record sound with the video</b><small>Catches the coach calling times. On iPhone this makes the speaker quieter while recording.</small></span>
                 <input id="recordSound" class="sw" type="checkbox">
               </label>
@@ -750,6 +754,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=73"></script>
+  <script type="module" src="js/app.js?v=74"></script>
 </body>
 </html>
