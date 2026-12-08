@@ -1103,3 +1103,83 @@ html.native-cam .tt video { display: none; }
 .tt .set-row .lbl { flex: 1; min-width: 0; }
 .tt .set-row .lbl b { display: block; font-weight: 600; line-height: 1.25; }
 .tt .set-row .lbl small { display: block; font-size: 14px; color: var(--tt-text-2); margin-top: 3px; line-height: 1.35; }
+
+/* ---------- camera screen: after-ride sheet, running workout, ⋯ menu (critique step 4) ---------- */
+/* ⋯ beside the status band; the band keeps the rest of the row */
+.tt .cam-more svg { width: 24px; height: 24px; }
+.tt .status .st-right { flex: none; font-size: .8em; letter-spacing: .02em; text-transform: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tt .status .st-right[hidden], .tt .status .st-steps[hidden] { display: none; }
+.tt .st-stopped { background: var(--tt-surface-1); color: var(--tt-text); box-shadow: inset 0 0 0 2px var(--tt-surface-3); }
+.tt.hc .st-stopped { background: #000; box-shadow: inset 0 0 0 3px #fff; }
+
+/* After Stop the ride is over: the picture dims, the rings are gone, the sheet is the subject. */
+.tt.ride-done .overlay { background: rgba(5, 11, 17, .62); }
+.tt.ride-done .hint { display: none; }
+.tt.ride-done .panel { background: linear-gradient(to top, var(--tt-bg) 0%, var(--tt-bg) 92%, rgba(10,22,34,0) 100%); }
+.tt.ride-done .summary { background: var(--tt-surface-1); }
+.tt.ride-done #sumMeta, .tt.ride-done .wk-card, .tt.ride-done .wk-pick, .tt.ride-done #settingsBtn { display: none; }
+.tt.ride-done .sum-head b { font-size: 22px; font-weight: 800; }
+.tt.ride-done #startBtn { grid-column: 1 / -1; }
+.tt .sum-sub { margin: -4px 0 0; font-size: 14px; line-height: 1.4; color: var(--tt-text-2); }
+.tt .sum-sub[hidden] { display: none; }
+.tt .done-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tt .done-row[hidden], .tt .done-row .btn[hidden], .tt .done-close[hidden] { display: none; }
+.tt .done-row .btn { min-height: var(--tt-hit); background: transparent; box-shadow: inset 0 0 0 2px var(--tt-surface-3); font-size: 16px; }
+.tt .done-row .btn:only-child { grid-column: 1 / -1; }
+/* Send keeps Pacemaker's gold, as an outline: it matters, but Ride again comes first */
+.tt .done-row .btn.send { color: var(--tt-pm-gold); box-shadow: inset 0 0 0 2px var(--tt-pm-gold); }
+.tt .done-row .btn.send.busy { color: var(--tt-text-2); box-shadow: inset 0 0 0 2px var(--tt-surface-3); }
+.tt .done-row .btn.send.done { color: var(--tt-text-2); box-shadow: inset 0 0 0 2px var(--tt-surface-3); }
+.tt .done-close { align-self: center; padding: 0 20px; }
+
+/* Free ride timing: Stop takes the row (Settings is in ⋯) */
+.tt .actions.timing { grid-template-columns: minmax(0, 1fr); }
+.tt .actions.timing #settingsBtn { display: none; }
+
+/* Running workout: the real target big, the coach's shorthand small; a progress bar for the block */
+.tt #wkStrip .plan-top { display: none; } /* "Block 1 of 3" is in the status band */
+.tt .wk-strip .plan-line { font-size: 15px; font-weight: 600; color: var(--tt-text-2); }
+.tt .wk-strip .plan-target small { font-size: 16px; color: var(--tt-text-2); }
+.tt .wk-prog { height: 6px; border-radius: 3px; background: var(--tt-bg); overflow: hidden; margin-right: 6px; }
+.tt .wk-prog i { display: block; height: 100%; width: 0; background: var(--tt-text-2); border-radius: 3px; }
+.tt .wk-foot .wk-next { margin-left: 0; flex: 1; }
+.tt .wk-foot .wk-tot { flex: none; }
+/* Pause and Finish are the two big buttons; Skip block and Mute are text buttons under them */
+.tt .wk-ctl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.tt .wk-ctl .btn.big { min-height: var(--tt-hit-main); flex-direction: row; gap: 10px; font-size: 20px; }
+.tt .wk-ctl .btn.big svg { width: 24px; height: 24px; }
+.tt .wk-ctl .btn.minor { min-height: var(--tt-hit-min); flex-direction: row; gap: 8px; background: transparent; color: var(--tt-text-2); font-size: 16px; }
+.tt .wk-ctl .btn.minor svg { width: 18px; height: 18px; }
+.tt .wk-ctl .btn.minor.on { background: transparent; color: var(--tt-amber); }
+.tt .wk-ctl .btn.minor:disabled { opacity: .4; }
+.tt .wk-ctl .btn.big.armed { font-size: 18px; }
+/* Fix last: one button at the end of the lap row (change the time or remove the lap) */
+.tt .undo.fix { order: 2; width: 84px; }
+.tt .undo[hidden] { display: none; }
+.tt .danger-text { color: var(--tt-red-text); }
+.tt .danger-text.armed { color: #fff; background: var(--tt-red-fill); border-radius: var(--tt-r-md); }
+
+/* ⋯ menu */
+.tt .cam-menu .set-row[hidden] { display: none; }
+.tt .cam-menu .set-row:disabled { opacity: .45; }
+.tt .cam-menu .set-row.danger b { color: var(--tt-red-text); }
+.tt .cam-menu .set-row.danger.armed { background: var(--tt-red-fill); }
+.tt .cam-menu .set-row.danger.armed b, .tt .cam-menu .set-row.danger.armed small { color: #fff; }
+.tt #menuClose[hidden] { display: none; }
+
+@media (orientation: landscape) {
+  /* the right column gets wider for the after-ride sheet and the workout controls */
+  .tt .panel { width: 400px; }
+  .tt.ride-done .bars { height: 32px; }
+  .tt.ride-done .panel { justify-content: flex-start; }
+}
+.tt .status .st-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (orientation: landscape) {
+  .tt .status { gap: 8px; padding: 6px 10px; }
+  .tt .status .st-right { font-size: .62em; }
+}
+@media (orientation: landscape) {
+  /* the band is narrow here: after a ride the laps and time sit on the sheet instead */
+  .tt .status.st-stopped .st-right { display: none; }
+  .tt.ride-done #sumMeta { display: inline; }
+}

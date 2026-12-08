@@ -16,9 +16,9 @@ import {
 import { workoutFromPlan, unrollWorkout } from './workout.js';
 import { runWorkout, crossingEvents, fastTargetMs } from './workoutEngine.js';
 import { VoiceQueue, WORKOUT_CLIPS } from './workoutVoice.js';
-import { initWorkouts, renderStrip, renderIntervals, lapResults, intervalLine } from './workoutView.js';
+import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines } from './workoutView.js';
 import { initLists, openRecordings, resetSendBtn, formatDuration } from './lists.js';
-import { initSessions, openSessions, refreshReview } from './sessionsView.js';
+import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
 import { initRidersBook, renderRidersBook } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, base64Bytes } from './nativeCamera.js';
 import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved } from './riders.js';
@@ -34,7 +34,8 @@ const els = {
   video: $('video'), overlay: $('overlay'),
   cameraError: $('cameraError'), cameraErrorTitle: $('cameraErrorTitle'), cameraErrorText: $('cameraErrorText'),
   hud: $('hud'), panel: $('panel'), fps: $('fps'),
-  status: $('status'), statusLabel: $('statusLabel'), statusIcon: $('statusIcon'), statusSteps: $('statusSteps'),
+  status: $('status'), statusLabel: $('statusLabel'), statusIcon: $('statusIcon'), statusSteps: $('statusSteps'), statusRight: $('statusRight'),
+  sumSub: $('sumSub'), doneRow: $('doneRow'), doneClose: $('doneClose'), reviewBtn: $('reviewBtn'), camMore: $('camMore'), camMenu: $('camMenu'),
   setupHint: $('setupHint'), lastLap: $('lastLap'), lapTag: $('lapTag'), lapInfo: $('lapInfo'),
   lapStrip: $('lapStrip'), laps: $('laps'), undoBtn: $('undoBtn'), undoLabel: $('undoLabel'), undoSub: $('undoSub'),
   actions: $('actions'), startBtn: $('startBtn'), settingsBtn: $('settingsBtn'), settings: $('settings'),
@@ -354,7 +355,7 @@ els.planClose.addEventListener('click', () => {
 // plus the lap counter's crossings are replayed into a snapshot on every tick
 // and crossing, so Undo and Edit last lap simply change the list.
 const wkEls = Object.fromEntries(['wkStrip', 'wkHead', 'wkMute', 'wkSwatch', 'wkWhere', 'wkTarget', 'wkTargetV', 'wkTargetS',
-  'wkLeft', 'wkLeftSub', 'wkTotal', 'wkLaps', 'wkNext', 'wkCtl', 'wkPause', 'wkPauseIcon', 'wkPauseLabel', 'wkSkip', 'wkSkipLabel',
+  'wkLeft', 'wkLeftSub', 'wkTotal', 'wkNext', 'wkProg', 'wkCtl', 'wkPause', 'wkPauseIcon', 'wkPauseLabel', 'wkSkip', 'wkSkipLabel',
   'wkMuteBtn', 'wkMuteIcon', 'wkMuteLabel', 'wkFinish', 'wkFinishLabel', 'editLapBtn', 'sumIntervals'].map((id) => [id, $(id)]));
 function localStore() { try { localStorage.getItem('tracktime.probe'); return localStorage; } catch { return null; } }
 /** A Pacemaker plan as a workout, or null when it cannot be one. */
@@ -403,7 +404,7 @@ function wkTick() {
   wk.snap = snap;
   renderStrip(wkEls, snap, wk.run, { muted: wk.muted });
   renderWkCtl();
-  if (state === 'timing') setText(els.statusLabel, snap.state === 'paused' ? 'Paused' : 'Workout');
+  renderStatus();
   wk.voice.sync(snap, wk.run, { muted: wk.muted, paused: snap.state === 'paused' });
   if (moved) boardShowLast(); // the riding line may have changed
   if (snap.state === 'completed' && !wk.stopping) {
@@ -420,7 +421,7 @@ function renderWkCtl() {
   setText(wkEls.wkPauseLabel, paused ? 'Resume' : 'Pause');
   const lastBlock = snap && snap.interval.index >= snap.interval.total - 1;
   wkEls.wkSkip.disabled = paused || !snap || snap.state !== 'running' || lastBlock || snap.interval.skipRequested;
-  setText(wkEls.wkSkipLabel, snap?.interval.skipRequested ? 'Skipping' : 'Skip');
+  setText(wkEls.wkSkipLabel, snap?.interval.skipRequested ? 'Skipping' : 'Skip block');
   wkEls.wkMuteBtn.classList.toggle('on', wk.muted);
   wkEls.wkMuteIcon.setAttribute('href', wk.muted ? '#i-mute' : '#i-speaker');
   setText(wkEls.wkMuteLabel, wk.muted ? 'Unmute' : 'Mute');
@@ -453,7 +454,7 @@ wkEls.wkFinish.addEventListener('click', () => {
 wkEls.editLapBtn.addEventListener('click', () => {
   const last = counter.laps[counter.laps.length - 1];
   if (!last || !wkLive()) return;
-  workouts.openLapEdit(last, (ms) => {
+  workouts.openLapEdit(last, () => { undoLastLap(); }, (ms) => {
     const r = counter.editLast(ms, nowDet());
     if (!r) return false;
     if (session) { sessionEdit(session, r.lap, r.ms, frameEpoch(r.at)); persistSession(); }
@@ -578,7 +579,8 @@ function recBlocked() {
 const recordsRide = () => !!settings.rideRecord && !recBlocked();
 function renderStartLabel() {
   if (isActive()) return;
-  els.startLabel.textContent = recordsRide() ? 'Start + record' : 'Start timing';
+  const again = rideDone();
+  els.startLabel.textContent = again ? (recordsRide() ? 'Ride again + record' : 'Ride again') : recordsRide() ? 'Start + record' : 'Start timing';
   els.startIcon.setAttribute('href', recordsRide() ? '#i-dot' : '#i-play');
   els.startBtn.classList.toggle('records', recordsRide());
 }
@@ -999,16 +1001,11 @@ const STATUS = {
 };
 function setState(s) {
   state = s;
-  const st = STATUS[s] || STATUS.setup;
-  els.status.className = `status ${st.cls}`;
-  els.status.dataset.state = s;
-  els.statusLabel.textContent = st.label;
-  els.statusIcon.setAttribute('href', `#${st.icon}`);
-  [...els.statusSteps.children].forEach((i, k) => i.classList.toggle('on', k < st.step));
+  renderStatus();
   const active = isActive();
   if (active) leavePagesForTiming();
   disarm(els.startBtn, () => {});
-  els.startLabel.textContent = active ? (recorder ? 'Stop recording' : 'Stop') : recordsRide() ? 'Start + record' : 'Start timing';
+  els.startLabel.textContent = active ? (recorder ? 'Stop recording' : 'Stop') : '';
   els.startIcon.setAttribute('href', active ? '#i-stop' : '#i-play');
   els.startBtn.classList.remove('records');
   els.startBtn.className = active ? 'btn main stop' : 'btn main primary full';
@@ -1016,9 +1013,9 @@ function setState(s) {
   els.recBtn.hidden = true; // Record video in Ride settings decides; Start runs Record + time
   if (!active) renderStartLabel();
   $('camClose').hidden = active;
+  if (active && els.camMenu.open) els.camMenu.close();
   els.settingsBtn.className = active ? 'btn main icon ghost' : 'btn ghost';
   els.markBtn.hidden = !(active && recorder);
-  els.sendBtn.hidden = active || !lastSession?.laps.length;
   if (active) { els.sendNote.hidden = true; els.summary.hidden = true; }
   renderWorkoutSetup();
   if (s === 'timing' && wkLive()) wkTick();
@@ -1027,6 +1024,43 @@ function setState(s) {
   drawOverlay();
 }
 const isActive = () => state === 'learning' || state === 'armed' || state === 'timing';
+/** After Stop: the summary is the screen's subject, the set-up rings hide. */
+const rideDone = () => state === 'setup' && !els.summary.hidden;
+/** The status band: the state, or Stopped after a ride; the workout's block or the ride's laps on the right. */
+function renderStatus() {
+  const done = rideDone();
+  const st = done ? { label: 'Stopped', cls: 'st-stopped', icon: 'i-stop', step: 0 } : STATUS[state] || STATUS.setup;
+  let label = st.label, right = '';
+  if (done) right = els.sumMeta.textContent;
+  else if (state === 'timing' && wkLive() && wk.snap) {
+    label = wk.snap.state === 'paused' ? 'Paused' : 'Workout';
+    const si = wk.snap.interval, iv = wk.run.intervals[si.index];
+    right = wk.snap.state === 'completed' ? 'Done' : iv?.round ? `Round ${iv.round} of ${iv.rounds}` : `Block ${si.index + 1} of ${si.total}`;
+  }
+  const cls = `status ${st.cls}`;
+  if (els.status.className !== cls) els.status.className = cls;
+  els.status.dataset.state = done ? 'done' : state;
+  setText(els.statusLabel, label);
+  if (els.statusIcon.getAttribute('href') !== `#${st.icon}`) els.statusIcon.setAttribute('href', `#${st.icon}`);
+  [...els.statusSteps.children].forEach((i, k) => i.classList.toggle('on', k < st.step));
+  els.statusSteps.hidden = !!right || done;
+  els.statusRight.hidden = !right;
+  setText(els.statusRight, right);
+}
+let wasDone = false;
+/** The after-ride sheet: Ride again first, then Review laps and Send, then Close camera. */
+function renderDone() {
+  const done = rideDone();
+  document.body.classList.toggle('ride-done', done);
+  els.doneRow.hidden = !done;
+  els.doneClose.hidden = !done;
+  els.reviewBtn.hidden = !lastSession;
+  els.sendBtn.hidden = !lastSession?.laps.length;
+  if (!done) els.sendNote.hidden = true;
+  renderStartLabel();
+  renderStatus();
+  if (done !== wasDone) { wasDone = done; drawOverlay(); }
+}
 /** Timing started (here or from the coach's phone): the camera screen comes to the front. */
 function leavePagesForTiming() {
   const bar = $('tabBar');
@@ -1045,6 +1079,7 @@ function renderLayout() {
   // The lap row (Undo + chips) appears with the first lap.
   els.lapStrip.hidden = !els.summary.hidden || !counter.laps.length;
   els.planStrip.hidden = !planShown();
+  renderDone();
 }
 
 // ---------- camera ----------
@@ -1256,6 +1291,10 @@ function stopCamera() {
     els.video.hidden = true;
   }
   if (els.settings.open) els.settings.close();
+  // The ride ends with the camera: it is kept in Sessions, and the next camera starts clean.
+  els.summary.hidden = true;
+  counter.reset();
+  renderLaps();
   els.hud.hidden = true;
   els.panel.hidden = true;
   showHome();
@@ -1586,9 +1625,11 @@ function renderSummary() {
   const results = lapBands();
   const s = summarize(laps, results);
   const total = laps.reduce((n, l) => n + l.ms, 0);
-  els.sumTitle.textContent = wk ? wk.def.name : plan ? plan.name : 'This session';
-  wkEls.sumIntervals.hidden = !wk;
-  if (wk) renderIntervals(wkEls.sumIntervals, wk.snap ?? wkSnap(), wk.run);
+  const snap = wk ? wk.snap ?? wkSnap() : null;
+  els.sumTitle.textContent = wk ? `${wk.def.name} ${snap.state === 'completed' ? 'done' : 'stopped'}` : plan ? plan.name : 'Free ride';
+  wkEls.sumIntervals.hidden = true; // the full block table is in the session review
+  els.sumSub.hidden = !wk;
+  if (wk) els.sumSub.textContent = blockLines(snap, wk.run).join(' · ');
   els.sumMeta.textContent = `${s.count} ${s.count === 1 ? 'lap' : 'laps'} · ${formatDuration(total)}`;
   setStat(els.sumBest, s.best === null ? '–' : formatLap(s.best, dec), '');
   setStat(els.sumAvg, s.average === null ? '–' : formatLap(s.average, dec), '');
@@ -1605,6 +1646,7 @@ function renderSummary() {
     return i;
   }));
   ridersView.renderSummary(lastSession, riderWaiting ? 'Looking at the riders…' : null);
+  renderDone();
 }
 function setStat(el, value, unit) {
   el.textContent = value;
@@ -1853,6 +1895,10 @@ els.undoBtn.addEventListener('click', () => {
   }, resetUndo);
   if (!second) return;
   resetUndo();
+  undoLastLap();
+});
+/** Takes back the last crossing (Undo, or Remove this lap on Fix last). */
+function undoLastLap() {
   const undone = counter.undoLast();
   if (undone?.restart) {
     // The crossing after a pause: it is waited for again.
@@ -1874,8 +1920,17 @@ els.undoBtn.addEventListener('click', () => {
   boardShowLast();
   renderLaps();
   if (!els.summary.hidden) renderSummary();
-});
+}
 
+/** The target a workout lap was checked against ("24.0", "23.5–24.5"), or ''. */
+function againstText(lap) {
+  const w = wkSnap().laps.find((l) => l.at === lap.at);
+  if (!w?.check) return '';
+  if (w.check.targetMs) return formatLap(w.check.targetMs, 1);
+  const iv = wk.run.intervals[w.interval];
+  if (iv?.rangeMs) return `${formatLap(iv.rangeMs[0], 1)}–${formatLap(iv.rangeMs[1], 1)}`;
+  return iv?.targetMs ? formatLap(iv.targetMs, 1) : '';
+}
 const MAX_CHIPS = 12; // more never fit on the row
 function renderLaps() {
   const laps = counter.laps;
@@ -1884,7 +1939,9 @@ function renderLaps() {
   if (!laps.length) disarm(els.undoBtn, resetUndo);
   const results = lapBands();
   renderLayout();
+  // A workout fixes the last lap from one button on the right (change it or remove it); Undo stays for the rest.
   wkEls.editLapBtn.hidden = !wkLive() || !laps.length || lastIsRestart();
+  els.undoBtn.hidden = !wkEls.editLapBtn.hidden;
   if (!laps.length) {
     els.lastLap.className = `lastlap empty${dec === 2 ? ' dp2' : ''}`;
     els.lastLap.textContent = '--.-';
@@ -1907,7 +1964,10 @@ function renderLaps() {
   if (tag) { els.lapTag.className = `tag b-${tag.band}`; els.lapTag.textContent = tag.text; }
   const prev = laps[laps.length - 2];
   const delta = prev ? ` · ${last.ms <= prev.ms ? '−' : '+'}${(Math.abs(last.ms - prev.ms) / 1000).toFixed(dec)}` : '';
-  els.lapInfo.textContent = `Lap ${last.lap} · best ${formatLap(best, dec)}${lastResult?.break ? ' · break' : delta}`;
+  // In a workout the line says what the lap was measured against.
+  const against = wk ? againstText(last) : '';
+  els.lapInfo.textContent = against ? `Lap ${last.lap} · against ${against} · best ${formatLap(best, dec)}`
+    : `Lap ${last.lap} · best ${formatLap(best, dec)}${lastResult?.break ? ' · break' : delta}`;
   els.laps.replaceChildren(...laps.slice(-MAX_CHIPS).reverse().map((l, k) => {
     const li = document.createElement('li');
     const r = results[l.lap - 1];
@@ -1950,7 +2010,7 @@ function drawOverlay() {
   }
   octx.setTransform(dpr, 0, 0, dpr, 0, 0);
   octx.clearRect(0, 0, W, H);
-  if (state === 'off') return;
+  if (state === 'off' || rideDone()) return;
   const r = contentRect();
   const a = toScreen(settings.line.top, r), b = toScreen(settings.line.inner, r);
   const dx = b.x - a.x, dy = b.y - a.y;
@@ -2092,7 +2152,7 @@ const chips = { top: null, inner: null };
 let dragging = null, grab = { x: 0, y: 0 };
 const onChip = (c, pt) => c && pt.x > c.x - 8 && pt.x < c.x + c.w + 8 && pt.y > c.y - 10 && pt.y < c.y + c.h + 10;
 els.overlay.addEventListener('pointerdown', (e) => {
-  if (state !== 'setup') return;
+  if (state !== 'setup' || rideDone()) return;
   const r = contentRect();
   const pt = { x: e.offsetX, y: e.offsetY };
   // Rings first (closest wins), then the labels.
@@ -2165,7 +2225,6 @@ function openSettings({ page = false, back = null } = {}) {
   settingsBackTo = back;
   showSettingsGroup(null);
   if (native) fillCamera();
-  els.copyNote.hidden = true;
   if (els.settings.open) els.settings.close();
   // From the camera it is the same page as the Settings tab, over the camera (modal, no tab bar).
   const overCamera = back === 'camera';
@@ -2351,17 +2410,43 @@ els.testVoiceBtn.addEventListener('click', async () => {
   const text = formatLap(ms, voiceDecimals());
   announcer.sayLap(text);
 });
+// ---------- camera ⋯ menu: settings, lap times, markers, close ----------
+/** Leaves the after-ride sheet for Set up, so the rings can be dragged. */
+function showMarkers() {
+  els.summary.hidden = true;
+  renderLaps();
+  drawOverlay();
+}
+function openCamMenu() {
+  const active = isActive(), laps = counter.laps.length;
+  $('markersBtn').hidden = active || !rideDone();
+  els.resetMarkersBtn.hidden = active;
+  els.clearBtn.hidden = !laps;
+  els.copyBtn.disabled = !laps;
+  els.copyNote.textContent = laps ? `${laps} ${laps === 1 ? 'lap' : 'laps'}, to paste in a message` : 'No laps yet';
+  $('menuClose').hidden = active || !!recorder;
+  resetClear();
+  els.camMenu.showModal();
+}
+els.camMore.addEventListener('click', openCamMenu);
+$('menuSettings').addEventListener('click', () => { els.camMenu.close(); openSettings({ back: 'camera' }); });
+$('menuClose').addEventListener('click', () => { els.camMenu.close(); stopCamera(); });
+$('markersBtn').addEventListener('click', () => { els.camMenu.close(); showMarkers(); });
 els.resetMarkersBtn.addEventListener('click', () => {
-  settings.line = structuredClone(DEFAULT_LINE); save(); drawOverlay();
+  settings.line = structuredClone(DEFAULT_LINE); save();
+  els.camMenu.close();
+  if (rideDone()) showMarkers(); else drawOverlay();
+  showToast('Markers back in the middle: drag them onto the line', 'info');
 });
-const resetClear = () => { els.clearBtn.classList.remove('armed'); els.clearBtn.textContent = 'Clear laps'; };
+const resetClear = () => { els.clearBtn.classList.remove('armed'); $('clearLabel').textContent = 'Clear laps'; };
 els.clearBtn.addEventListener('click', () => {
   const second = arm(els.clearBtn, () => {
     els.clearBtn.classList.add('armed');
-    els.clearBtn.textContent = 'Tap again to clear';
+    $('clearLabel').textContent = 'Tap again to clear';
   }, resetClear);
   if (!second) return;
   resetClear();
+  els.camMenu.close();
   recorder?.log('clear');
   counter.reset();
   boardShowLast();
@@ -2381,13 +2466,19 @@ els.copyBtn.addEventListener('click', async () => {
   const text = [`TrackTime, ${date}`, ...counter.laps.map((l) => `Lap ${l.lap}: ${formatLap(l.ms, dec)}`)].join('\n');
   try {
     await navigator.clipboard.writeText(text);
-    els.copyNote.textContent = counter.laps.length ? 'Lap times copied.' : 'No laps yet.';
-    els.copyNote.className = counter.laps.length ? 'note ok' : 'note';
+    els.camMenu.close();
+    showToast('Lap times copied');
   } catch {
-    els.copyNote.textContent = text;
+    els.copyNote.textContent = 'This browser would not copy: Sessions can share them';
   }
-  els.copyNote.hidden = false;
 });
+// After-ride sheet: Review laps opens this session in Sessions (the camera closes); Close camera.
+els.reviewBtn.addEventListener('click', () => {
+  const id = lastSession?.id;
+  stopCamera();
+  if (id) openSessionReview(id);
+});
+els.doneClose.addEventListener('click', stopCamera);
 
 // ---------- keep the screen on ----------
 async function requestWakeLock() {

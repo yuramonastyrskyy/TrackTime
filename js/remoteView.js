@@ -18,7 +18,7 @@ const IDS = ['remotePage', 'rcBack', 'rcHead', 'rcTitle', 'rcLive', 'rcLiveText'
   'rcMuteBtn', 'rcMuteIcon', 'rcMuteLabel', 'rcFinish', 'rcFinishLabel', 'rcStopBtn', 'rcStopLabel', 'rcOther'];
 // renderStrip (js/workoutView.js) takes the strip's elements by their app names.
 const STRIP = { wkHead: 'rcHeadB', wkMute: 'rcMute', wkSwatch: 'rcSwatch', wkWhere: 'rcWhere', wkTarget: 'rcTarget', wkTargetV: 'rcTargetV', wkTargetS: 'rcTargetS',
-  wkLeft: 'rcLeft', wkLeftSub: 'rcLeftSub', wkTotal: 'rcTotal', wkLaps: 'rcLapsN', wkNext: 'rcNext' };
+  wkLeft: 'rcLeft', wkLeftSub: 'rcLeftSub', wkTotal: 'rcTotal', wkNext: 'rcNext', wkProg: 'rcProg' };
 const SAYS = { start: 'Start', stop: 'Stop', pause: 'Pause', resume: 'Resume', skip: 'Skip', mute: 'Mute', workout: 'Workout', voice: 'Voice', record: 'Record', send: 'Send' };
 const MODE = { off: 'Camera off', setup: 'Set up', learning: 'Keep the line clear', armed: 'Waiting for first rider', timing: 'Timing' };
 const MAX_LAPS = 40;
@@ -270,7 +270,7 @@ export function initRemote(ctx) {
       setText(e.rcPauseLabel, pw ? 'Sending…' : paused ? 'Resume' : 'Pause');
       const lastBlock = snap && snap.interval.index >= snap.interval.total - 1;
       e.rcSkip.disabled = paused || !snap || snap.state !== 'running' || lastBlock || snap.interval.skipRequested;
-      busy(e.rcSkip, 'skip', snap?.interval.skipRequested ? 'Skipping' : 'Skip', e.rcSkipLabel);
+      busy(e.rcSkip, 'skip', snap?.interval.skipRequested ? 'Skipping' : 'Skip block', e.rcSkipLabel);
       e.rcMuteBtn.classList.toggle('on', !!st.wk.muted);
       e.rcMuteIcon.setAttribute('href', st.wk.muted ? '#i-mute' : '#i-speaker');
       busy(e.rcMuteBtn, 'mute', st.wk.muted ? 'Unmute' : 'Mute', e.rcMuteLabel);

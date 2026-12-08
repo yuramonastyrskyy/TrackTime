@@ -245,7 +245,7 @@ export function initWorkouts(ctx) {
     edit: $('wkEdit'), editName: $('wkName'), blocks: $('wkBlocks'), sumMeta: $('wkSumMeta'),
     sumChart: $('wkSumChart'), editErr: $('wkErr'), saveBtn: $('wkSaveBtn'), addRow: $('wkAddRow'), dragHint: $('wkDragHint'),
     rideBtn: $('wkRideBtn'), saveNewBtn: $('wkSaveNewBtn'),
-    lapEdit: $('lapEdit'), lapEditTitle: $('lapEditTitle'), lapEditVal: $('lapEditVal'), lapEditWas: $('lapEditWas'), lapEditSave: $('lapEditSave'),
+    lapEdit: $('lapEdit'), lapEditTitle: $('lapEditTitle'), lapEditVal: $('lapEditVal'), lapEditWas: $('lapEditWas'), lapEditSave: $('lapEditSave'), lapEditUndo: $('lapEditUndo'),
     lapEditDown: $('lapEditDown'), lapEditUp: $('lapEditUp'),
   };
   const storage = ctx.storage ?? null;
@@ -739,9 +739,11 @@ export function initWorkouts(ctx) {
 
   // ----- Edit last lap -----
   let lapEditing = null;
-  function openLapEdit(lap, onSave) {
-    lapEditing = { lap, ms: Math.round(lap.ms / 100) * 100, onSave };
-    els.lapEditTitle.textContent = `Edit lap ${lap.lap}`;
+  function openLapEdit(lap, onRemove, onSave) {
+    lapEditing = { lap, ms: Math.round(lap.ms / 100) * 100, onSave, onRemove };
+    els.lapEditTitle.textContent = `Fix lap ${lap.lap}`;
+    els.lapEditUndo.hidden = !onRemove;
+    resetRemove();
     els.lapEditWas.textContent = `Was ${formatTenths(lap.ms)} · steps of 0.1 s · the next lap is timed from here`;
     showLapEdit();
     els.lapEdit.showModal();
@@ -755,6 +757,14 @@ export function initWorkouts(ctx) {
   els.lapEditVal.addEventListener('input', () => {
     const ms = msOf(els.lapEditVal.value);
     if (ms !== null && ms > 0) { lapEditing.ms = ms; els.lapEditSave.textContent = `Save ${sec(ms)}`; }
+  });
+  const resetRemove = () => { els.lapEditUndo.classList.remove('armed'); els.lapEditUndo.textContent = 'Remove this lap'; };
+  els.lapEditUndo.addEventListener('click', () => {
+    const second = ctx.arm(els.lapEditUndo, () => { els.lapEditUndo.classList.add('armed'); els.lapEditUndo.textContent = 'Tap again to remove it'; }, resetRemove);
+    if (!second) return;
+    resetRemove();
+    els.lapEdit.close();
+    lapEditing?.onRemove?.();
   });
   els.lapEditSave.addEventListener('click', (e) => {
     e.preventDefault();
@@ -814,13 +824,17 @@ export function renderStrip(els, snap, run, { muted = false } = {}) {
   setText(els.wkHead, head);
   setText(els.wkMute, muted ? '🔇 muted' : '🔊');
   els.wkSwatch.className = `wk-sw sw-${iv.kind === 'rest' ? 'rest' : iv.position ?? 'none'}`;
-  setText(els.wkWhere, iv.kind === 'rest' ? 'Rest' : positionLabel(iv.position) || 'Anywhere');
+  // The real target is the big number; the coach's shorthand ("4.0") stays, small and in quotes.
+  const how = iv.kind === 'rest' ? '' : iv.type === 'progressive' ? 'build-up' : si.rangeMs ? 'range' : si.targetMs !== null ? 'hold' : '';
+  setText(els.wkWhere, iv.kind === 'rest' ? 'Rest' : [positionLabel(iv.position) || 'Anywhere', how].filter(Boolean).join(' · '));
   let target = '', sub = '';
+  const quote = si.targetMs !== null ? `"${shorthand(si.targetMs)}"` : '';
   if (iv.kind === 'rest') { target = 'Easy'; }
-  else if (iv.type === 'progressive') target = 'Speeding up';
+  else if (iv.type === 'progressive') { target = 'Speeding up'; sub = `${sec(iv.fromMs)} → ${sec(iv.toMs)} s`; }
+  else if (si.rangeMs) { target = `${sec(si.rangeMs[0])}–${sec(si.rangeMs[1])} s`; sub = quote; }
   else if (si.targetMs !== null) {
-    target = shorthand(si.targetMs);
-    sub = si.rangeMs ? `· ${sec(si.rangeMs[0])}–${sec(si.rangeMs[1])} s` : `· ${formatTenths(si.targetMs)} s${si.toleranceMs !== null ? ` ±${sec(si.toleranceMs)}` : ''}`;
+    target = `${formatTenths(si.targetMs)} s`;
+    sub = [si.toleranceMs !== null ? `±${sec(si.toleranceMs)}` : '', quote].filter(Boolean).join(' · ');
   }
   els.wkTarget.classList.toggle('word', iv.kind === 'rest' || iv.type === 'progressive');
   setText(els.wkTargetV, target);
@@ -834,7 +848,17 @@ export function renderStrip(els, snap, run, { muted = false } = {}) {
     setText(els.wkLeftSub, s);
   }
   setText(els.wkTotal, clock(snap.activeMs));
-  setText(els.wkLaps, String(snap.laps.length));
+  if (els.wkProg) {
+    // How much of the block is done: a shape for "9:57 left".
+    let f = 0;
+    if (snap.state === 'completed') f = 1;
+    else if (snap.state !== 'waiting') {
+      if (si.remainingLaps !== null && iv.laps) f = 1 - si.remainingLaps / iv.laps;
+      else if (si.remainingMs !== null && iv.durationMs) f = 1 - si.remainingMs / iv.durationMs;
+    }
+    const w = `${Math.round(Math.min(1, Math.max(0, f)) * 1000) / 10}%`;
+    if (els.wkProg.style.width !== w) els.wkProg.style.width = w;
+  }
   const next = snap.next ? run.intervals[snap.next.index] : null;
   setText(els.wkNext, next ? `Next: ${intervalLine(next)}` : 'Last block');
 }
@@ -861,4 +885,28 @@ export function renderIntervals(container, snap, run) {
     return row;
   });
   container.replaceChildren(...rows);
+}
+
+/**
+ * One short line per block for the after-ride sheet ("Block 1: 7 of 8 on
+ * target"); the full table is in the session review. Rests are left out.
+ */
+export function blockLines(snap, run) {
+  const out = [];
+  for (const x of snap.intervals) {
+    const iv = run.intervals[x.index];
+    if (iv.kind === 'rest') continue;
+    const name = iv.round ? `Round ${iv.round}, block ${iv.inRound}` : `Block ${x.index + 1}`;
+    const laps = snap.laps.filter((l) => l.interval === x.index);
+    const checked = laps.filter((l) => l.check && !l.check.quiet);
+    let what;
+    if (x.status === 'not started') what = 'not started';
+    else if (x.status === 'skipped' && !laps.length) what = 'skipped';
+    else if (checked.length) what = `${checked.filter((l) => l.check.ok).length} of ${checked.length} on target`;
+    else if (iv.type === 'progressive') what = x.status === 'done' ? 'build-up done' : `build-up, ${laps.length} ${laps.length === 1 ? 'lap' : 'laps'}`;
+    else what = `${laps.length} ${laps.length === 1 ? 'lap' : 'laps'}`;
+    if ((x.status === 'partial' || x.status === 'current') && x.status !== 'not started') what += ' (stopped early)';
+    out.push(`${name}: ${what}`);
+  }
+  return out;
 }
