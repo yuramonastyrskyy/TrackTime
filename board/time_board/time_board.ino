@@ -11,6 +11,11 @@
 // "o|24.6" orange (slow), "r|25.4" red (too slow), "p|22.9" purple (fast),
 // "w|..." white, "a|" or no prefix: amber. Optional riding line at the end:
 // "g|23.8|b" adds a bar on the right edge: r red, b blue, y yellow.
+// SHORT_TIME (on by default) shows only the last digit of the seconds and the
+// tenths: "20.9" shows as "0.9", "1:02.3" as "2.3", in bigger, wider-spaced digits.
+// Waiting screen: NAP_S seconds after a lap time (when the next lap can come)
+// the time gives way to a waiting screen (WAIT_STYLE), so the next time lands
+// on a fresh screen instead of replacing the old one.
 
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <BLEDevice.h>
@@ -34,6 +39,15 @@ const bool DEMO = false;
 // sideways or dots go missing here too, the cause is the wires/clock, not the
 // drawing code. Set true, upload, look, set back to false.
 const bool LINE_TEST = false;
+
+// Short time: show only the last digit of the seconds + tenths ("20.9" -> "0.9").
+// Laps run 16-27 s, so the riders know the tens. false = the whole time.
+const bool SHORT_TIME = true;
+
+// Waiting screen after the lap ignore time (NAP_S) has passed since a time:
+// 0 off (old time stays), 1 three dots lighting up in turn, 2 the old time
+// dimmed, 3 a short bar sliding left and right, 4 blank.
+const int WAIT_STYLE = 1;
 
 const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|1:02.3", "p|9.9", "--"};
 
@@ -67,18 +81,26 @@ uint16_t colorFor(char c) {
   }
 }
 
+uint16_t dim565(uint16_t c, int pct) {
+  int r = ((c >> 11) & 31) * pct / 100, g = ((c >> 5) & 63) * pct / 100, b = (c & 31) * pct / 100;
+  return (r << 11) | (g << 5) | b;
+}
+
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 char pending[16] = "--";
 volatile bool dirty = true;
 volatile bool connected = false;
 volatile uint32_t lastTextMs = 0;     // when TrackTime last sent a time
+char shown[16] = "";                  // what drawTime last showed
+bool shownIsTime = false;             // ...and it was a lap time, not "--"
+bool waiting = false;                 // waiting screen is up
 volatile uint32_t linkChangeMs = 0;   // when the link last connected or dropped
 bool shownConnected = false;
 
 // ---------- big 7-segment style digits ----------
 // Segment bits: a=top b=top-right c=bottom-right d=bottom e=bottom-left f=top-left g=middle
 const uint8_t SEG[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
-const int TOP = 1, H = 30, GAP = 2;
+const int TOP = 1, H = 30;
 
 int charWidth(char ch, int w, int t) {
   if (ch >= '0' && ch <= '9') return w;
@@ -98,12 +120,21 @@ void drawDigit(int x, uint8_t bits, int w, int t) {
   if (bits & 0x40) panel->fillRect(x, y + h2 - t / 2, w, t, digitColor);          // g
 }
 
+// "23.8" -> "3.8", "1:02.3" -> "2.3", "9.9" -> "9.9"; anything else ("--") as is.
+const char *shortTime(char *buf) {
+  char *dot = strchr(buf, '.');
+  if (!dot || dot == buf || dot[-1] < '0' || dot[-1] > '9') return buf;
+  return dot - 1;
+}
+
+int dimPct = 100;      // drawTime brightness, % (the dimmed waiting screen)
 const int BAR_W = 3;   // riding-line bar on the right edge
 
 void drawTime(const char *msg) {
   panel->fillScreen(0);
   digitColor = colorFor(0);
   if (msg[0] && msg[1] == '|') { digitColor = colorFor(msg[0]); msg += 2; }
+  digitColor = dim565(digitColor, dimPct);
   // Optional riding line after a second '|': r (below red), b (below blue), y (above blue).
   char buf[16];
   strncpy(buf, msg, sizeof(buf) - 1); buf[sizeof(buf) - 1] = 0;
@@ -111,14 +142,19 @@ void drawTime(const char *msg) {
   char *bar = strchr(buf, '|');
   if (bar) { line = bar[1]; *bar = 0; }
   const char *s = buf;
+  if (SHORT_TIME) s = shortTime(buf);
   const int AREA = line ? 64 - BAR_W - 2 : 64;
-  if (line) panel->fillRect(64 - BAR_W, 0, BAR_W, 32, colorFor(line));
-  // Pick the widest digits that fit (16 px max).
-  int w = 16, t = 4, total = 0;
+  if (line) panel->fillRect(64 - BAR_W, 0, BAR_W, 32, dim565(colorFor(line), dimPct));
+  // Pick the widest digits that fit (22 px max). Short texts ("0.9", "--")
+  // get wide gaps so the digits read apart from far away.
+  int n = 0;
+  for (const char *p = s; *p; p++) if (charWidth(*p, 1, 1)) n++;
+  const int GAP = n <= 3 ? 5 : 2;
+  int w = 22, t = 5, total = 0;
   for (; w >= 6; w--) {
-    t = w >= 13 ? 4 : 3;
-    total = 0; int n = 0;
-    for (const char *p = s; *p; p++) { int cw = charWidth(*p, w, t); if (cw) { total += cw; n++; } }
+    t = w >= 18 ? 5 : w >= 13 ? 4 : 3;
+    total = 0;
+    for (const char *p = s; *p; p++) total += charWidth(*p, w, t);
     if (n > 1) total += (n - 1) * GAP;
     if (total <= AREA) break;
   }
@@ -135,6 +171,26 @@ void drawTime(const char *msg) {
   }
   // Bluetooth dot, bottom corner (left when a line bar is on the right): blue when connected.
   if (connected) panel->drawPixel(line ? 0 : 63, 31, panel->color565(0, 0, 255));
+}
+
+// ---------- waiting screen ----------
+void drawWait(uint32_t step) {
+  uint16_t amber = colorFor(0);
+  if (WAIT_STYLE == 2) {           // the old time, dimmed (drawn once)
+    if (step == 0) { dimPct = 18; drawTime(shown); dimPct = 100; }
+    return;
+  }
+  panel->fillScreen(0);
+  if (WAIT_STYLE == 1) {           // three dots, one bright at a time
+    const int D = 5, G = 7, y = 14, x0 = (64 - 3 * D - 2 * G) / 2;
+    for (int i = 0; i < 3; i++)
+      panel->fillRect(x0 + i * (D + G), y, D, D, i == (int)(step % 3) ? amber : dim565(amber, 20));
+  } else if (WAIT_STYLE == 3) {    // short bar sliding back and forth
+    const int W = 10, span = 64 - W;
+    int k = step % (2 * span), x = k < span ? k : 2 * span - k;
+    panel->fillRect(x, 15, W, 3, amber);
+  }
+  if (connected) panel->drawPixel(63, 31, panel->color565(0, 0, 255));
 }
 
 // ---------- Bluetooth ----------
@@ -314,7 +370,19 @@ void loop() {
     dirty = false;
     portEXIT_CRITICAL(&mux);
     drawTime(s);
+    memcpy(shown, s, sizeof(shown));
+    shownIsTime = strpbrk(s, "0123456789") != nullptr;
+    waiting = false;
     Serial.printf("show '%s'%s\n", s, connected ? " (connected)" : "");
+  }
+  // Waiting screen once the next lap can come (NAP_S after the last time).
+  static uint32_t waitStart = 0, waitStep = 0;
+  if (WAIT_STYLE && connected && shownIsTime && !waiting && millis() - lastTextMs > NAP_S * 1000) {
+    waiting = true; waitStart = millis(); waitStep = 0;
+    drawWait(0);
+  } else if (waiting) {
+    uint32_t step = (millis() - waitStart) / (WAIT_STYLE == 3 ? 40 : 400);
+    if (step != waitStep) { waitStep = step; drawWait(step); }
   }
   delay(10);
 }
