@@ -1068,3 +1068,35 @@ body.tabs-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { di
    so it can be turned off. */
 .tt:not(.dev) .dev-only:not(:has(input:checked)) { display: none !important; }
 .tt .hs-best b, .tt .rv-stat.best b { color: var(--tt-best); }
+
+/* Settings: a short index (one line per group with its current value); a tap opens that group alone. */
+.tt .set-tag { margin: -8px 4px 0; font-size: 15px; color: var(--tt-text-2); }
+.tt .set-index { display: flex; flex-direction: column; gap: 8px; }
+.tt .set-index > .group-h { margin-top: 14px; }
+.tt .set-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 12px 10px 14px; border: 0; border-top: 1px solid var(--tt-border); background: transparent; color: inherit; font: inherit; text-align: left; }
+.tt .set-row:first-child { border-top: 0; }
+.tt .set-row:active { background: var(--tt-surface-2); }
+.tt .set-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--tt-surface-2); display: grid; place-items: center; color: var(--tt-text-2); }
+.tt .set-ic svg { width: 22px; height: 22px; }
+.tt .set-chev { flex: none; width: 20px; height: 20px; color: var(--tt-text-2); }
+.tt .set-row .lbl b { font-size: 18px; }
+/* Index view: groups hidden. Group view: only that group; its heading is the page title. */
+.tt #settings:not([data-sub]) section[data-sp] { display: none; }
+.tt #settings[data-sub] :is(#setIndex, #setTag, #setLaps, #setRideSlot) { display: none; }
+.tt #settings[data-sub="timing"] section[data-sp]:not([data-sp="timing"]),
+.tt #settings[data-sub="voice"] section[data-sp]:not([data-sp="voice"]),
+.tt #settings[data-sub="camera"] section[data-sp]:not([data-sp="camera"]),
+.tt #settings[data-sub="riders"] section[data-sp]:not([data-sp="riders"]),
+.tt #settings[data-sub="board"] section[data-sp]:not([data-sp="board"]),
+.tt #settings[data-sub="remote"] section[data-sp]:not([data-sp="remote"]),
+.tt #settings[data-sub="stopwatch"] section[data-sp]:not([data-sp="stopwatch"]),
+.tt #settings[data-sub="display"] section[data-sp]:not([data-sp="display"]),
+.tt #settings[data-sub="storage"] section[data-sp]:not([data-sp="storage"]),
+.tt #settings[data-sub="about"] section[data-sp]:not([data-sp="about"]) { display: none; }
+.tt #settings[data-sub]:not([data-sub="camera"]) section[data-sp] > .group-h { display: none; }
+/* Copy / Clear laps / Reset markers are for the ride on screen: only over the camera. */
+.tt #settings:not(.over-cam) #setLaps { display: none; }
+.tt #settings[data-sub] .mode-switch, .tt #settings.over-cam #setTag { display: none; }
+.tt .set-row .lbl { flex: 1; min-width: 0; }
+.tt .set-row .lbl b { display: block; font-weight: 600; line-height: 1.25; }
+.tt .set-row .lbl small { display: block; font-size: 14px; color: var(--tt-text-2); margin-top: 3px; line-height: 1.35; }

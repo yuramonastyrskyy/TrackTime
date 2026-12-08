@@ -26,15 +26,17 @@ export function initLists(c) {
   });
   els.recordings.querySelector('[data-back]').addEventListener('click', () => {
     els.recordings.close();
-    ctx.openSessions();
+    if (recBack) recBack(); else ctx.openSessions();
   });
 }
 /** Recordings, opened from the Sessions tab. */
 export function openRecordingsFromSessions() { return openRecordings(); }
+let recBack = null; // where the back arrow goes; null: the Sessions tab
 
 // Recordings list. Files are built before the buttons appear, so a tap can
 // open the share sheet straight away (phones need that).
-export async function openRecordings(highlightId = null, memChunks = null) {
+export async function openRecordings(highlightId = null, memChunks = null, { back = null } = {}) {
+  recBack = back;
   els.recList.replaceChildren(textP('Loading…', 'meta'));
   if (!els.recordings.open) els.recordings.showModal();
   let sessions = [];
