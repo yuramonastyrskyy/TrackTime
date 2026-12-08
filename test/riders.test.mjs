@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -383,4 +383,57 @@ test('review controls: pick a lap leader, leave it blank, split a rider, drop a 
   assert.notEqual(saved.laps[1].leader, a);
   assert.equal(ignoreRiderSaved(saved, book, a, 'day1'), false);
   assert.ok(!JSON.stringify(ridersPayload(saved, [0, 1, 2])).includes(`"${a}"`));
+});
+
+test('rider profile: looks merge, move, forget, lose pictures, and find their pictures in sessions', () => {
+  const book = new RiderBook();
+  const [a, b] = book.nameRiders([group(1, 1, 1, 10, 3), group(2, 2, 2, 10, 50)], 2, 'day1');
+  // Day 2: A again in the same kit, seen as a second look (as if not alike enough then), and in a new kit.
+  const A = book.byId(a.id);
+  const same = group(1, 1, 1, 6, 900).crossings.map((c, i) => ({ ...c, thumb: `T${i}`, sure: false, from: 'day2' }));
+  A.looks.push({ samples: same.map(({ col, emb, sure, from }) => ({ col, emb, sure, from })), centroid: null, thumb: 'T0' });
+  A.looks.push({ samples: group(7, 7, 7, 4, 990).crossings.map(({ col, emb }) => ({ col, emb, sure: false, from: 'day2' })), centroid: null });
+  const sim = book.similarLooks(a.id);
+  assert.equal(sim.length, 1);
+  assert.deepEqual([sim[0].a, sim[0].b], [0, 1]);
+  assert.equal(book.similarLooks(a.id, 0.999).length, 0);
+  // Its pictures, from a saved session that kept the crossings' features.
+  const s2 = { id: 'day2', startedAt: Date.parse('2026-12-08T07:00:00Z'), riders: { riders: [{ id: a.id }], laps: { 1: { leader: a.id, order: same.map((c, i) => ({ id: a.id, thumb: `T${i}`, f: { col: Float32Array.from(c.col), emb: null } })) } } } };
+  const pics = lookPictures(book, a.id, [s2]);
+  assert.equal(pics.length, 3);
+  assert.equal(pics[1].pics.length, 6);
+  assert.equal(pics[1].missing, 0);
+  assert.equal(pics[0].pics.length, 0);
+  assert.equal(pics[2].days.length, 1, 'day from the samples\' session tag');
+  // Merge the two alike looks; the merged look keeps at most maxSamples.
+  assert.equal(book.mergeLooks(a.id, [0, 1]), true);
+  assert.equal(A.looks.length, 2);
+  assert.ok(A.looks[0].samples.length <= book.tuning.maxSamples);
+  assert.equal(A.looks[0].thumb, 'T0');
+  assert.equal(book.mergeLooks(a.id, [0]), false);
+  // Name a look; remove a wrong picture.
+  book.nameLook(a.id, 1, ' yellow bike ');
+  assert.equal(A.looks[1].name, 'yellow bike');
+  const n = A.looks[1].samples.length;
+  assert.equal(book.removeSamples(a.id, 1, [0]), true);
+  assert.equal(A.looks[1].samples.length, n - 1);
+  assert.equal(book.removeSamples(a.id, 1, A.looks[1].samples.map((_, i) => i)), false, 'a look keeps one');
+  // The kit-7 look was someone else: a new rider.
+  const c = book.moveLooks(a.id, [1], null);
+  assert.ok(c && c.id !== a.id && c.id !== b.id);
+  assert.equal(c.looks[0].name, 'yellow bike');
+  assert.equal(A.looks.length, 1);
+  // Forget: never the last look.
+  assert.equal(book.forgetLooks(a.id, [0]), false);
+  // All of c's looks to B is a merge (saved sessions follow by alias).
+  assert.equal(book.moveLooks(c.id, [0], b.id).id, b.id);
+  assert.equal(book.byId(c.id), null);
+  assert.equal(book.aliases[c.id], b.id);
+  assert.equal(book.forgetLooks(b.id, [1]), true);
+  assert.equal(book.setPicture(b.id, 'P'), true);
+  // Names and pictures of looks are kept.
+  book.nameLook(b.id, 0, 'red');
+  const again = bookFromJSON(bookToJSON(book));
+  assert.equal(again.byId(b.id).looks[0].name, 'red');
+  assert.equal(again.byId(a.id).looks[0].thumb, 'T0');
 });

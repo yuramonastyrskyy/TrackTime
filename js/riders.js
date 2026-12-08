@@ -250,6 +250,7 @@ export class RiderBook {
       look.samples.splice(drop >= 0 ? drop : 0, 1);
     }
     if (!r.thumb && c.thumb) r.thumb = c.thumb;
+    if (!look.thumb && c.thumb) look.thumb = c.thumb; // one picture per look, for the rider's profile
     look.centroid = null;
   }
 
@@ -458,6 +459,107 @@ export class RiderBook {
     r.looks = r.looks.filter((l) => l.samples.length);
     if (!r.looks.length) this.riders = this.riders.filter((x) => x !== r);
     return gone;
+  }
+
+  /**
+   * Looks of rider id that look alike (centroids at least `min` alike,
+   * sameLook by default): [{ a, b, sim }] with look indexes, most alike first.
+   */
+  similarLooks(id, min = this.tuning.sameLook ?? 0.8) {
+    const r = this.byId(id);
+    if (!r || !this.centre || r.looks.length < 2) return [];
+    const out = [];
+    for (let a = 0; a < r.looks.length; a++) for (let b = a + 1; b < r.looks.length; b++) {
+      const sim = dot(this.lookCentroid(r.looks[a]), this.lookCentroid(r.looks[b]));
+      if (sim >= min) out.push({ a, b, sim });
+    }
+    return out.sort((x, y) => y.sim - x.sim);
+  }
+
+  /**
+   * Several looks of rider id (indexes) are one: their samples go into the
+   * first (spread over all of them past maxSamples, confirmed ones first),
+   * which keeps the first name and picture found. Returns true when merged.
+   */
+  mergeLooks(id, idx) {
+    const r = this.byId(id);
+    const looks = [...new Set(idx)].filter((i) => r?.looks[i]).map((i) => r.looks[i]);
+    if (looks.length < 2) return false;
+    const [keep, ...rest] = looks;
+    let all = looks.flatMap((l) => l.samples);
+    const max = this.tuning.maxSamples;
+    if (all.length > max) {
+      const sure = all.filter((x) => x.sure), other = all.filter((x) => !x.sure);
+      const spread = (xs, n) => Array.from({ length: n }, (_, k) => xs[Math.floor((k + 0.5) * xs.length / n)]);
+      all = sure.length >= max ? spread(sure, max) : sure.concat(spread(other, max - sure.length));
+    }
+    keep.samples = all;
+    keep.centroid = null;
+    for (const l of rest) { keep.name ||= l.name; keep.thumb ||= l.thumb; }
+    r.looks = r.looks.filter((l) => !rest.includes(l));
+    return true;
+  }
+
+  /**
+   * Looks of rider fromId (indexes) were someone else: they move to rider
+   * toId, or to a new rider (toId null). All of a rider's looks moving is
+   * a merge (merge()). Returns the rider they went to, or null.
+   */
+  moveLooks(fromId, idx, toId = null) {
+    const from = this.byId(fromId);
+    const looks = [...new Set(idx)].filter((i) => from?.looks[i]).map((i) => from.looks[i]);
+    if (!looks.length || fromId === toId) return null;
+    let to = toId ? this.byId(toId) : null;
+    if (toId && !to) return null;
+    if (to && looks.length === from.looks.length) return this.merge(to.id, from.id) ? to : null;
+    if (!to) {
+      to = { id: `${this.prefix}${this.nextId++}`, name: `Rider ${this.riders.length + 1}`, looks: [], thumb: looks.find((l) => l.thumb)?.thumb || null };
+      this.riders.push(to);
+    }
+    from.looks = from.looks.filter((l) => !looks.includes(l));
+    to.looks = to.looks.concat(looks);
+    while (to.looks.length > (this.tuning.maxLooks ?? 8)) to.looks.shift();
+    to.thumb ||= looks.find((l) => l.thumb)?.thumb || null;
+    if (!from.looks.length) this.riders = this.riders.filter((x) => x !== from);
+    return to;
+  }
+
+  /** Forgets looks of rider id (indexes); a rider keeps at least one (forget() drops a rider). */
+  forgetLooks(id, idx) {
+    const r = this.byId(id);
+    const looks = [...new Set(idx)].filter((i) => r?.looks[i]).map((i) => r.looks[i]);
+    if (!looks.length || looks.length >= r.looks.length) return false;
+    r.looks = r.looks.filter((l) => !looks.includes(l));
+    return true;
+  }
+
+  /** Takes samples (by index) out of look `li` of rider id; the look keeps at least one. */
+  removeSamples(id, li, sampleIdx) {
+    const look = this.byId(id)?.looks[li];
+    const drop = new Set(sampleIdx);
+    if (!look || !drop.size) return false;
+    const keep = look.samples.filter((_, i) => !drop.has(i));
+    if (!keep.length || keep.length === look.samples.length) return false;
+    look.samples = keep;
+    look.centroid = null;
+    return true;
+  }
+
+  /** A name for look `li` of rider id ('' takes it away). */
+  nameLook(id, li, name) {
+    const look = this.byId(id)?.looks[li];
+    if (!look) return false;
+    const clean = String(name || '').trim().slice(0, 30);
+    if (clean) look.name = clean; else delete look.name;
+    return true;
+  }
+
+  /** The rider's picture (the Riders tab, guesses in the review). */
+  setPicture(id, thumb) {
+    const r = this.byId(id);
+    if (!r || !thumb) return false;
+    r.thumb = thumb;
+    return true;
   }
 
   /** Number of samples a rider keeps over all their looks. */
@@ -825,7 +927,7 @@ export function bookToJSON(book) {
     centre: book.centre && { col: book.centre.col.map(r3), emb: book.centre.emb ? book.centre.emb.map(r3) : null, n: book.centre.n },
     riders: book.riders.map((r) => ({
       id: r.id, name: r.name, thumb: r.thumb,
-      looks: r.looks.map((l) => ({ samples: l.samples.map((s) => ({ col: Array.from(s.col, r3), emb: s.emb ? Array.from(s.emb, r3) : null, sure: !!s.sure, ...(s.from ? { from: s.from } : {}) })) })),
+      looks: r.looks.map((l) => ({ ...(l.name ? { name: l.name } : {}), ...(l.thumb ? { thumb: l.thumb } : {}), samples: l.samples.map((s) => ({ col: Array.from(s.col, r3), emb: s.emb ? Array.from(s.emb, r3) : null, sure: !!s.sure, ...(s.from ? { from: s.from } : {}) })) })),
     })),
   };
 }
@@ -839,8 +941,9 @@ export function bookFromJSON(o, tuning = RIDER_TUNING) {
   b.centre = o.centre && Array.isArray(o.centre.col) ? { col: o.centre.col, emb: o.centre.emb || null, n: Number(o.centre.n) || 20 } : null;
   const sample = (s) => ({ col: s.col, emb: s.emb || null, sure: !!s.sure, ...(s.from ? { from: String(s.from) } : {}) });
   // Books kept before looks (one list of samples per rider) become one look each.
-  const looksOf = (r) => (Array.isArray(r.looks) ? r.looks.map((l) => l?.samples) : [r.samples])
-    .filter((ss) => Array.isArray(ss) && ss.length).map((ss) => ({ samples: ss.map(sample), centroid: null }));
+  const looksOf = (r) => (Array.isArray(r.looks) ? r.looks : [{ samples: r.samples }])
+    .filter((l) => Array.isArray(l?.samples) && l.samples.length)
+    .map((l) => ({ samples: l.samples.map(sample), centroid: null, ...(typeof l.name === 'string' && l.name ? { name: l.name } : {}), ...(typeof l.thumb === 'string' ? { thumb: l.thumb } : {}) }));
   // ...and riders such a book learnt from one crossing, never named, go (passers-by, half-seen riders).
   const stray = (r) => !Array.isArray(r.looks) && (r.samples?.length || 0) < 2 && /^Rider \d+$/.test(String(r.name || ''));
   b.riders = o.riders.filter((r) => r && r.id && !stray(r)).map((r) => ({
@@ -876,6 +979,43 @@ export function syncSaved(riders, book) {
   }
   if (out.length !== riders.riders.length) riders.riders = out;
   return changed;
+}
+
+/**
+ * Pictures of each look of rider id, from saved sessions: a look's sample
+ * is found again among the crossings a session kept (same colours), with
+ * its picture and the session's time. Returns per look (same order as
+ * r.looks) { pics: [{ thumb, at, sample }], days: [times], missing } where
+ * missing counts samples with no picture found (sessions deleted, or saved
+ * before crossings kept their features).
+ */
+export function lookPictures(book, id, sessions) {
+  const r = book.byId(id);
+  if (!r) return [];
+  const al = book.aliases || {};
+  const to = (x) => { let n = 0; while (al[x] && n++ < 20) x = al[x]; return x; };
+  const found = r.looks.map((l) => l.samples.map(() => null));
+  const when = new Map(); // session id -> time
+  for (const s of sessions || []) {
+    const t = s.startedAt ?? s.createdAt ?? 0;
+    when.set(s.id, t);
+    for (const lap of Object.values(s.riders?.laps || {})) for (const o of lap.order || []) {
+      if (!o.f?.col || !o.thumb || o.id === IGNORED || to(o.id) !== id) continue;
+      const c = o.f.col;
+      r.looks.forEach((l, li) => l.samples.forEach((smp, si) => {
+        if (found[li][si] || smp.col.length !== c.length) return;
+        for (let k = 0; k < c.length; k++) if (Math.abs(smp.col[k] - c[k]) >= 0.0012) return;
+        found[li][si] = { thumb: o.thumb, at: t, sample: si };
+      }));
+    }
+  }
+  return r.looks.map((l, li) => {
+    const pics = found[li].filter(Boolean);
+    const days = new Set();
+    for (const smp of l.samples) if (smp.from && when.has(smp.from)) days.add(new Date(when.get(smp.from)).toDateString());
+    for (const p of pics) days.add(new Date(p.at).toDateString());
+    return { pics, days: [...days].map((d) => Date.parse(d)).sort((a, b) => a - b), missing: l.samples.length - pics.length };
+  });
 }
 
 /** Rider fields for the Pacemaker payload (see sessionPayload). */

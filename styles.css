@@ -979,6 +979,28 @@ html.native-cam .tt video { display: none; }
 .tt .rb-txt b { font-size: 18px; }
 .tt .rb-txt small { flex-basis: 100%; font-size: 13px; color: var(--tt-text-2); }
 .tt .hs-card .pill, .tt .rb-txt .pill { height: auto; min-height: 24px; padding: 3px 10px; line-height: 1.25; text-decoration: none; }
+.tt .rb-list > .card.rb-top { padding: 12px 14px; }
+.tt .rb-txt .pill.warn, .tt .look .pill.good { font-size: 12px; }
+.tt .pill.good { background: var(--tt-good); color: var(--tt-on-light); }
+.tt .rb-note { margin: -4px 0 0; font-size: 13px; }
+.tt .rname.wide { max-width: none; }
+.tt .look { position: relative; padding: 0; display: flex; flex-direction: column; }
+.tt .look.on { box-shadow: inset 0 0 0 2px var(--tt-blue); }
+.tt .look-open { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 12px 48px 12px 14px; border: 0; background: none; color: var(--tt-text); text-align: left; font: inherit; }
+.tt .look-open .lh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tt .look-open .lh b { font-size: 16px; }
+.tt .look-open > small { font-size: 13px; color: var(--tt-text-2); }
+.tt .look .pics { display: flex; gap: 6px; margin-top: 4px; overflow: hidden; }
+.tt .look .pics img, .tt .look .pics .more { width: 56px; height: 56px; flex: none; border-radius: 7px; object-fit: cover; background: var(--tt-surface-2); }
+.tt .look .pics .more { display: grid; place-items: center; color: var(--tt-text-2); font-size: 13px; }
+.tt .look .nopics { font-size: 13px; color: var(--tt-text-3); }
+.tt .look-ck { position: absolute; top: 6px; right: 6px; width: var(--tt-hit-min); height: var(--tt-hit-min); border: 0; background: none; padding: 0; }
+.tt .look-ck::before { content: ""; position: absolute; inset: 10px; border: 2px solid var(--tt-text); border-radius: 50%; }
+.tt .look.on .look-ck::before { background: var(--tt-blue); border-color: var(--tt-blue); }
+.tt .look.on .look-ck::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 14px; }
+.tt .look-hint { display: flex; align-items: center; gap: 8px; margin: 0 14px 12px; padding: 6px 6px 6px 10px; border: 1.5px dashed var(--tt-amber); border-radius: 8px; font-size: 13px; }
+.tt .look-hint .btn { margin-left: auto; background: var(--tt-amber); color: var(--tt-on-light); }
+.tt .rb-bar { position: sticky; bottom: calc(var(--tt-safe-bottom) + 100px); z-index: 2; box-shadow: 0 -8px 24px rgba(0, 0, 0, .4); }
 .tt .rb-edit { color: var(--tt-blue); font-weight: 700; }
 .tt .rb-ed { display: flex; align-items: flex-end; gap: 8px; padding: 0 14px 12px; }
 .tt .rb-field { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--tt-text-2); }
