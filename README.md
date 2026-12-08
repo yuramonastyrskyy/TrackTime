@@ -75,7 +75,7 @@ Pacemaker (the coach's training app) holds track session plans and checks the la
 
 ## LED time board
 
-A battery LED board at the finish line can show each lap time: just the last digit of the seconds and the tenths in big, spaced digits (a 23.8 lap shows `3.8`; set `SHORT_TIME = false` in the sketch for the whole time): a 64x32 P5 HUB75 panel driven by an ESP32, powered from a power bank.
+A battery LED board at the finish line can show each lap time: just the last digit of the seconds and the tenths in big, spaced digits (a 23.8 lap shows `3.8`; set `SHORT_TIME = false` in the sketch for the whole time). When the lap ignore time (14 s) has passed, the time gives way to a waiting screen (three dots lighting up in turn; `WAIT_STYLE` in the sketch: 0 off, 2 dimmed old time, 3 sliding bar, 4 blank), so the next time lands on a fresh screen: a 64x32 P5 HUB75 panel driven by an ESP32, powered from a power bank.
 
 1. Load `board/time_board/time_board.ino` onto the ESP32 with Arduino IDE (board "ESP32 Dev Module"; libraries "ESP32 HUB75 LED MATRIX PANEL DMA Display" and "Adafruit GFX Library"). `board/pin_test/` checks the wiring pin by pin.
 2. In TrackTime: Settings > Time board > **Connect time board**, and pick "TrackTime Board". Each lap, undo and clear then updates the board; it reconnects by itself if the link drops.
