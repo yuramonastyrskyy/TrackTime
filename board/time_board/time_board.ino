@@ -12,7 +12,7 @@
 // "w|..." white, "a|" or no prefix: amber. Optional riding line at the end:
 // "g|23.8|b" adds a bar on the right edge: r red, b blue, y yellow.
 // SHORT_TIME (on by default) shows only the last digit of the seconds and the
-// tenths: "20.9" shows as "0.9", "1:02.3" as "2.3", in bigger, wider-spaced digits.
+// tenths: "20.9" shows as "0.9", "1:02.3" as "2.3", in bigger, wider-spaced, rounded digits.
 
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <BLEDevice.h>
@@ -40,6 +40,9 @@ const bool LINE_TEST = false;
 // Short time: show only the last digit of the seconds + tenths ("20.9" -> "0.9").
 // Laps run 16-27 s, so the riders know the tens. false = the whole time.
 const bool SHORT_TIME = true;
+// Rounded digits: corner radius as a multiple of the stroke width
+// (0 = square corners, 1 = rounded, 1.6 = more rounded). Ends are always round.
+const float ROUND = 1.0;
 
 const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|1:02.3", "p|9.9", "--"};
 
@@ -93,15 +96,88 @@ int charWidth(char ch, int w, int t) {
   return 0;
 }
 
+// Each segment is a line between two of six nodes: 0 TL 1 TR 2 ML 3 MR 4 BL 5 BR.
+// A digit is drawn as a thick pen along those lines (round ends), and where two
+// lines meet at a right angle the corner is a quarter circle of radius ROUND*t.
+const uint8_t SEG_NODES[7][2] = {{0, 1}, {1, 3}, {3, 5}, {4, 5}, {2, 4}, {0, 2}, {2, 3}};
+
+struct Line { float x0, y0, x1, y1; };
+struct Arc { float cx, cy, nx, ny; int8_t d1x, d1y, d2x, d2y; };
+
+static int sgn(float v) { return v > 0.01f ? 1 : v < -0.01f ? -1 : 0; }
+
+float lineDist(float px, float py, const Line &l) {
+  float vx = l.x1 - l.x0, vy = l.y1 - l.y0, len = vx * vx + vy * vy;
+  float u = len > 0 ? ((px - l.x0) * vx + (py - l.y0) * vy) / len : 0;
+  u = constrain(u, 0.0f, 1.0f);
+  return hypotf(px - l.x0 - u * vx, py - l.y0 - u * vy);
+}
+
+float arcDist(float px, float py, const Arc &a, float r) {
+  float qx = px - a.cx, qy = py - a.cy;
+  if (-(qx * a.d1x + qy * a.d1y) >= 0 && -(qx * a.d2x + qy * a.d2y) >= 0) return fabsf(hypotf(qx, qy) - r);
+  return min(hypotf(px - a.nx - r * a.d1x, py - a.ny - r * a.d1y),
+             hypotf(px - a.nx - r * a.d2x, py - a.ny - r * a.d2y));
+}
+
 void drawDigit(int x, uint8_t bits, int w, int t) {
-  int h2 = H / 2, y = TOP;
-  if (bits & 0x01) panel->fillRect(x, y, w, t, digitColor);                       // a
-  if (bits & 0x02) panel->fillRect(x + w - t, y, t, h2 + t / 2, digitColor);        // b
-  if (bits & 0x04) panel->fillRect(x + w - t, y + h2 - t / 2, t, H - h2 + t / 2, digitColor); // c
-  if (bits & 0x08) panel->fillRect(x, y + H - t, w, t, digitColor);               // d
-  if (bits & 0x10) panel->fillRect(x, y + h2 - t / 2, t, H - h2 + t / 2, digitColor);         // e
-  if (bits & 0x20) panel->fillRect(x, y, t, h2 + t / 2, digitColor);              // f
-  if (bits & 0x40) panel->fillRect(x, y + h2 - t / 2, w, t, digitColor);          // g
+  const float h = t / 2.0f, L = x + h, R = x + w - h, T = TOP + h, B = TOP + H - h, M = TOP + H / 2.0f;
+  const float NX[6] = {L, R, L, R, L, R}, NY[6] = {T, T, M, M, B, B};
+  const float r = max(0.0f, min(ROUND * t, min((R - L) / 2, M - T)));
+  Line lines[7]; int nl = 0;
+  Arc arcs[12]; int na = 0;
+  for (int s = 0; s < 7; s++) {
+    if (!(bits & (1 << s))) continue;
+    int ends[2] = {SEG_NODES[s][0], SEG_NODES[s][1]};
+    float px[2] = {NX[ends[0]], NX[ends[1]]}, py[2] = {NY[ends[0]], NY[ends[1]]};
+    int dx = sgn(px[1] - px[0]), dy = sgn(py[1] - py[0]);
+    for (int e = 0; e < 2; e++) {
+      int node = ends[e], ox = e ? -dx : dx, oy = e ? -dy : dy;   // direction into the segment
+      bool straight = false, corner = false;
+      for (int o = 0; o < 7; o++) {
+        if (o == s || !(bits & (1 << o))) continue;
+        int a = SEG_NODES[o][0], b = SEG_NODES[o][1];
+        if (a != node && b != node) continue;
+        int far = a == node ? b : a;
+        int qx = sgn(NX[far] - NX[node]), qy = sgn(NY[far] - NY[node]);
+        if (qx == -ox && qy == -oy) straight = true;
+        else if (qx * ox + qy * oy == 0) corner = true;
+      }
+      if (corner && !straight) { px[e] += ox * r; py[e] += oy * r; }   // make room for the arc
+    }
+    lines[nl++] = {px[0], py[0], px[1], py[1]};
+  }
+  for (int n = 0; n < 6 && r > 0; n++) {
+    int dirs[3][2]; int nd = 0;
+    for (int s = 0; s < 7 && nd < 3; s++) {
+      if (!(bits & (1 << s))) continue;
+      int a = SEG_NODES[s][0], b = SEG_NODES[s][1];
+      if (a != n && b != n) continue;
+      int far = a == n ? b : a;
+      dirs[nd][0] = sgn(NX[far] - NX[n]); dirs[nd][1] = sgn(NY[far] - NY[n]); nd++;
+    }
+    for (int i = 0; i < nd; i++)
+      for (int k = i + 1; k < nd; k++) {
+        if (dirs[i][0] * dirs[k][0] + dirs[i][1] * dirs[k][1] != 0 || na >= 12) continue;
+        arcs[na++] = {NX[n] + r * (dirs[i][0] + dirs[k][0]), NY[n] + r * (dirs[i][1] + dirs[k][1]), NX[n], NY[n],
+                      (int8_t)dirs[i][0], (int8_t)dirs[i][1], (int8_t)dirs[k][0], (int8_t)dirs[k][1]};
+      }
+  }
+  for (int j = TOP; j < TOP + H; j++)
+    for (int i = x; i < x + w; i++) {
+      float cx = i + 0.5f, cy = j + 0.5f, d = 1e9;
+      for (int l = 0; l < nl; l++) d = min(d, lineDist(cx, cy, lines[l]));
+      for (int a = 0; a < na; a++) d = min(d, arcDist(cx, cy, arcs[a], r));
+      if (d <= h) panel->drawPixel(i, j, digitColor);
+    }
+}
+
+// Round dot of t x t pixels.
+void drawDot(int x, int y, int t) {
+  float c = t / 2.0f;
+  for (int j = 0; j < t; j++)
+    for (int i = 0; i < t; i++)
+      if (hypotf(i + 0.5f - c, j + 0.5f - c) <= c + 0.3f) panel->drawPixel(x + i, y + j, digitColor);
 }
 
 // "23.8" -> "3.8", "1:02.3" -> "2.3", "9.9" -> "9.9"; anything else ("--") as is.
@@ -147,8 +223,8 @@ void drawTime(const char *msg) {
     if (!cw) continue;
     if (ch >= '0' && ch <= '9') drawDigit(x, SEG[ch - '0'], w, t);
     else if (ch == '-') drawDigit(x, 0x40, w, t);
-    else if (ch == '.') panel->fillRect(x, TOP + H - t, t, t, digitColor);
-    else if (ch == ':') { panel->fillRect(x, TOP + 8, t, t, digitColor); panel->fillRect(x, TOP + H - 8 - t, t, t, digitColor); }
+    else if (ch == '.') drawDot(x, TOP + H - t, t);
+    else if (ch == ':') { drawDot(x, TOP + 8, t); drawDot(x, TOP + H - 8 - t, t); }
     x += cw + GAP;
   }
   // Bluetooth dot, bottom corner (left when a line bar is on the right): blue when connected.
