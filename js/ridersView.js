@@ -4,7 +4,7 @@
 // Sessions > Review). Matching and corrections are in js/riders.js; this only
 // draws and takes taps.
 
-import { IGNORED, correctSaved, renameSaved, unsureLeaders } from './riders.js';
+import { IGNORED, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved } from './riders.js';
 import { formatLap } from './detector.js';
 
 const $ = (id) => document.getElementById(id);
@@ -21,7 +21,7 @@ export class RidersView {
     this.changed = changed;
     this.closed = closed;
     this.session = null; // the session in the sheet
-    this.pick = null; // { key, i } while choosing who a crossing is
+    this.pick = null; // { key, i } while choosing who a crossing is; { rider } while choosing who a session rider is
     this.els = {
       sum: $('sumRiders'), leaders: $('sumLeaders'), btn: $('ridersBtn'), btnLabel: $('ridersBtnLabel'),
       dlg: $('riders'), sub: $('ridersSub'), wait: $('ridersWait'), roster: $('riderRoster'), laps: $('riderLaps'),
@@ -76,6 +76,7 @@ export class RidersView {
       imgs.push(img);
     }
     e.leaders.replaceChildren(...imgs);
+    unsure += R.riders.filter((r) => r.nameSure === false).length;
     e.btnLabel.textContent = unsure ? `Check riders (${unsure} ?)` : 'Riders';
     e.btn.classList.toggle('send', unsure > 0);
   }
@@ -100,16 +101,21 @@ export class RidersView {
     }
     e.wait.hidden = true;
     const keys = this.keys();
-    const unsure = unsureLeaders(R, keys);
+    const unsure = unsureLeaders(R, keys) + R.riders.filter((r) => r.nameSure === false).length;
     e.sub.textContent = unsure ? ` · ${unsure} to check` : ' · all checked';
 
     // Riders: picture + name (editable), laps led.
     const led = new Map();
     for (const k of keys) if (k > 0 && R.laps[k]?.leader) led.set(R.laps[k].leader, (led.get(R.laps[k].leader) || 0) + 1);
-    e.roster.replaceChildren(...R.riders.map((r) => {
+    // Today's picture of each rider (their kept picture may show another kit).
+    const today = new Map();
+    for (const k of keys) for (const o of R.laps[k]?.order || []) if (o.thumb && (!today.has(o.id) || R.laps[k].leader === o.id && !today.get(o.id).lead)) today.set(o.id, { src: o.thumb, lead: R.laps[k].leader === o.id });
+    // Riders seen only now and then (half-seen, passers-by) stay out of the list unless they led a lap.
+    const listed = R.riders.filter((r) => led.has(r.id) || book.byId(r.id));
+    e.roster.replaceChildren(...listed.map((r) => {
       const box = document.createElement('div');
       box.className = 'rider';
-      box.append(picture(r.thumb, r.name));
+      box.append(picture(today.get(r.id)?.src || r.thumb, r.name));
       const name = document.createElement('input');
       name.type = 'text'; name.value = r.name; name.maxLength = 30; name.setAttribute('aria-label', `Name of ${r.name}`);
       name.addEventListener('change', () => {
@@ -120,6 +126,23 @@ export class RidersView {
       const n = led.get(r.id) || 0;
       small.textContent = n ? `led ${n} ${n === 1 ? 'lap' : 'laps'}` : 'led none';
       box.append(name, small);
+      // A name taken from a kept rider who only looked a bit alike: ask once for the whole session.
+      if (r.nameSure === false) {
+        box.classList.add('guess');
+        const ask = document.createElement('div');
+        ask.className = 'ask';
+        const q = document.createElement('small'); q.textContent = `Same as ${r.name}?`;
+        const kept = book.byId(r.id)?.thumb;
+        if (kept) { const was = picture(kept, `${r.name} before`); was.className = 'was'; ask.append(was); }
+        const yes = document.createElement('button');
+        yes.type = 'button'; yes.className = 'btn sm'; yes.textContent = 'Yes';
+        yes.addEventListener('click', () => { if (confirmSaved(R, r.id)) this.changed(session); this.render(); });
+        const no = document.createElement('button');
+        no.type = 'button'; no.className = 'btn sm ghost'; no.textContent = 'Someone else';
+        no.addEventListener('click', () => { this.pick = { rider: r.id }; this.render(); });
+        ask.append(q, yes, no);
+        box.append(ask);
+      }
       return box;
     }));
 
@@ -161,11 +184,13 @@ export class RidersView {
     // The picker.
     e.pickBox.hidden = !this.pick;
     if (this.pick) {
-      e.pickTitle.textContent = `Who is this? (${this.pick.key === 0 ? 'start' : `lap ${this.pick.key}`})`;
-      e.pickList.replaceChildren(...R.riders.concat(book.riders.filter((r) => !byId.has(r.id)).map((r) => ({ id: r.id, name: r.name, thumb: r.thumb }))).map((r) => {
+      const whole = this.pick.rider;
+      e.pickTitle.textContent = whole ? `Who is this? (all of ${byId.get(whole)?.name || 'this rider'}'s laps)` : `Who is this? (${this.pick.key === 0 ? 'start' : `lap ${this.pick.key}`})`;
+      e.pickIgnore.hidden = !!whole;
+      e.pickList.replaceChildren(...listed.concat(book.riders.filter((r) => !byId.has(r.id)).map((r) => ({ id: r.id, name: r.name, thumb: r.thumb }))).filter((r) => r.id !== whole).map((r) => {
         const btn = document.createElement('button');
         btn.type = 'button'; btn.className = 'rider';
-        btn.append(picture(r.thumb, r.name));
+        btn.append(picture(today.get(r.id)?.src || r.thumb, r.name));
         const s = document.createElement('small'); s.textContent = r.name;
         btn.append(s);
         btn.addEventListener('click', () => this.choose(r.id));
@@ -175,11 +200,13 @@ export class RidersView {
     }
   }
 
-  /** The picked crossing is rider id (null: a new rider; IGNORED: not a team rider). */
+  /** The picked crossing (or session rider) is rider id (null: a new rider; IGNORED: not a team rider). */
   choose(id) {
     const p = this.pick;
     this.pick = null;
-    if (p && correctSaved(this.session?.riders, this.book(), p.key, p.i, id)) this.changed(this.session);
+    if (p?.rider) {
+      if (id !== IGNORED && reassignSaved(this.session?.riders, this.book(), p.rider, id, this.session?.id ?? null)) this.changed(this.session);
+    } else if (p && correctSaved(this.session?.riders, this.book(), p.key, p.i, id)) this.changed(this.session);
     this.render();
   }
 }

@@ -530,6 +530,10 @@ html.native-cam .tt video { display: none; }
 .tt .rider .noimg { width: 56px; }
 .tt .rider input { width: 84px; font: 600 14px var(--tt-font); color: var(--tt-text); background: var(--tt-surface-1); border: 1px solid var(--tt-border); border-radius: 6px; padding: 4px 6px; text-align: center; }
 .tt .rider small { font-size: 12px; color: var(--tt-text-2); }
+.tt .rider.guess img { outline: 2px dashed var(--tt-amber); outline-offset: 2px; }
+.tt .rider .ask { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 84px; }
+.tt .rider .ask small { text-align: center; color: var(--tt-text); }
+.tt .rider .ask img.was { height: 56px; max-width: 60px; align-self: center; opacity: 0.9; }
 .tt .rider-laps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .tt .rider-lap { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--tt-border); }
 .tt .rider-lap .k { font-size: 14px; color: var(--tt-text-2); font-variant-numeric: tabular-nums; }

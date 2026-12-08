@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -64,17 +64,21 @@ test('RiderBook learns riders in the first lap and finds them again', () => {
   assert.equal(third[1].rider, 'r2');
 });
 
+// Riders seen twice are kept here (the app keeps them from 3 crossings on).
+const keepAll = () => new RiderBook({ ...RIDER_TUNING, minNewCrossings: 1 });
+
 test('RiderRun: windows, leader, corrections, summary and payload', () => {
-  const run = new RiderRun(line, new RiderBook());
+  const run = new RiderRun(line, keepAll());
   run.addCrossing(0, 1000);
   run.addCrossing(1, 26000);
   run.addFrames([...pass(0, 1000), ...pass(1, 1200), ...pass(2, 1400)]);
   run.addFrames([...pass(1, 26000, { seed: 50 }), ...pass(0, 26200, { seed: 60 }), ...pass(2, 26400, { seed: 70 })]);
   assert.deepEqual(run.finishUpTo(20000), [0]);
   assert.deepEqual(run.finishAll(), [1]);
-  assert.equal(run.leader(0).rider, 'r1');
-  assert.equal(run.leader(1).rider, 'r2', 'rider 2 led lap 1');
-  // The leader of lap 1 was really a passer-by: the next rider leads.
+  // During the session riders have the session's own ids.
+  assert.equal(run.leader(0).rider, 's1');
+  assert.equal(run.leader(1).rider, 's2', 'rider 2 led lap 1');
+  // The leader of lap 1 was really a passer-by: the next rider leads (and the riders take kept names).
   run.correct(1, 0, IGNORED);
   assert.equal(run.leader(1).rider, 'r1');
   const sum = run.summary([0, 1]);
@@ -119,7 +123,7 @@ test('the book survives a round trip through JSON', () => {
 });
 
 test('correctSaved fixes a saved session, moves the leader and teaches the book', () => {
-  const run = new RiderRun(line, new RiderBook());
+  const run = new RiderRun(line, keepAll());
   run.addCrossing(0, 1000);
   run.addCrossing(1, 26000);
   run.addFrames([...pass(0, 1000), ...pass(1, 1200), ...pass(2, 1400)]);
@@ -131,13 +135,13 @@ test('correctSaved fixes a saved session, moves the leader and teaches the book'
   assert.equal(saved.laps[1].leader, 'r2');
   // Later, the book has moved on (it is the same book here, as in the app).
   const book = run.book;
-  const before = book.byId('r3').samples.length;
+  const before = book.sampleCount('r3');
   // The first crossing of lap 1 was really rider 3.
   assert.equal(correctSaved(saved, book, 1, 0, 'r3'), true);
   assert.equal(saved.laps[1].order[0].id, 'r3');
   assert.equal(saved.laps[1].leader, 'r3');
   assert.equal(saved.laps[1].sure, true);
-  assert.equal(book.byId('r3').samples.length, before + 1, 'the book learnt from the correction');
+  assert.equal(book.sampleCount('r3'), before + 1, 'the book learnt from the correction');
   // Not a team rider: the next one leads.
   correctSaved(saved, book, 1, 0, IGNORED);
   assert.equal(saved.laps[1].leader, 'r1');
@@ -215,4 +219,93 @@ test('one rider crossing alone is the same rider every lap', () => {
   // A second, different rider joining later is still told apart.
   const r = book.addLap([{ t: 0, ...feat(2, 0.15, 500) }, { t: 300, ...feat(6, 0.15, 501) }]);
   assert.deepEqual(r.map((x) => x.rider), ['r1', 'r2']);
+});
+
+// A rider by kit: jersey colour j, legs l, bike b (one strong bin per region), re-ID vector from the jersey.
+function kit(j, l, b, seed = 1, noise = 0.1) {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * noise;
+  const col = new Array(486).fill(0).map(() => Math.abs(rnd()));
+  col[j * 7] += 1; col[162 + l * 5] += 1; col[324 + b * 3] += 1;
+  const emb = new Array(512).fill(0).map(() => rnd());
+  emb[j * 11] += 1;
+  return { col, emb, fv: 2 };
+}
+const group = (j, l, b, n, seed) => ({ crossings: Array.from({ length: n }, (_, i) => kit(j, l, b, seed + i * 7)) });
+
+test('profiles keep several looks: another jersey on the same bike is the same rider', () => {
+  const book = new RiderBook();
+  // Day 1: three riders.
+  const d1 = book.nameRiders([group(1, 1, 1, 10, 3), group(2, 2, 2, 10, 50), group(3, 3, 3, 10, 90)], 2, 'day1');
+  assert.ok(d1.every((x) => x.isNew && x.id));
+  book.rename(d1[0].id, 'Yura');
+  // Day 2: Yura in another jersey (same legs and bike), the others as before.
+  const d2 = book.nameRiders([group(2, 2, 2, 10, 200), group(6, 1, 1, 10, 300), group(3, 3, 3, 10, 400)], 2, 'day2');
+  assert.deepEqual(d2.map((x) => x.id), [d1[1].id, d1[0].id, d1[2].id]);
+  assert.equal(d2[1].newLook, true, 'a new look for Yura');
+  assert.equal(book.byId(d1[0].id).looks.length, 2);
+  assert.equal(d2[0].newLook, false);
+  // Day 3: back in the first jersey: his first look, no third one.
+  const d3 = book.nameRiders([group(1, 1, 1, 10, 500)], 2, 'day3');
+  assert.equal(d3[0].id, d1[0].id);
+  assert.equal(d3[0].sure, true);
+  assert.equal(book.byId(d1[0].id).looks.length, 2);
+  // Seen too little to keep: no name, nothing kept.
+  const few = book.nameRiders([group(8, 8, 8, 2, 600)], 2, 'day4');
+  assert.equal(few[0].id, null);
+  assert.equal(book.riders.length, 3);
+  // Looks survive a round trip through JSON; books from before looks load as one look.
+  const back = bookFromJSON(JSON.parse(JSON.stringify(bookToJSON(book))));
+  assert.equal(back.byId(d1[0].id).looks.length, 2);
+  assert.ok(back.byId(d1[0].id).looks.some((l) => l.samples[0].from === 'day2'));
+  const one = [{ col: kit(1, 1, 1).col, emb: null, sure: true }];
+  const old = bookFromJSON({ v: 1, nextId: 4, fv: 2, riders: [{ id: 'r1', name: 'A', samples: one }, { id: 'r2', name: 'B', samples: [] }, { id: 'r3', name: 'Rider 3', samples: one }] });
+  assert.equal(old.riders.length, 1, 'empty and one-crossing unnamed riders are dropped');
+  assert.equal(old.byId('r1').looks.length, 1);
+});
+
+test('a session matches riders within itself, then takes the kept names', () => {
+  // Kept from before: rider r1 in kit 1.
+  const book = keepAll();
+  book.nameRiders([group(1, 1, 1, 10, 3)], 1);
+  book.rename('r1', 'Olena');
+  const run = new RiderRun(line, book);
+  run.sessionId = 's1';
+  run.addCrossing(0, 1000);
+  run.addCrossing(1, 26000);
+  run.addFrames([...pass(1, 1000), ...pass(4, 1200)]);
+  run.addFrames([...pass(4, 26000, { seed: 50 }), ...pass(1, 26200, { seed: 60 })]);
+  run.finishAll();
+  // During the session the ids are the session's own.
+  assert.ok(run.window(1).crossings.every((c) => c.rider.startsWith('s')));
+  const sum = run.summary([0, 1]);
+  assert.deepEqual(sum.riders.map((r) => r.name).sort(), ['Olena', 'Rider 2']);
+  const olena = sum.riders.find((r) => r.name === 'Olena');
+  assert.equal(sum.laps[0].leader, olena.id);
+  assert.notEqual(sum.laps[1].leader, olena.id);
+});
+
+test('reassignSaved moves a session rider to another kept rider and the book follows', () => {
+  const book = new RiderBook();
+  const [a, b] = book.nameRiders([group(1, 1, 1, 10, 3), group(2, 2, 2, 10, 50)], 2, 'day1');
+  // Day 2: a rider (kit 5, bike 2) got A's name as a guess; really B in other kit.
+  const g = group(5, 2, 2, 8, 700);
+  const saved = {
+    v: 1, riders: [{ id: a.id, name: 'Rider 1', thumb: null, nameSure: false }],
+    laps: { 1: { leader: a.id, sure: true, order: g.crossings.slice(0, 1).map((c) => ({ id: a.id, t: 0, sure: true, thumb: null, f: { col: Float32Array.from(c.col), emb: Float32Array.from(c.emb) } })) } },
+  };
+  book.byId(a.id).looks.push({ samples: [{ ...g.crossings[0], sure: false, from: 'day2' }], centroid: null });
+  assert.equal(confirmSaved(saved, 'nope'), false);
+  assert.equal(reassignSaved(saved, book, a.id, b.id, 'day2'), b.id);
+  assert.equal(saved.laps[1].leader, b.id);
+  assert.deepEqual(saved.riders.map((r) => r.id), [b.id]);
+  assert.equal(book.byId(a.id).looks.length, 1, 'what day 2 taught A is gone');
+  assert.equal(book.byId(b.id).looks.length, 2, 'B has a new look');
+  // A guessed name that is right.
+  saved.riders[0].nameSure = false;
+  assert.equal(confirmSaved(saved, b.id), true);
+  assert.equal(saved.riders[0].nameSure, undefined);
+  // Someone new.
+  const nid = reassignSaved(saved, book, b.id, null, 'day2');
+  assert.ok(nid && nid !== a.id && nid !== b.id && book.byId(nid));
 });

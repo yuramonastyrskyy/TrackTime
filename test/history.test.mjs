@@ -91,8 +91,8 @@ test('RiderBook.merge and forget', () => {
   for (let i = 0; i < 12; i++) b.learn(r2, c(0.8), false);
   assert.equal(b.merge(r1.id, r2.id), true);
   assert.equal(b.riders.length, 1);
-  assert.equal(b.riders[0].samples.length, b.tuning.maxSamples);
-  assert.ok(b.riders[0].samples.some((s) => s.sure && s.col[0] === 0.1), 'the sure samples stay');
+  assert.equal(b.riders[0].looks.length, 2, 'both looks are kept');
+  assert.ok(b.riders[0].looks[0].samples.some((s) => s.sure && s.col[0] === 0.1), 'the first look stays');
   assert.equal(b.merge(r1.id, 'nope'), false);
   assert.equal(b.forget(r1.id), true);
   assert.equal(b.riders.length, 0);

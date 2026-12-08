@@ -73,7 +73,7 @@ function riderRow(book, r) {
   const name = h('b', null, r.name);
   txt.append(name);
   if (!named) txt.append(h('span', 'pill warn', 'needs a name'));
-  txt.append(h('small', null, `${sn ? `Seen in ${sn.sessions} ${sn.sessions === 1 ? 'session' : 'sessions'} · last ${lastText(sn.last)}` : 'In no saved session'} · ${r.samples.length} looks learnt`));
+  txt.append(h('small', null, `${sn ? `Seen in ${sn.sessions} ${sn.sessions === 1 ? 'session' : 'sessions'} · last ${lastText(sn.last)}` : 'In no saved session'} · ${r.looks.length} ${r.looks.length === 1 ? 'look' : 'looks'} (kit + bike)`));
   top.append(txt, h('span', 'rb-edit', open === r.id ? 'Close' : 'Edit'));
   top.addEventListener('click', () => { open = open === r.id ? null : r.id; render(); });
   box.append(top);
