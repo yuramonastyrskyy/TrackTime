@@ -547,6 +547,56 @@ html.native-cam .tt video { display: none; }
 .tt .xing.unsure::after { content: "?"; position: absolute; top: 2px; right: 4px; background: var(--tt-amber); color: var(--tt-on-light); font-weight: 800; border-radius: 50%; width: 18px; height: 18px; line-height: 18px; text-align: center; }
 .tt .xing.ignored { opacity: .4; }
 .tt .xing.picking { border-color: var(--tt-blue); border-style: solid; }
+/* Riders sheet pages (js/ridersView.js): list rows, rider page, lap page, pickers. */
+.tt #ridersTitle small { font-size: 16px; font-weight: 600; color: var(--tt-text-2); }
+.tt dialog#riders.sheet[open] { height: calc(88dvh / var(--tt-ui-scale)); }
+.tt .rider-body { display: flex; flex-direction: column; gap: 10px; }
+.tt .rider-body .group-h { margin: 8px 0 0; }
+.tt .rrow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: var(--tt-surface-1); border: 0; border-radius: 12px; padding: 6px 10px 6px 6px; color: var(--tt-text); font: inherit; }
+.tt .rrow img, .tt .rrow .noimg { width: 52px; height: 52px; flex: none; border-radius: 8px; object-fit: cover; background: var(--tt-surface-2); }
+.tt .rrow.guess img { outline: 2px dashed var(--tt-amber); outline-offset: 2px; }
+.tt .rtxt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.tt .rtxt b { font-size: 16px; }
+.tt .rtxt small { font-size: 13px; color: var(--tt-text-2); font-weight: 400; }
+.tt .gt { margin-left: auto; color: var(--tt-text-3); font-size: 22px; }
+.tt .tag { display: inline-block; margin-left: 6px; padding: 1px 6px; line-height: 16px; text-transform: none; border-radius: 6px; background: var(--tt-amber); color: var(--tt-on-light); font-size: 11px; font-weight: 800; vertical-align: 2px; }
+.tt .rlaps { display: flex; flex-direction: column; }
+.tt .rlap { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-top: 1px solid var(--tt-border); padding: 6px 0; color: var(--tt-text); font: inherit; text-align: left; }
+.tt .rlap .k { width: 60px; flex: none; font-size: 13px; color: var(--tt-text-2); font-variant-numeric: tabular-nums; }
+.tt .rlap .k b { display: block; font-size: 15px; color: var(--tt-text); }
+.tt .rlap img, .tt .rlap .noimg { width: 48px; height: 48px; flex: none; border-radius: 6px; object-fit: cover; border: 2px solid var(--tt-good); background: var(--tt-surface-2); box-sizing: border-box; }
+.tt .rlap .noimg { border: 1.5px dashed var(--tt-text-3); }
+.tt .rlap.unsure img { border-style: dashed; border-color: var(--tt-amber); }
+.tt .rlap .n { font-size: 15px; }
+.tt .rtop { display: flex; align-items: center; gap: 12px; }
+.tt .rtop > img, .tt .rtop > .noimg { width: 88px; height: 88px; flex: none; border-radius: 10px; object-fit: cover; background: var(--tt-surface-2); }
+.tt .rname { font: 600 17px var(--tt-font); color: var(--tt-text); background: var(--tt-surface-1); border: 1px solid var(--tt-border); border-radius: 8px; padding: 8px 10px; width: 100%; max-width: 220px; box-sizing: border-box; }
+.tt .rask { display: flex; gap: 10px; align-items: flex-start; border: 1.5px dashed var(--tt-amber); border-radius: 12px; padding: 10px; }
+.tt .rask > img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; flex: none; }
+.tt .racts { display: flex; flex-direction: column; gap: 8px; }
+.tt .btn.ract { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; justify-content: flex-start; padding: 10px 14px; min-height: 52px; }
+.tt .btn.ract .ic { width: 22px; flex: none; text-align: center; font-size: 18px; }
+.tt .btn.ract.danger { background: transparent; border: 1px solid var(--tt-surface-3); color: var(--tt-red-text); }
+.tt .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.tt .cell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0; padding: 0; color: var(--tt-text-2); font: 12px var(--tt-font); min-width: 0; }
+.tt .cell img, .tt .cell .noimg { width: 100%; aspect-ratio: 1; height: auto; max-width: none; border-radius: 8px; object-fit: cover; border: 2px solid transparent; box-sizing: border-box; background: var(--tt-surface-2); }
+.tt .cell small { font-size: 12px; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt .cell .dt { display: block; color: var(--tt-text-3); font-variant-numeric: tabular-nums; }
+.tt .cell.ld img { border-color: var(--tt-good); }
+.tt .cell.ld.unsure img { border-color: var(--tt-amber); border-style: dashed; }
+.tt .cell.on img { border-color: var(--tt-blue); border-style: solid; }
+.tt .cell.ignored img { opacity: .4; }
+.tt .cell .first { position: absolute; left: 4px; top: 4px; background: var(--tt-good); color: var(--tt-on-light); font-size: 10px; font-weight: 800; border-radius: 5px; padding: 1px 5px; }
+.tt .cell.unsure .first { background: var(--tt-amber); }
+.tt .cell .ck { position: absolute; right: 4px; top: 4px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--tt-text); background: rgba(0, 0, 0, .35); box-sizing: border-box; }
+.tt .cell.on .ck { background: var(--tt-blue); border-color: var(--tt-blue); }
+.tt .cell.on .ck::after { content: "✓"; position: absolute; left: 3px; top: -1px; color: #fff; font-size: 12px; font-weight: 800; }
+.tt .rchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tt .rchips.scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+.tt .rchip { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 66px; background: none; border: 0; padding: 0; color: var(--tt-text-2); font: 12px var(--tt-font); }
+.tt .rchip img, .tt .rchip .noimg, .tt .rchip .plus { width: 66px; height: 66px; border-radius: 8px; object-fit: cover; background: var(--tt-surface-2); }
+.tt .rchip small { max-width: 66px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt .rchip .plus { display: grid; place-items: center; background: none; border: 1.5px dashed var(--tt-text-3); box-sizing: border-box; font-size: 28px; color: var(--tt-text-2); }
 .tt .rider-pick { position: sticky; bottom: 0; background: var(--tt-surface-1); border: 1px solid var(--tt-border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .tt .pick-title { margin: 0; font-weight: 700; }
 .tt .pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }

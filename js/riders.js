@@ -441,6 +441,25 @@ export class RiderBook {
     return gone;
   }
 
+  /**
+   * Takes back one crossing that was taught to rider id (a correction moved
+   * it to someone else): samples with the same colours go, and looks left
+   * empty with them; a rider left with no look at all is dropped (as unlearn).
+   */
+  unlearnCrossing(id, c) {
+    const r = this.byId(id);
+    if (!r || !c?.col) return false;
+    const same = (s) => s.col.length === c.col.length && s.col.every((v, i) => Math.abs(v - c.col[i]) < 0.0012);
+    let gone = false;
+    for (const l of r.looks) {
+      const keep = l.samples.filter((x) => !same(x));
+      if (keep.length !== l.samples.length) { gone = true; l.samples = keep; l.centroid = null; }
+    }
+    r.looks = r.looks.filter((l) => l.samples.length);
+    if (!r.looks.length) this.riders = this.riders.filter((x) => x !== r);
+    return gone;
+  }
+
   /** Number of samples a rider keeps over all their looks. */
   sampleCount(id) { return (this.byId(id)?.looks || []).reduce((n, l) => n + l.samples.length, 0); }
 }
@@ -625,6 +644,7 @@ export function correctSaved(riders, book, key, i, id) {
   const lap = riders?.laps?.[key];
   const o = lap?.order[i];
   if (!o) return false;
+  if (o.f && o.id && o.id !== IGNORED && o.id !== id) book.unlearnCrossing?.(o.id, o.f);
   if (id === IGNORED) {
     o.id = IGNORED;
   } else {
@@ -644,13 +664,96 @@ export function correctSaved(riders, book, key, i, id) {
     if (!riders.riders.some((x) => x.id === r.id)) riders.riders.push({ id: r.id, name: r.name, thumb: r.thumb || o.thumb || null });
   }
   o.sure = true;
-  const lead = lapLeader(lap.order.filter((q) => q.id !== IGNORED), 0, book.tuning);
+  relead(lap, book.tuning);
+  dropUnused(riders);
+  return true;
+}
+
+/**
+ * A lap's leader from its crossings: the one the review picked (lap.leadAt,
+ * -1 = "don't know who led"), else the first team rider across.
+ */
+function relead(lap, tuning = RIDER_TUNING) {
+  if (lap.leadAt === -1) { lap.leader = null; lap.sure = true; return; }
+  const at = lap.leadAt != null ? lap.order[lap.leadAt] : null;
+  if (at && at.id !== IGNORED) { lap.leader = at.id; lap.sure = true; return; }
+  delete lap.leadAt;
+  const lead = lapLeader(lap.order.filter((q) => q.id !== IGNORED), 0, tuning);
   lap.leader = lead ? lead.id : null;
   lap.sure = lead ? !!lead.sure : true;
-  // Riders nobody is left on drop out of the session's list.
+}
+
+/** Riders nobody is left on drop out of the session's list. */
+function dropUnused(riders) {
   const used = new Set();
   for (const l of Object.values(riders.laps)) for (const q of l.order) used.add(q.id);
   riders.riders = riders.riders.filter((x) => used.has(x.id));
+}
+
+/** Index (in crossing order) of the crossing that led lap `key`, or -1 (none, or "don't know"). */
+export function leaderIndex(riders, key) {
+  const lap = riders?.laps?.[key];
+  if (!lap || !lap.leader) return -1;
+  if (lap.leadAt != null && lap.leadAt >= 0 && lap.order[lap.leadAt]?.id === lap.leader) return lap.leadAt;
+  return lap.order.findIndex((q) => q.id === lap.leader);
+}
+
+/**
+ * Review of one lap: crossing i led it (any team rider who crossed in it,
+ * when the first across was someone else's wheel), or nobody we can name
+ * (i null: "don't know who led", the lap goes without a leader). Returns
+ * true when something changed.
+ */
+export function setLeaderSaved(riders, key, i) {
+  const lap = riders?.laps?.[key];
+  if (!lap) return false;
+  if (i == null) {
+    if (lap.leadAt === -1) return false;
+    lap.leadAt = -1;
+  } else {
+    const o = lap.order[i];
+    if (!o || o.id === IGNORED) return false;
+    if (lap.leadAt === i && lap.sure) return false;
+    lap.leadAt = i;
+    o.sure = true;
+  }
+  relead(lap);
+  return true;
+}
+
+/**
+ * Review: several crossings ({ key, i }) are one rider: toId (kept or of
+ * this session), someone new (null, one new rider for all of them) or
+ * IGNORED. Splits a rider the app joined from two people. Returns the id
+ * they now have (null when nothing changed).
+ */
+export function moveSaved(riders, book, picks, toId) {
+  let id = toId, done = false;
+  for (const p of picks || []) {
+    if (!correctSaved(riders, book, p.key, p.i, id)) continue;
+    done = true;
+    if (id == null) id = riders.laps[p.key].order[p.i].id;
+  }
+  return done ? id : null;
+}
+
+/**
+ * Review: a session rider is not a team rider at all (a coach, a passer-by,
+ * half a rider): every crossing of theirs in this session is set aside, the
+ * laps they led go to the next rider across, and the book forgets what this
+ * session (tag `from`) taught them. Returns true when something changed.
+ */
+export function ignoreRiderSaved(riders, book, id, from = null) {
+  if (!riders?.laps || !id || id === IGNORED) return false;
+  let n = 0;
+  for (const lap of Object.values(riders.laps)) {
+    let hit = false;
+    for (const o of lap.order) if (o.id === id) { o.id = IGNORED; o.sure = true; hit = true; n++; }
+    if (hit) relead(lap, book?.tuning);
+  }
+  if (!n) return false;
+  if (book && from) book.unlearn(id, from);
+  dropUnused(riders);
   return true;
 }
 

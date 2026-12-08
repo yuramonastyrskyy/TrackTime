@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=68">
+  <link rel="stylesheet" href="styles.css?v=69">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -587,22 +587,14 @@
       <form method="dialog" class="sheet-form">
         <div class="grab"></div>
         <header class="sheet-head">
-          <h2 id="ridersTitle">Riders<small id="ridersSub"></small></h2>
+          <button id="ridersBack" class="back" type="button" aria-label="Back" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+          <h2 id="ridersTitle"><span id="ridersHead">Riders</span><small id="ridersSub"></small></h2>
         </header>
         <div class="sheet-body tight">
-          <p id="ridersIntro" class="sheet-intro">Who crossed first at the end of each lap. Laps marked ? are a guess: tap the rider to fix it. Tap a name to change it.</p>
+          <p id="ridersIntro" class="sheet-intro"></p>
           <div id="ridersWait" class="note" role="status" hidden></div>
-          <div id="riderRoster" class="roster" aria-label="Riders"></div>
-          <ol id="riderLaps" class="rider-laps" aria-label="Laps"></ol>
-          <div id="riderPick" class="rider-pick" hidden>
-            <p id="riderPickTitle" class="pick-title">Who is this?</p>
-            <div id="riderPickList" class="roster pick"></div>
-            <div class="pick-actions">
-              <button id="riderPickNew" class="btn sm ghost" type="button">New rider</button>
-              <button id="riderPickIgnore" class="btn sm ghost" type="button">Not a team rider</button>
-              <button id="riderPickCancel" class="btn sm ghost" type="button">Cancel</button>
-            </div>
-          </div>
+          <div id="riderBody" class="rider-body"></div>
+          <div id="riderBar" class="rider-pick" hidden></div>
         </div>
         <footer class="sheet-foot"><button class="btn main primary full" value="close">Done</button></footer>
       </form>
@@ -743,6 +735,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=68"></script>
+  <script type="module" src="js/app.js?v=69"></script>
 </body>
 </html>
