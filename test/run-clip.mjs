@@ -6,11 +6,13 @@
 // Phone recordings have a variable frame rate; frames are resampled to 60 fps,
 // or to --fps N to mimic a phone that could only process N frames a second live.
 // --rest skips frames inside the ignore window, like the app's "Rest between laps".
+// --auto adjusts the ignore time to the pace after each lap, like the app's
+// "Adjust to the pace" (free riding); --target S adds a workout target of S s.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { buildSampler, readSamplesGray, LineDetector, LapCounter, formatLap, inRestWindow } from '../js/detector.js';
+import { buildSampler, readSamplesGray, LineDetector, LapCounter, formatLap, inRestWindow, autoIgnoreMs } from '../js/detector.js';
 
-export async function runClip(file, ignoreMs = 14000, line = undefined, size = [540, 960], fps = 60, rest = false) {
+export async function runClip(file, ignoreMs = 14000, line = undefined, size = [540, 960], fps = 60, rest = false, auto = null) {
   const [W, H] = size;
   const sampler = buildSampler(W, H, line);
   const det = new LineDetector(sampler);
@@ -35,7 +37,14 @@ export async function runClip(file, ignoreMs = 14000, line = undefined, size = [
       const hit = det.push(readSamplesGray(sampler, buf.subarray(0, W * H), samples), t);
       buf = buf.subarray(W * H);
       if (det.singles.length !== singles) events.push({ type: 'single', at: det.singles[det.singles.length - 1] });
-      if (hit !== null) events.push(laps.crossing(hit));
+      if (hit !== null) {
+        const r = laps.crossing(hit);
+        if (auto && r.type !== 'ignored') {
+          laps.ignoreMs = autoIgnoreMs({ baseMs: ignoreMs, laps: laps.laps, targetMs: auto.targetMs });
+          r.ignoreMs = laps.ignoreMs;
+        }
+        events.push(r);
+      }
     }
   }
   events.frames = frame;
@@ -50,6 +59,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const ri = args.indexOf('--rest');
   const rest = ri >= 0;
   if (rest) args.splice(ri, 1);
+  const ai = args.indexOf('--auto');
+  let auto = null;
+  if (ai >= 0) { auto = { targetMs: null }; args.splice(ai, 1); }
+  const ti = args.indexOf('--target');
+  if (ti >= 0) { auto = { targetMs: Number(args[ti + 1]) * 1000 || null }; args.splice(ti, 2); }
   if (fi >= 0) { fps = Number(args[fi + 1]) || 60; args.splice(fi, 2); }
   const li = args.indexOf('--log');
   let ignore = Number(args[1]) || 14, line, size;
@@ -64,11 +78,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     args.splice(li, 2);
   }
-  const events = await runClip(args[0], ignore * 1000, line, size, fps, rest);
+  const events = await runClip(args[0], ignore * 1000, line, size, fps, rest, auto);
   for (const e of events) {
     const at = (e.at / 1000).toFixed(2).padStart(7);
     if (e.type === 'start') console.log(`${at}  start`);
-    else if (e.type === 'lap') console.log(`${at}  lap ${e.lap}: ${formatLap(e.ms, 2)}`);
+    else if (e.type === 'lap') console.log(`${at}  lap ${e.lap}: ${formatLap(e.ms, 2)}${e.ignoreMs ? `  (ignore next ${(e.ignoreMs / 1000).toFixed(1)} s)` : ''}`);
     else if (e.type === 'single') console.log(`${at}  single rider, not a team (ignored)`);
     else console.log(`${at}  ignored (${(e.since / 1000).toFixed(2)} s after)`);
   }

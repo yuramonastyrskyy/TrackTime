@@ -1,6 +1,6 @@
 import {
   DEFAULT_LINE, DEFAULT_TUNING, buildSampler, readSamplesRGBA, LineDetector, LapCounter, formatLap,
-  inRestWindow, RESUME_EARLY_MS,
+  inRestWindow, RESUME_EARLY_MS, autoIgnoreMs,
 } from './detector.js';
 import { Announcer } from './speech.js';
 import { GLSampler } from './glsampler.js';
@@ -14,7 +14,7 @@ import {
   newSession, sessionStart, sessionLap, sessionUndo, sessionEdit,
 } from './session.js';
 import { workoutFromPlan, unrollWorkout } from './workout.js';
-import { runWorkout, crossingEvents } from './workoutEngine.js';
+import { runWorkout, crossingEvents, fastTargetMs } from './workoutEngine.js';
 import { VoiceQueue, WORKOUT_CLIPS } from './workoutVoice.js';
 import { initWorkouts, renderStrip, renderIntervals, lapResults, intervalLine } from './workoutView.js';
 import { initLists, openRecordings, resetSendBtn, formatDuration } from './lists.js';
@@ -38,7 +38,7 @@ const els = {
   setupHint: $('setupHint'), lastLap: $('lastLap'), lapTag: $('lapTag'), lapInfo: $('lapInfo'),
   lapStrip: $('lapStrip'), laps: $('laps'), undoBtn: $('undoBtn'), undoLabel: $('undoLabel'), undoSub: $('undoSub'),
   actions: $('actions'), startBtn: $('startBtn'), settingsBtn: $('settingsBtn'), settings: $('settings'),
-  ignoreSec: $('ignoreSec'), ignoreUp: $('ignoreUp'), ignoreDown: $('ignoreDown'), decimals: $('decimals'), voice: $('voice'),
+  ignoreSec: $('ignoreSec'), ignoreAuto: $('ignoreAuto'), ignoreUp: $('ignoreUp'), ignoreDown: $('ignoreDown'), decimals: $('decimals'), voice: $('voice'),
   testVoiceBtn: $('testVoiceBtn'), resetMarkersBtn: $('resetMarkersBtn'),
   copyBtn: $('copyBtn'), clearBtn: $('clearBtn'), copyNote: $('copyNote'), highContrast: $('highContrast'),
   recBtn: $('recBtn'), markBtn: $('markBtn'), recInfo: $('recInfo'), recordSound: $('recordSound'), countSingles: $('countSingles'),
@@ -69,7 +69,7 @@ function setText(el, text) { if (el.textContent !== text) el.textContent = text;
 // ---------- settings ----------
 const STORE_KEY = 'tracktime.settings.v1';
 const settings = Object.assign(
-  { ignoreSec: 14, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
+  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
   load(),
 );
 function load() {
@@ -459,6 +459,7 @@ wkEls.editLapBtn.addEventListener('click', () => {
     renderLaps();
     boardShowLast();
     wkTick();
+    updateIgnore();
     return true;
   });
 });
@@ -943,7 +944,7 @@ let session = null;          // the session being timed
 let lastSession = null;      // the last finished session, for "Send to Pacemaker"
 function sessionSettings() {
   return {
-    ignoreSec: settings.ignoreSec, decimals: settings.decimals, voice: settings.voice,
+    ignoreSec: settings.ignoreSec, ignoreAuto: settings.ignoreAuto !== false, decimals: settings.decimals, voice: settings.voice,
     countSingles: !!settings.countSingles, restBetweenLaps: settings.restBetweenLaps !== false,
     sayGap: !!settings.sayGap, recorded: !!recorder,
   };
@@ -1395,6 +1396,29 @@ function detectFrame(t, read) {
   takeFinishes(t);
 }
 
+// Auto ignore time ("Adjust to the pace", on by default): after each counted
+// crossing, Undo, Edit or Start the window is worked out again from the
+// target of the lap being ridden and the last laps (autoIgnoreMs in
+// detector.js). The board's radio naps for the same time. Off: the set time.
+function lapTargetMs() {
+  if (wk) return fastTargetMs(wk.snap ?? wkSnap(nowDet()));
+  if (planMode() && counter.startTime !== null) {
+    const p = currentProgress();
+    if (!p.block || p.block.kind !== 'ride' || p.target === null) return null;
+    return (p.block.range ? Math.min(...p.block.range) : p.target) * 1000;
+  }
+  return null;
+}
+function updateIgnore() {
+  const baseMs = settings.ignoreSec * 1000;
+  const ms = settings.ignoreAuto === false ? baseMs
+    : autoIgnoreMs({ baseMs, laps: counter.laps, targetMs: lapTargetMs() });
+  if (ms === counter.ignoreMs) return;
+  counter.ignoreMs = ms;
+  if (state === 'timing') recorder?.log('ignore', { ms });
+  board.nap(Math.floor(ms / 1000)); // whole seconds, rounded down: the radio wakes a little early
+}
+
 // "Rest between laps": skip detection inside the ignore window (see
 // inRestWindow). Worked out from the lap clock on every frame, so Undo, Clear
 // and a changed ignore time take effect at once.
@@ -1503,7 +1527,6 @@ els.startBtn.addEventListener('click', async () => {
 function startTiming() {
   if (!vidW()) return false;
   announcer.unlock(); // inside the tap, so phones allow sound
-  counter.ignoreMs = settings.ignoreSec * 1000;
   counter.reset();
   boardShowLast();
   finishes.clear();
@@ -1511,6 +1534,7 @@ function startTiming() {
   const def = workouts.current();
   wk = null;
   if (def) startWorkout(def);
+  updateIgnore();
   // A TrackTime-made workout is sent without a plan; one from a Pacemaker link keeps it.
   session = newSession({ plan: wk && wk.source !== 'plan' ? null : plan, settings: sessionSettings() });
   if (wk) session.workout = { def: wk.def, taps: wk.taps };
@@ -1622,6 +1646,7 @@ function onCrossing(t) {
     renderLaps();
   }
   if (wkLive()) wkTick();
+  if (r.type !== 'ignored') updateIgnore();
 }
 
 // ---------- photo-finish ----------
@@ -1797,6 +1822,7 @@ els.undoBtn.addEventListener('click', () => {
     recorder?.log('undo', { detail: 'restart' });
     renderLaps();
     wkTick();
+    updateIgnore();
     return;
   }
   dropFinish(undone ? undone.lap : 0);
@@ -1805,6 +1831,7 @@ els.undoBtn.addEventListener('click', () => {
   if (planMode()) announcedBlock = currentProgress().index;
   renderPlan();
   wkTick();
+  updateIgnore();
   recorder?.log('undo', { lap: undone?.lap, detail: undone ? 'lap' : 'start' });
   if (counter.startTime === null && (state === 'timing')) setState('armed');
   boardShowLast();
@@ -2077,6 +2104,7 @@ function detectorTuning() {
 // ---------- settings dialog ----------
 function fillSettings() {
   els.ignoreSec.value = settings.ignoreSec;
+  els.ignoreAuto.checked = settings.ignoreAuto !== false;
   renderDecimals();
   for (const r of els.voice.querySelectorAll('input[name="voice"]')) r.checked = r.value === settings.voice;
   els.highContrast.checked = document.body.classList.contains('hc');
@@ -2144,8 +2172,12 @@ els.ignoreSec.addEventListener('change', () => {
   const v = Math.round(Number(els.ignoreSec.value));
   settings.ignoreSec = Number.isFinite(v) ? Math.min(60, Math.max(3, v)) : 14;
   els.ignoreSec.value = settings.ignoreSec;
-  counter.ignoreMs = settings.ignoreSec * 1000;
-  board.nap(settings.ignoreSec);
+  updateIgnore();
+  save();
+});
+els.ignoreAuto.addEventListener('change', () => {
+  settings.ignoreAuto = els.ignoreAuto.checked;
+  updateIgnore();
   save();
 });
 els.stopwatchCode.addEventListener('change', () => {
@@ -2241,6 +2273,7 @@ els.clearBtn.addEventListener('click', () => {
   if (session) { finishSession(); session = newSession({ plan, settings: sessionSettings() }); }
   announcedBlock = 0;
   renderPlan();
+  updateIgnore();
   els.summary.hidden = true;
   if (state === 'timing') setState('armed');
   renderLaps();
