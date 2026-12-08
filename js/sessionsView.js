@@ -40,7 +40,7 @@ const nameOf = (s) => s.workout?.def?.name || s.plan?.name || 'Free riding';
  * ctx from app.js: arm(btn, onArm, onDisarm); decimals(); sessionId() the
  * session being timed; lastSession(); forgetLastSession(id);
  * ridersWaiting(s); livePictures(s) Map or null; openFinish(s, key, pics);
- * openRiders(s); riderBook() as JSON; recordingId() the recording running
+ * openRiders(s, key?) (key: open on that lap); riderBook() as JSON; recordingId() the recording running
  * now; showPage(name) 'sessions' | 'review' shows that page.
  */
 let ctx = null;
@@ -496,11 +496,11 @@ function renderLap() {
   if (s.riders) {
     const row = [];
     if (lead?.thumb) row.push(picture(lead.thumb, ''));
-    row.push(h('b', null, lead ? lead.name : 'Nobody recognised'));
+    row.push(h('b', null, lead ? lead.name : s.riders.laps?.[key]?.leadAt === -1 ? "Don't know who led" : 'Nobody recognised'));
     if (lead && !lead.sure) row.push(h('em', null, '?'));
     const ch = h('button', 'btn sm ghost', 'Change');
     ch.type = 'button';
-    ch.addEventListener('click', () => ctx.openRiders(s));
+    ch.addEventListener('click', () => ctx.openRiders(s, key));
     row.push(ch);
     els.lvWho.replaceChildren(...row);
   }

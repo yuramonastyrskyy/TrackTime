@@ -2666,7 +2666,7 @@ initSessions({
   ridersWaiting: (s) => riderWaiting && s === lastSession,
   livePictures: (s) => (s === lastSession && !session && finishes.size ? finishes : null),
   openFinish: openSavedFinish,
-  openRiders: (s) => ridersView.open(s),
+  openRiders: (s, key) => ridersView.open(s, key),
   syncRiders,
   riderBook: () => bookToJSON(riderBook),
   showPage: (name) => showTab(name === 'review' ? 'review' : 'sessions', { quiet: true }),

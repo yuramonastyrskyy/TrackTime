@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -332,4 +332,55 @@ test('syncSaved shows book renames and merges in a saved session', () => {
   assert.deepEqual(ridersPayload(s2, [1]).laps[1].order, ['r1', 'r1']);
   const again = bookFromJSON(bookToJSON(book));
   assert.equal(again.aliases.r2, 'r1');
+});
+
+test('review controls: pick a lap leader, leave it blank, split a rider, drop a non-rider', () => {
+  const run = new RiderRun(line, keepAll());
+  run.addCrossing(0, 1000);
+  run.addCrossing(1, 26000);
+  run.addCrossing(2, 51000);
+  run.addFrames([...pass(0, 1000), ...pass(1, 1200), ...pass(2, 1400)]);
+  run.addFrames([...pass(0, 26000, { seed: 50 }), ...pass(1, 26200, { seed: 60 }), ...pass(2, 26400, { seed: 70 })]);
+  run.addFrames([...pass(0, 51000, { seed: 80 }), ...pass(1, 51200, { seed: 90 }), ...pass(2, 51400, { seed: 95 })]);
+  run.finishAll();
+  const saved = structuredClone(run.summary([0, 1, 2]));
+  const book = run.book;
+  const [a, b, c] = saved.laps[1].order.map((o) => o.id);
+  assert.equal(saved.laps[1].leader, a);
+  // The second rider across really led lap 1 (the first was a wheel ahead from the group behind).
+  assert.equal(setLeaderSaved(saved, 1, 1), true);
+  assert.equal(saved.laps[1].leader, b);
+  assert.equal(leaderIndex(saved, 1), 1);
+  assert.equal(setLeaderSaved(saved, 1, 1), false, 'already so');
+  // Fixing another crossing of that lap keeps the leader picked by hand.
+  correctSaved(saved, book, 1, 2, a);
+  assert.equal(saved.laps[1].leader, b);
+  // Unless the picked one turns out not to be a rider.
+  correctSaved(saved, book, 1, 1, IGNORED);
+  assert.equal(saved.laps[1].leader, a);
+  assert.equal(saved.laps[1].leadAt, undefined);
+  // Don't know who led lap 2.
+  assert.equal(setLeaderSaved(saved, 2, null), true);
+  assert.equal(saved.laps[2].leader, null);
+  assert.equal(unsureLeaders(saved, [0, 1, 2]) <= 1, true);
+  correctSaved(saved, book, 2, 0, b);
+  assert.equal(saved.laps[2].leader, null, 'stays blank');
+  setLeaderSaved(saved, 2, 0);
+  assert.equal(saved.laps[2].leader, b);
+  // Split: c's crossings in laps 0 and 2 are someone new (one rider for both).
+  const before = book.sampleCount(c);
+  const nid = moveSaved(saved, book, [{ key: 0, i: 2 }, { key: 2, i: 2 }], null);
+  assert.ok(nid && ![a, b, c].includes(nid));
+  assert.equal(saved.laps[0].order[2].id, nid);
+  assert.equal(saved.laps[2].order[2].id, nid);
+  assert.ok(book.byId(nid));
+  assert.ok(book.sampleCount(c) < before, 'c forgot the crossings moved away');
+  assert.equal(moveSaved(saved, book, [{ key: 9, i: 0 }], a), null);
+  // Not a rider: every crossing of a goes, and the laps a led go to the next across.
+  assert.equal(ignoreRiderSaved(saved, book, a, 'day1'), true);
+  for (const l of Object.values(saved.laps)) assert.ok(!l.order.some((o) => o.id === a));
+  assert.ok(!saved.riders.some((r) => r.id === a));
+  assert.notEqual(saved.laps[1].leader, a);
+  assert.equal(ignoreRiderSaved(saved, book, a, 'day1'), false);
+  assert.ok(!JSON.stringify(ridersPayload(saved, [0, 1, 2])).includes(`"${a}"`));
 });
