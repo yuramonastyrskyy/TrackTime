@@ -172,3 +172,62 @@ export function tickStep(msPerPx, minPx = 64) {
   for (const s of [10, 20, 50, 100, 200, 500, 1000]) if (s / msPerPx >= minPx) return s;
   return 1000;
 }
+
+// ---------- stitched photo-finish (Android app) ----------
+// One pixel column per frame makes a rider only a few columns wide (at 120 fps
+// a bike passes in ~13 frames). The app instead keeps, for every frame, a band
+// of the picture across the finish line (rows along the line, columns across
+// it) and joins the bands, shifted by how far the riders moved, into one
+// picture whose x axis is still exact time (FinishBand.java). This lays out the
+// band: rows over the same stretch of line as buildStripLine, columns centred on
+// the line, both with the same pixel step so the picture is not stretched.
+
+export const BAND = { rows: 400, minStep: 1 };
+
+/**
+ * Band sample points in a camera frame of width x height (the app's picture,
+ * display orientation). cols: samples across the line (centred on it).
+ * Returns { rows, cols, step, uv (Float32Array u,v pairs, row-major), rowTop,
+ * rowInner, across: {x, y} (unit vector of increasing column, pixels) }.
+ */
+export function buildBandLine(width, height, line, cols = 64, opts = PF, band = BAND) {
+  const p1 = { x: line.top.x * width, y: line.top.y * height };
+  const p2 = { x: line.inner.x * width, y: line.inner.y * height };
+  const dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 20) throw new Error('The finish line markers are too close together.');
+  const ux = dx / len, uy = dy / len;
+  const nx = -uy, ny = ux; // across the line
+  // Stretch of line kept, clipped to the picture (as buildStripLine).
+  const inside = (d) => { const x = p1.x + ux * d, y = p1.y + uy * d; return x >= 0 && y >= 0 && x <= width - 1 && y <= height - 1; };
+  let from = -opts.topMarginRatio * len, to = len * (1 + opts.apronRatio);
+  while (from < 0 && !inside(from)) from += 1;
+  while (to > len && !inside(to)) to -= 1;
+  const step = Math.max(band.minStep, (to - from) / band.rows);
+  const rows = Math.max(10, Math.floor((to - from) / step) + 1);
+  const c = (cols - 1) / 2;
+  const uv = new Float32Array(rows * cols * 2);
+  for (let r = 0; r < rows; r++) {
+    const d = from + r * step;
+    const bx = p1.x + ux * d, by = p1.y + uy * d;
+    for (let k = 0; k < cols; k++) {
+      const o = (k - c) * step;
+      const x = Math.min(width - 1, Math.max(0, bx + nx * o));
+      const y = Math.min(height - 1, Math.max(0, by + ny * o));
+      const i = (r * cols + k) * 2;
+      uv[i] = (x + 0.5) / width; uv[i + 1] = (y + 0.5) / height;
+    }
+  }
+  const rowAt = (d) => Math.max(0, Math.min(rows - 1, Math.round((d - from) / step)));
+  return { rows, cols, step, uv, rowTop: rowAt(0), rowInner: rowAt(len), across: { x: nx, y: ny } };
+}
+
+/** Band columns for a frame rate: wide enough for a close rider's move between frames. */
+export function bandCols(fps) { return fps >= 90 ? 64 : fps >= 50 ? 80 : 128; }
+
+/** "rows,cols,u,v,u,v..." for the app's setBand(). */
+export function bandText(band) {
+  const parts = [band.rows, band.cols];
+  for (let i = 0; i < band.uv.length; i++) parts.push(band.uv[i].toFixed(5));
+  return parts.join(',');
+}

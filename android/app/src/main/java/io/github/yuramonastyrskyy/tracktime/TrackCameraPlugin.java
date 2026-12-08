@@ -88,7 +88,7 @@ import java.util.concurrent.Executors;
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
 public class TrackCameraPlugin extends Plugin {
 
-    static final int VERSION = 6; // 6: Record + time (rec*, saveFile, snap*); 2: rider identification (riders*); 3: info().highSpeed; 4: rider colour features v2 (fv); 5: start({slowmo}), info().mode
+    static final int VERSION = 7; // 7: stitched photo-finish (band*), shutter(); 6: Record + time (rec*, saveFile, snap*); 2: rider identification (riders*); 3: info().highSpeed; 4: rider colour features v2 (fv); 5: start({slowmo}), info().mode
     static final int PERM_CODE = 7101;
     private static final int MAX_QUEUE = 360; // 3 s at 120 fps if the page stops pulling
 
@@ -143,6 +143,20 @@ public class TrackCameraPlugin extends Plugin {
     // display orientation, as pairs u,v.
     private float[] points = new float[0];
     private int pointsVersion = 0;
+    // Stitched photo-finish (FinishBand): band points from the page (u,v pairs,
+    // row-major rows x cols), the band of every frame, and pictures being made.
+    private float[] bandPts = new float[0];
+    private volatile FinishBand band = null;
+    private int[] bandY = new int[0], bandU = new int[0], bandV = new int[0];
+    private int bandFor = -1, bandIW = 0, bandIH = 0, bandRot = -1, bandYS = 0, bandUS = 0, bandVS = 0;
+    private int bandVersion = 0;
+    private final ExecutorService bandExecutor = Executors.newSingleThreadExecutor();
+    private final java.util.Map<Integer, String> bandDone = new java.util.HashMap<>();
+    private int bandNextId = 1;
+    // Shutter for photo-finish (ns, 0 = as metered): used while locked, 60 fps mode only.
+    private long shutterNs = 0;
+    private long appliedExposureNs = 0;
+    private int appliedIso = 0;
     // Index cache for the current image layout.
     private int[] index = new int[0];
     private int indexFor = -1, indexW = 0, indexH = 0, indexRot = -1, indexStride = 0;
@@ -538,6 +552,8 @@ public class TrackCameraPlugin extends Plugin {
             if (ridersOn) riderFrame(src, tsNs);
         }
         @Override public void frame(long tsNs, byte[] luma) { deliver(tsNs, luma); }
+        @Override public float[] bandPoints() { synchronized (lock) { return band == null ? new float[0] : bandPts; } }
+        @Override public void band(long tsNs, ByteBuffer rgba, int offset, int count) { bandRgba(tsNs, rgba, offset, count); }
         @Override public void result(Long e, Integer iso, Float fd, Integer ae) {
             if (e != null) lastExposureNs = e;
             if (iso != null) lastIso = iso;
@@ -580,6 +596,11 @@ public class TrackCameraPlugin extends Plugin {
             long frameNs = 1_000_000_000L / Math.max(1, fpsRange != null ? fpsRange.getUpper() : fpsWanted);
             long exp = lockedExposureNs;
             double iso = lockedIso * factor;
+            if (shutterNs > 0 && lockedExposureNs > 0) {
+                // Shorter shutter for sharp photo-finish pictures: ISO makes up the light.
+                iso = iso * lockedExposureNs / (double) shutterNs;
+                exp = shutterNs;
+            }
             if (isoRange != null) {
                 double clamped = Math.max(isoRange.getLower(), Math.min(isoRange.getUpper(), iso));
                 // What ISO cannot do, exposure time does (never longer than a frame).
@@ -590,6 +611,8 @@ public class TrackCameraPlugin extends Plugin {
             if (exposureRange != null) maxExp = Math.min(maxExp, exposureRange.getUpper());
             long minExp = exposureRange != null ? exposureRange.getLower() : 1000;
             exp = Math.max(minExp, Math.min(maxExp, exp));
+            appliedExposureNs = exp;
+            appliedIso = (int) Math.round(iso);
             b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF);
             b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exp);
             b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, (int) Math.round(iso));
@@ -636,6 +659,8 @@ public class TrackCameraPlugin extends Plugin {
                 int p = index[i];
                 out[i] = p < lim ? buf.get(p) : 0;
             }
+            FinishBand fb = band;
+            if (fb != null) bandFrame(image, rot, ts, fb);
             if (ridersOn) riderFrame(imageSource(image, rot), ts);
             if (snapWanted) {
                 // Setup photo for a recording: this frame, upright, half size.
@@ -650,6 +675,85 @@ public class TrackCameraPlugin extends Plugin {
         } finally {
             image.close();
         }
+    }
+
+    /** This frame's photo-finish band (YUV -> RGB, full-range BT.601) into the ring. */
+    private void bandFrame(ImageProxy image, int rot, long ts, FinishBand fb) {
+        ImageProxy.PlaneProxy[] pl = image.getPlanes();
+        int iw = image.getWidth(), ih = image.getHeight();
+        int ys = pl[0].getRowStride(), us = pl[1].getRowStride(), vs = pl[2].getRowStride();
+        int n = fb.rows * fb.cols;
+        synchronized (lock) {
+            if (bandPts.length / 2 != n) return;
+            if (bandFor != bandVersion || bandIW != iw || bandIH != ih || bandRot != rot || bandYS != ys || bandUS != us || bandVS != vs) {
+                int yp = pl[0].getPixelStride(), up = pl[1].getPixelStride(), vp = pl[2].getPixelStride();
+                bandY = new int[n]; bandU = new int[n]; bandV = new int[n];
+                for (int i = 0; i < n; i++) {
+                    int[] q = sensorPixel(bandPts[i * 2], bandPts[i * 2 + 1], iw, ih, rot);
+                    bandY[i] = q[1] * ys + q[0] * yp;
+                    bandU[i] = (q[1] / 2) * us + (q[0] / 2) * up;
+                    bandV[i] = (q[1] / 2) * vs + (q[0] / 2) * vp;
+                }
+                bandFor = bandVersion; bandIW = iw; bandIH = ih; bandRot = rot; bandYS = ys; bandUS = us; bandVS = vs;
+            }
+        }
+        ByteBuffer yb = pl[0].getBuffer(), ub = pl[1].getBuffer(), vb = pl[2].getBuffer();
+        int yl = yb.limit(), ul = ub.limit(), vl = vb.limit();
+        byte[] out = fb.slot();
+        int[] iy = bandY, iu = bandU, iv = bandV;
+        for (int i = 0; i < n; i++) {
+            int y = iy[i] < yl ? yb.get(iy[i]) & 255 : 0;
+            int u = (iu[i] < ul ? ub.get(iu[i]) & 255 : 128) - 128;
+            int v = (iv[i] < vl ? vb.get(iv[i]) & 255 : 128) - 128;
+            int r = y + ((359 * v) >> 8), g = y - ((88 * u + 183 * v) >> 8), b = y + ((454 * u) >> 8);
+            out[i * 3] = (byte) (r < 0 ? 0 : r > 255 ? 255 : r);
+            out[i * 3 + 1] = (byte) (g < 0 ? 0 : g > 255 ? 255 : g);
+            out[i * 3 + 2] = (byte) (b < 0 ? 0 : b > 255 ? 255 : b);
+        }
+        fb.commit(ts / 1e6);
+    }
+
+    /** Builds a stitched picture on the band worker; bandTake(id) gets it. */
+    private int bandBuild(double from, double to) {
+        FinishBand fb = band;
+        int id;
+        synchronized (bandDone) { id = bandNextId++; }
+        if (fb == null) { synchronized (bandDone) { bandDone.put(id, "{\"ok\":false,\"why\":\"no band\"}"); } return id; }
+        bandExecutor.execute(() -> {
+            String res;
+            try {
+                String[] why = new String[1];
+                FinishBand.Picture p = fb.stitch(from, to, why);
+                if (p == null) {
+                    res = new JSONObject().put("ok", false).put("why", why[0]).toString();
+                } else {
+                    JSONArray fr = new JSONArray();
+                    for (double t : p.frames) fr.put(Math.round(t * 100) / 100.0);
+                    res = new JSONObject().put("ok", true).put("width", p.width).put("height", p.height)
+                        .put("t0", p.t0).put("stepMs", p.stepMs).put("speed", p.speed).put("gain", p.gain)
+                        .put("frames", fr).put("jpeg", Base64.encodeToString(jpeg(p.rgb, p.width, p.height), Base64.NO_WRAP)).toString();
+                }
+            } catch (Throwable e) {
+                res = "{\"ok\":false,\"why\":\"" + e.getClass().getSimpleName() + "\"}";
+            }
+            synchronized (bandDone) {
+                bandDone.put(id, res);
+                while (bandDone.size() > 8) bandDone.remove(bandDone.keySet().iterator().next());
+            }
+        });
+        return id;
+    }
+
+    /** Slow-motion frames (GPU, RGBA) into the band ring. */
+    private void bandRgba(long ts, ByteBuffer rgba, int offset, int count) {
+        FinishBand fb = band;
+        if (fb == null || count != fb.rows * fb.cols) return;
+        byte[] out = fb.slot();
+        for (int i = 0; i < count; i++) {
+            int p = (offset + i) * 4;
+            out[i * 3] = rgba.get(p); out[i * 3 + 1] = rgba.get(p + 1); out[i * 3 + 2] = rgba.get(p + 2);
+        }
+        fb.commit(ts / 1e6);
     }
 
     /** Rider identification's view of a CPU (YUV) frame. */
@@ -730,6 +834,7 @@ public class TrackCameraPlugin extends Plugin {
     protected void handleOnDestroy() {
         analysisExecutor.shutdown();
         riderExecutor.shutdown();
+        bandExecutor.shutdown();
     }
 
     // ---------- rider identification ----------
@@ -998,8 +1103,12 @@ public class TrackCameraPlugin extends Plugin {
                     o.put("manualSensor", manualSensor);
                     o.put("locked", locked);
                     o.put("nudge", nudgeThirds);
-                    o.put("exposureNs", locked ? lockedExposureNs : (lastExposureNs == null ? 0 : lastExposureNs));
-                    o.put("iso", locked ? lockedIso : (lastIso == null ? 0 : lastIso));
+                    boolean applied = locked && manualSensor && appliedExposureNs > 0;
+                    o.put("exposureNs", applied ? appliedExposureNs : locked ? lockedExposureNs : (lastExposureNs == null ? 0 : lastExposureNs));
+                    o.put("iso", applied ? appliedIso : locked ? lockedIso : (lastIso == null ? 0 : lastIso));
+                    o.put("shutterNs", shutterNs);
+                    o.put("isoMax", isoRange == null ? JSONObject.NULL : isoRange.getUpper());
+                    o.put("band", band == null ? 0 : band.rows * band.cols);
                     o.put("aeState", lastAeState == null ? JSONObject.NULL : lastAeState);
                     o.put("epochOffsetMs", epochOffsetMs());
                     o.put("points", points.length / 2);
@@ -1052,6 +1161,46 @@ public class TrackCameraPlugin extends Plugin {
                 queueTimes.clear(); queueData.clear();
             }
             return p.length / 2;
+        }
+
+        /**
+         * Photo-finish band: "rows,cols,u,v,u,v..." (js/photofinish.js bandText), or
+         * "" to stop. Every frame then keeps that band for a few seconds. Returns the point count.
+         */
+        @JavascriptInterface
+        public int setBand(String text) {
+            if (text == null || text.isEmpty()) {
+                synchronized (lock) { band = null; bandPts = new float[0]; bandVersion++; pointsVersion++; }
+                return 0;
+            }
+            String[] parts = text.split(",");
+            int rows = Integer.parseInt(parts[0]), cols = Integer.parseInt(parts[1]);
+            int n = rows * cols;
+            if (rows < 2 || cols < 2 || parts.length < 2 + n * 2) return -1;
+            float[] p = new float[n * 2];
+            for (int i = 0; i < p.length; i++) p[i] = Float.parseFloat(parts[2 + i]);
+            int fps;
+            synchronized (lock) { fps = fpsRange != null ? fpsRange.getUpper() : fpsWanted; }
+            // About 4.5 s of frames: a picture is 3 s, asked for just after it ends.
+            FinishBand fb = new FinishBand(rows, cols, (int) Math.ceil(Math.max(30, fps) * 4.5));
+            synchronized (lock) { bandPts = p; band = fb; bandVersion++; pointsVersion++; }
+            return n;
+        }
+
+        /** Starts a stitched picture of [from, to] (ms, frame clock); returns an id for bandTake. */
+        @JavascriptInterface
+        public int bandBuild(double from, double to) { return TrackCameraPlugin.this.bandBuild(from, to); }
+
+        /** The picture as JSON ({ok, width, height, t0, stepMs, frames, jpeg} or {ok:false, why}); "" while it is made. */
+        @JavascriptInterface
+        public String bandTake(int id) {
+            synchronized (bandDone) { String r = bandDone.remove(id); return r == null ? "" : r; }
+        }
+
+        /** Shutter for the locked camera in ns (0 = as metered). 60 fps mode only. */
+        @JavascriptInterface
+        public void shutter(double ns) {
+            getActivity().runOnUiThread(() -> { shutterNs = Math.max(0, (long) ns); applyLock(); });
         }
 
         /**

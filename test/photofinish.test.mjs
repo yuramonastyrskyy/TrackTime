@@ -53,3 +53,23 @@ test('tick spacing grows as you zoom out', () => {
   assert.equal(tickStep(2), 200);
   assert.equal(tickStep(10), 1000);
 });
+
+test('buildBandLine: rows along the line, columns across it, centred, same step', async () => {
+  const { buildBandLine, bandText, bandCols } = await import('../js/photofinish.js');
+  const line = { top: { x: 0.475, y: 0.16 }, inner: { x: 0.475, y: 0.8 } };
+  const b = buildBandLine(720, 1280, line, 64);
+  assert.equal(b.cols, 64);
+  assert.ok(b.rows > 300 && b.rows <= 402, `rows ${b.rows}`);
+  assert.equal(b.uv.length, b.rows * b.cols * 2);
+  // vertical line: a row's points share y, x steps by `step` px, centred on the line
+  const r = 100, u = (k) => b.uv[(r * 64 + k) * 2] * 720 - 0.5, v = (k) => b.uv[(r * 64 + k) * 2 + 1] * 1280 - 0.5;
+  assert.ok(Math.abs(v(0) - v(63)) < 1e-3);
+  assert.ok(Math.abs(Math.abs(u(1) - u(0)) - b.step) < 1e-3);
+  assert.ok(Math.abs((u(0) + u(63)) / 2 - 0.475 * 720) < 0.01);
+  // rows move down the line by the same step
+  assert.ok(Math.abs(v(0) - (b.uv[((r + 1) * 64) * 2 + 1] * 1280 - 0.5) + b.step) < 1e-3);
+  assert.ok(b.rowTop > 0 && b.rowInner > b.rowTop && b.rowInner < b.rows);
+  const t = bandText(b).split(',');
+  assert.equal(t.length, 2 + b.rows * b.cols * 2);
+  assert.equal(bandCols(120), 64); assert.equal(bandCols(60), 80);
+});

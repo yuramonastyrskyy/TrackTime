@@ -14,6 +14,8 @@
 export const NATIVE_MIN = 1;
 /** App interface version with rider identification. */
 export const RIDERS_MIN = 2;
+/** App interface version with the stitched photo-finish (band*) and shutter(). */
+export const BAND_MIN = 7;
 
 /** The app's interface, or null in a browser or an app that is too old. */
 export function nativeApi(w = globalThis) {
@@ -144,6 +146,30 @@ export class NativeCamera {
   ridersPull() { try { return JSON.parse(this.api.ridersPull() || '[]'); } catch { return []; } }
   ridersInfo() { try { return JSON.parse(this.api.ridersInfo()); } catch { return {}; } }
 
+  // Stitched photo-finish (app interface 7): see FinishBand.java and js/photofinish.js.
+  get hasBand() { try { return this.api.version() >= BAND_MIN; } catch { return false; } }
+  /** Band points ("rows,cols,u,v..."), or '' to stop; returns the point count (or -1). */
+  setBand(text) { try { return this.api.setBand(text); } catch { return -1; } }
+  /**
+   * The stitched picture of [from, to] (ms, frame clock): resolves to
+   * { ok: true, width, height, t0, stepMs, speed, gain, frames, jpeg (base64) }
+   * or { ok: false, why }. Made on the app's worker; polled here.
+   */
+  async bandPicture(from, to, waitMs = 6000) {
+    let id;
+    try { id = this.api.bandBuild(from, to); } catch (e) { return { ok: false, why: String(e) }; }
+    const end = Date.now() + waitMs;
+    while (Date.now() < end) {
+      await sleep(80);
+      let text = '';
+      try { text = this.api.bandTake(id); } catch (e) { return { ok: false, why: String(e) }; }
+      if (text) { try { return JSON.parse(text); } catch { return { ok: false, why: 'bad answer' }; } }
+    }
+    return { ok: false, why: 'timed out' };
+  }
+  /** Shutter while locked, in ns (0 = as metered). */
+  shutter(ns) { try { this.api.shutter(ns); } catch { /* older app */ } }
+
   lock() { try { return this.api.lock(); } catch { return false; } }
   unlock() { try { this.api.unlock(); } catch { /* ignored */ } }
   nudge(thirds) { try { return this.api.nudge(thirds); } catch { return 0; } }
@@ -172,6 +198,7 @@ export class NativeCamera {
 export function exposureText(i) {
   if (!i || !i.exposureNs) return i?.locked ? 'Locked' : 'Automatic until you tap Start timing.';
   const parts = [`1/${Math.round(1e9 / i.exposureNs)} s`, `ISO ${i.iso}`, i.locked ? 'locked' : 'automatic'];
+  if (i.locked && i.shutterNs && i.isoMax && i.iso >= i.isoMax) parts.push('darker: top ISO');
   if (i.nudge) parts.push(`${i.nudge > 0 ? '+' : '−'}${(Math.abs(i.nudge) / 3).toFixed(1)} EV`);
   return parts.join(' · ');
 }

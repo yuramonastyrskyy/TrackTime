@@ -48,11 +48,24 @@ export class PhotoFinishViewer {
   get span() { return this.pic ? (this.pic.width - 1) * this.pic.stepMs : 3000; }
   get W() { return this.c.getBoundingClientRect().width || 300; }
 
-  /** Default view: 1.2 s around the crossing (most of a team passing). */
+  /** Most zoomed in: a 60 fps frame ≈ 42 px, or a stitched picture's column ≈ 3 px. */
+  get minMsPerPx() { return this.pic?.stitched ? Math.min(MIN_MS_PER_PX, this.pic.stepMs / 3) : MIN_MS_PER_PX; }
+
+  /**
+   * Default view: 1.2 s around the crossing (most of a team passing). A
+   * stitched picture is a real picture of the riders: shown at its own shape
+   * (a column as wide as a row is tall), starting just before the crossing.
+   */
   fit() {
     const W = this.W;
-    this.msPerPx = Math.max(MIN_MS_PER_PX, 1200 / W);
-    this.viewStart = -250;
+    if (this.pic?.stitched) {
+      const plotH = Math.max(1, this.c.getBoundingClientRect().height - AXIS);
+      this.msPerPx = Math.max(this.minMsPerPx, this.pic.stepMs * this.pic.height / plotH);
+      this.viewStart = -0.3 * W * this.msPerPx;
+    } else {
+      this.msPerPx = Math.max(MIN_MS_PER_PX, 1200 / W);
+      this.viewStart = -250;
+    }
     this._clamp();
     this.draw();
   }
@@ -66,7 +79,7 @@ export class PhotoFinishViewer {
   _zoomAt(f, px) {
     const t = this._t(px);
     const maxMs = (this.span * 1.1) / this.W;
-    this.msPerPx = Math.min(maxMs, Math.max(MIN_MS_PER_PX, this.msPerPx * f));
+    this.msPerPx = Math.min(maxMs, Math.max(this.minMsPerPx, this.msPerPx * f));
     // keep the time under the finger where it was
     const x = this.flip ? this.W - px : px;
     this.viewStart = t - x * this.msPerPx;
