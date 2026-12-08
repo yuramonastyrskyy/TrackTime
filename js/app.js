@@ -2159,9 +2159,8 @@ function fillSettings() {
 /** Settings: a sheet over the camera, or the Settings tab's page (page: true). */
 function openSettings({ page = false, back = null } = {}) {
   fillSettings();
-  $('settingsBack').hidden = !back;
-  $('settingsBack').setAttribute('aria-label', back === 'camera' ? 'Back to the camera' : 'Back to Ride settings');
   settingsBackTo = back;
+  showSettingsGroup(null);
   if (native) fillCamera();
   els.copyNote.hidden = true;
   if (els.settings.open) els.settings.close();
@@ -2176,9 +2175,64 @@ function openSettings({ page = false, back = null } = {}) {
 let settingsBackTo = null; // 'ride': the page's back arrow returns to Ride settings; 'camera': to the camera
 els.settingsBtn.addEventListener('click', () => openSettings({ back: 'camera' }));
 $('settingsBack').addEventListener('click', () => {
+  if (els.settings.dataset.sub) { showSettingsGroup(null); return; }
   els.settings.close();
   if (settingsBackTo === 'ride') showRide();
 });
+// Settings is a short index: one line per group with its current value; a tap opens that group alone.
+const SET_TITLES = { timing: 'Timing', voice: 'Voice', camera: 'Camera and photo-finish', riders: 'Riders', board: 'Time board', remote: 'Coach remote', stopwatch: 'Laptop stopwatch', display: 'Display', storage: 'Storage', about: 'About' };
+const APP_V = new URL(import.meta.url).searchParams.get('v') || '';
+function showSettingsGroup(sub) {
+  const d = els.settings;
+  if (sub) d.dataset.sub = sub; else delete d.dataset.sub;
+  $('settingsTitle').textContent = sub ? SET_TITLES[sub] : 'Settings';
+  const back = $('settingsBack');
+  back.hidden = !sub && !settingsBackTo;
+  back.setAttribute('aria-label', sub ? 'Back to Settings' : settingsBackTo === 'camera' ? 'Back to the camera' : 'Back to Ride settings');
+  if (sub === 'storage') fillStorage();
+  if (!sub) renderSettingsIndex();
+  d.querySelector('.sheet-body').scrollTop = 0;
+}
+$('setIndex').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
+  if (b) showSettingsGroup(b.dataset.go);
+});
+function renderSettingsIndex() {
+  const sum = (k, t) => setText($(`sum-${k}`), t);
+  const ig = settings.ignoreAuto !== false ? `Ignore up to ${settings.ignoreSec} s · follows the pace` : `Ignore ${settings.ignoreSec} s`;
+  sum('timing', `${ig} · ${settings.decimals === 2 ? '2 decimals' : '1 decimal'}${settings.countSingles ? ' · single riders count' : ''}`);
+  const voices = { coach: 'Coach voice', auto: 'Automatic voice', phone: 'Phone voice', clips: 'Recorded clips' };
+  sum('voice', `${voices[settings.voice] || 'Automatic voice'} · gap to target ${settings.sayGap ? 'on' : 'off'}`);
+  sum('camera', native
+    ? `${settings.slowmo ? 'Slow-motion 120 fps' : '60 fps'} · shutter ${settings.shutter ? `1/${settings.shutter}` : 'auto'}`
+    : settings.fps60 !== false ? '60 fps when the phone offers it' : '30 fps');
+  const ridersRow = els.settings.querySelector('[data-go="riders"]');
+  ridersRow.hidden = !ridersAvailable();
+  if (!ridersRow.hidden) {
+    const n = riderBook.riders.length;
+    sum('riders', `${settings.riders !== false ? 'Recognise riders' : 'Off'} · ${n ? `${n} known` : 'none known yet'}`);
+  }
+  const bs = board.state;
+  sum('board', `${bs === 'on' ? 'Connected' : bs === 'connecting' ? 'Connecting…' : bs === 'lost' ? 'Lost, reconnecting' : 'Not connected'} · brightness ${settings.boardBrightness ?? 60}`);
+  sum('remote', $('rcSetText').textContent || 'Nobody paired yet');
+  sum('stopwatch', settings.stopwatchCode ? `Code ${settings.stopwatchCode}${els.linkStatus.classList.contains('ok') ? ' · connected' : ''}` : 'Off');
+  sum('display', `High contrast ${document.body.classList.contains('hc') ? 'on' : 'off'}`);
+  sum('about', `Version ${APP_V} · developer options ${settings.dev ? 'on' : 'off'}`);
+  sum('storage', 'Video files and saved sessions');
+  storageLine().then((t) => { if (t) sum('storage', t); });
+}
+async function storageLine() {
+  try {
+    const est = await navigator.storage?.estimate?.();
+    return est?.quota ? `Using ${formatBytes(est.usage || 0)} of ${formatBytes(est.quota)}` : '';
+  } catch { return ''; }
+}
+function fillStorage() {
+  setText($('storageText'), 'Video files, sessions and photo-finish pictures.');
+  storageLine().then((t) => { if (t) setText($('storageText'), `${t} the browser allows: video files, sessions and photo-finish pictures.`); });
+}
+$('storageVideosBtn').addEventListener('click', () => openRecordings(null, null, { back: () => fillStorage() }));
+setText($('aboutVersion'), `Version ${APP_V}${native ? ' · Android app' : ''}. Lap timing from the phone camera.`);
 els.settings.addEventListener('close', () => {
   els.settingsBtn.setAttribute('aria-expanded', 'false');
   els.settings.classList.remove('page', 'over-cam');
