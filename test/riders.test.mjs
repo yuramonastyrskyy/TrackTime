@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -461,4 +461,19 @@ test('rider profile: pictures in one look move to a new look, another look or an
   const c = book.riders[book.riders.length - 1];
   assert.ok(c.id !== a.id && c.id !== b.id && c.looks[0].samples.length === 1 && c.thumb === 'N');
   assert.equal(book.moveSamples(a.id, 0, [0], { rider: a.id }), null);
+});
+
+test('same person as: the likeliest kept riders come first', () => {
+  const book = new RiderBook();
+  const [a, b, c] = book.nameRiders([group(1, 1, 1, 10, 3), group(2, 2, 2, 10, 50), group(3, 3, 3, 10, 90)], 2, 'day1');
+  // A session rider s9 who is really b (same kit), with features kept.
+  const order = group(2, 2, 2, 4, 700).crossings.map((x) => ({ id: 's9', f: { col: Float32Array.from(x.col), emb: null } }));
+  const R = { riders: [{ id: 's9', name: 'Rider 9' }], laps: { 1: { leader: 's9', order } } };
+  const got = likelyRiders(book, 's9', R, { min: -1 });
+  assert.equal(got[0].id, b.id);
+  assert.ok(got[0].sim > got[1].sim);
+  // A kept rider judged by their own looks: never themselves.
+  assert.ok(!likelyRiders(book, a.id, null, { min: -1 }).some((x) => x.id === a.id));
+  assert.deepEqual(likelyRiders(new RiderBook(), 's9', R), [], 'no centre yet: no guess');
+  assert.ok(c);
 });

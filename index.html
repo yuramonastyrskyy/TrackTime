@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=80">
+  <link rel="stylesheet" href="styles.css?v=81">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -212,7 +212,7 @@
         <button type="button" data-f="check" aria-pressed="false">Riders to check</button>
       </div>
       <div id="sessListPage" class="hs-list"></div>
-      <button id="sessRecBtn" class="btn sm ghost" type="button"><svg aria-hidden="true"><use href="#i-film"/></svg>Video files: save or delete</button>
+      <button id="sessRecBtn" class="btn sm ghost" type="button"><svg aria-hidden="true"><use href="#i-film"/></svg><span id="sessRecLabel">Video files: save or delete</span></button>
     </section>
 
     <section id="reviewPage" class="intro page tabpage" aria-labelledby="rvTitle" hidden>
@@ -221,6 +221,7 @@
       <div id="rvStats" class="rv-stats"></div>
       <div id="rvChartBox" class="rv-chart" hidden><div id="rvChart" class="rv-bars"></div><p id="rvChartNote" class="meta"></p></div>
       <p id="rvWarn" class="warn" hidden></p>
+      <button id="rvCheck" class="card rv-check" type="button" hidden><span class="txt"><b id="rvCheckTitle"></b><small id="rvCheckSub"></small></span><span class="go">Check ›</span></button>
       <div id="rvTabs" class="seg-tabs" role="tablist">
         <button type="button" role="tab" data-t="laps" aria-selected="true">Laps</button>
         <button type="button" role="tab" data-t="riders" aria-selected="false" id="rvRidersTabBtn">Riders</button>
@@ -232,10 +233,9 @@
       </div>
       <div id="rvRiders" role="tabpanel" hidden>
         <p id="rvRidersText" class="meta"></p>
-        <div id="rvLeaders" class="leaders" aria-label="Lap leaders"></div>
-        <div class="btn-row">
-          <button id="rvRidersBtn" class="btn sm" type="button">Check riders</button>
-          <button id="rvRidersSave" class="btn sm ghost dev-only" type="button" title="Save what the app saw (pictures + features) as a file">Save data</button>
+        <div id="rvRiderList" class="rider-body"></div>
+        <div class="btn-row dev-only">
+          <button id="rvRidersSave" class="btn sm ghost" type="button" title="Save what the app saw (pictures + features) as a file">Save data</button>
         </div>
       </div>
       <div id="rvVideo" role="tabpanel" hidden>
@@ -249,7 +249,8 @@
       <p id="rvNote" class="note" role="status" hidden></p>
       <div id="rvMoreRow" class="btn-row" hidden>
         <a id="rvOpenPm" class="btn sm ghost" hidden>Open in Pacemaker</a>
-        <button id="rvDelete" class="btn sm ghost danger" type="button">Delete session</button>
+        <button id="rvDelVideo" class="btn sm ghost danger-text" type="button" hidden>Delete the video</button>
+        <button id="rvDelete" class="btn sm ghost danger-text" type="button">Delete session</button>
       </div>
     </section>
 
@@ -262,7 +263,7 @@
       </div>
       <div id="rbList" class="rb-list"></div>
       <div id="rbBar" class="rider-pick rb-bar" hidden></div>
-      <button id="rbForgetAll" class="btn ghost full danger" type="button">Forget all riders</button>
+      <button id="rbForgetAll" class="btn sm ghost danger-text rb-forget" type="button">Forget all riders</button>
     </section>
 
     <nav id="tabBar" class="tabbar" aria-label="Main" hidden>
@@ -792,6 +793,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=80"></script>
+  <script type="module" src="js/app.js?v=81"></script>
 </body>
 </html>

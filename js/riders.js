@@ -1081,3 +1081,31 @@ export function ridersPayload(riders, keys) {
     laps,
   };
 }
+
+/**
+ * "Same person as…": the kept riders most like rider `id`, most alike first,
+ * as [{ id, sim }] (sim 0..1, at least `min`). The rider is judged by their
+ * crossings in `riders` (a saved session) when it kept their features, else
+ * by their looks in the book. Each crossing scores a kept rider by their
+ * closest look; a rider's score is the mean over the crossings.
+ */
+export function likelyRiders(book, id, riders = null, { min = 0.5, max = 3 } = {}) {
+  if (!book?.centre || !id) return [];
+  const arr = (v) => (Array.isArray(v) || ArrayBuffer.isView(v) ? Array.from(v) : Object.values(v));
+  const len = book.centre.col.length;
+  let cs = [];
+  for (const lap of Object.values(riders?.laps || {})) for (const o of lap.order || []) {
+    const col = o.id === id && o.f?.col ? arr(o.f.col) : null;
+    if (col?.length === len) cs.push({ col, emb: o.f.emb ? arr(o.f.emb) : null });
+  }
+  if (!cs.length) cs = (book.byId(id)?.looks || []).flatMap((l) => l.samples);
+  if (!cs.length) return [];
+  const n = Math.min(cs.length, 12);
+  const take = Array.from({ length: n }, (_, k) => cs[Math.floor((k + 0.5) * cs.length / n)]);
+  const sums = new Array(book.riders.length).fill(0);
+  for (const c of take) book.scores(c).forEach((s, i) => { sums[i] += s; });
+  return book.riders.map((r, i) => ({ id: r.id, sim: sums[i] / take.length }))
+    .filter((x) => x.id !== id && x.sim >= min)
+    .sort((a, b) => b.sim - a.sim)
+    .slice(0, max);
+}
