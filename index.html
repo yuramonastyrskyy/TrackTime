@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=74">
+  <link rel="stylesheet" href="styles.css?v=75">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -128,7 +128,7 @@
           <section id="rcSummary" class="summary" aria-label="Session summary" hidden>
             <div class="sum-head"><b id="rcSumTitle">This session</b><span id="rcSumMeta"></span></div>
             <div class="stats">
-              <div class="stat"><div class="k">Best</div><div id="rcSumBest" class="v"></div></div>
+              <div class="stat"><div class="k">Best</div><div id="rcSumBest" class="v c-best"></div></div>
               <div class="stat"><div class="k">Average</div><div id="rcSumAvg" class="v"></div></div>
               <div class="stat"><div id="rcSumThirdK" class="k">On target</div><div id="rcSumThird" class="v"></div></div>
             </div>
@@ -310,7 +310,7 @@
       <section id="summary" class="summary" aria-label="Session summary" hidden>
         <div class="sum-head"><b id="sumTitle">This session</b><span id="sumMeta"></span></div>
         <div class="stats">
-          <div class="stat"><div class="k">Best</div><div id="sumBest" class="v"></div></div>
+          <div class="stat"><div class="k">Best</div><div id="sumBest" class="v c-best"></div></div>
           <div class="stat"><div class="k">Average</div><div id="sumAvg" class="v"></div></div>
           <div class="stat"><div id="sumThirdK" class="k">On target</div><div id="sumThird" class="v"></div></div>
         </div>
@@ -754,6 +754,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=74"></script>
+  <script type="module" src="js/app.js?v=75"></script>
 </body>
 </html>

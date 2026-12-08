@@ -39,12 +39,13 @@
   /* One job per colour. Lap bands are pace only (they match the LED board):
      green = on target, never "best", "sent" or "on". Blue = on / picked /
      connected. Amber = needs you. Red = live, Stop, Record, very slow.
-     Best lap = a white "Best" outline. */
+     Best lap = cyan (--tt-best), used for nothing else. */
   /* Lap bands (text on bg / fill behind dark text) */
   --tt-good: #46c37b;          /* within ±0.3 s   8.1:1 */
   --tt-slow: #f0a03c;          /* 0.3–0.8 s slow  8.5:1 */
   --tt-veryslow: #ff6b6e;      /* >0.8 s slow     6.6:1 */
   --tt-fast: #b18cff;          /* >0.3 s fast     7.0:1 */
+  --tt-best: #2ee6f0;          /* best lap only (not a pace band) */
 
   /* Type: system stacks only (offline, no web fonts) */
   --tt-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -85,7 +86,7 @@
 .tt.hc {
   --tt-bg: #000; --tt-surface-1: #000; --tt-surface-2: #161616; --tt-surface-3: #fff;
   --tt-border: #fff; --tt-text: #fff; --tt-text-2: #e3e3e3; --tt-text-3: #9a9a9a;
-  --tt-good: #5be08f; --tt-slow: #ffb347; --tt-veryslow: #ff7a7a; --tt-fast: #c9a9ff;
+  --tt-good: #5be08f; --tt-slow: #ffb347; --tt-veryslow: #ff7a7a; --tt-fast: #c9a9ff; --tt-best: #5ff4fa;
   --tt-blue: #5cb0ff; --tt-amber: #ffd84d; --tt-red-fill: #ff3b42; --tt-red-text: #ff7a7a;
 }
 
@@ -197,7 +198,7 @@ html.native-cam .tt video { display: none; }
 .tt .tag.b-veryslow { background: var(--tt-red-fill); color: #fff; }
 .tt .tag.b-fast { background: var(--tt-fast); }
 .tt .tag.b-break { background: transparent; color: var(--tt-text); box-shadow: inset 0 0 0 2px var(--tt-text-2); }
-.tt .tag.b-best { background: transparent; color: var(--tt-text); box-shadow: inset 0 0 0 2px var(--tt-text); }
+.tt .tag.b-best { background: var(--tt-best); color: var(--tt-on-light); box-shadow: none; }
 .tt.hc .tag.b-veryslow { background: var(--tt-veryslow); color: #000; }
 .tt .lapinfo { font-size: var(--tt-fs-body); color: var(--tt-text-2); font-variant-numeric: tabular-nums; }
 
@@ -282,11 +283,12 @@ html.native-cam .tt video { display: none; }
   display: flex; flex-direction: column; justify-content: center;
 }
 .tt .chip.latest { background: var(--tt-surface-2); }
-.tt .chip.best { border-color: var(--tt-text); }
+.tt .chip.best { border-color: var(--tt-best); }
+.tt .c-best, .tt .chip.best:not([class*=" c-"]) .t { color: var(--tt-best); }
 .tt .chip .n { font-size: 12px; font-weight: 700; color: var(--tt-text-2); line-height: 1.1; }
 .tt .chip .n em { font-style: normal; margin-left: 2px; }
 .tt .chip .t { font-size: 22px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.tt .chip .bst { position: absolute; top: 5px; right: 8px; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tt-text); }
+.tt .chip .bst { position: absolute; top: 5px; right: 8px; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tt-best); }
 .tt .c-good { color: var(--tt-good); }
 .tt .c-slow { color: var(--tt-slow); }
 .tt .c-veryslow { color: var(--tt-veryslow); }
@@ -614,7 +616,8 @@ html.native-cam .tt video { display: none; }
 .tt .rv-lap { width: 100%; min-height: 48px; display: grid; grid-template-columns: 52px 72px minmax(0, 1fr) 58px; align-items: center; gap: 8px; padding: 6px 4px; background: none; border: 0; border-top: 1px solid var(--tt-border); color: var(--tt-text); font: 16px var(--tt-font); text-align: left; cursor: pointer; }
 .tt .rv-lap .n { font-size: 14px; color: var(--tt-text-2); font-weight: 700; }
 .tt .rv-lap .t { font-weight: 800; font-variant-numeric: tabular-nums; }
-.tt .rv-lap.best .t::after { content: "Best"; margin-left: 6px; padding: 0 5px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--tt-text); font-size: 11px; font-weight: 800; vertical-align: 2px; }
+.tt .rv-lap.best .t { color: var(--tt-best); }
+.tt .rv-lap.best .t::after { content: "Best"; margin-left: 6px; padding: 0 5px; border-radius: 5px; background: var(--tt-best); color: var(--tt-on-light); font-size: 11px; font-weight: 800; vertical-align: 2px; }
 .tt .rv-lap .who { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; }
 .tt .rv-lap .who img { height: 36px; max-width: 36px; object-fit: cover; border-radius: 5px; border: 2px solid var(--tt-text); }
 .tt .rv-lap .who.unsure img { border-color: var(--tt-amber); border-style: dashed; }
@@ -900,7 +903,7 @@ html.native-cam .tt video { display: none; }
 .tt .hs-bars:empty { display: none; }
 .tt .hs-bars > * { flex: 1 1 0; min-width: 2px; max-width: 14px; border-radius: 2px 2px 0 0; background: var(--tt-surface-3); border: 0; padding: 0; }
 .tt .hs-bars > .good { background: var(--tt-good); }
-.tt .hs-bars > .best { background: var(--tt-text); }
+.tt .hs-bars > .best { background: var(--tt-best); }
 .tt .hs-bars > .slow { background: var(--tt-slow); }
 .tt .hs-bars > .veryslow { background: var(--tt-veryslow); }
 .tt .hs-bars > .fast { background: var(--tt-fast); }
@@ -919,7 +922,7 @@ html.native-cam .tt video { display: none; }
 .tt .rv-bars { display: flex; align-items: flex-end; gap: 2px; height: 90px; overflow-x: auto; }
 .tt .rv-bars > * { flex: 1 0 5px; max-width: 18px; border-radius: 3px 3px 0 0; background: var(--tt-surface-3); border: 0; padding: 0; cursor: pointer; }
 .tt .rv-bars > .good { background: var(--tt-good); }
-.tt .rv-bars > .best { background: var(--tt-text); }
+.tt .rv-bars > .best { background: var(--tt-best); }
 .tt .rv-bars > .slow { background: var(--tt-slow); }
 .tt .rv-bars > .veryslow { background: var(--tt-veryslow); }
 .tt .rv-bars > .fast { background: var(--tt-fast); }
@@ -935,7 +938,8 @@ html.native-cam .tt video { display: none; }
 .tt .rv-row { width: 100%; min-height: 50px; display: grid; grid-template-columns: 46px 70px 52px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 6px 4px; background: none; border: 0; border-top: 1px solid var(--tt-border); color: var(--tt-text); font: 16px var(--tt-font); text-align: left; cursor: pointer; }
 .tt .rv-row .n { font-size: 14px; color: var(--tt-text-2); font-weight: 700; }
 .tt .rv-row .t { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.tt .rv-row.best .t::after { content: "Best"; margin-left: 6px; padding: 0 5px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--tt-text); font-size: 11px; font-weight: 800; vertical-align: 2px; }
+.tt .rv-row.best .t { color: var(--tt-best); }
+.tt .rv-row.best .t::after { content: "Best"; margin-left: 6px; padding: 0 5px; border-radius: 5px; background: var(--tt-best); color: var(--tt-on-light); font-size: 11px; font-weight: 800; vertical-align: 2px; }
 .tt .rv-row .d { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .tt .rv-row .who { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; color: var(--tt-text-2); }
 .tt .rv-row .who img { height: 32px; max-width: 32px; object-fit: cover; border-radius: 5px; border: 2px solid var(--tt-text); }
@@ -1059,3 +1063,4 @@ body.tabs-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { di
    switches stay out of a coach's way. A test switch that is on still shows,
    so it can be turned off. */
 .tt:not(.dev) .dev-only:not(:has(input:checked)) { display: none !important; }
+.tt .hs-best b, .tt .rv-stat.best b { color: var(--tt-best); }
