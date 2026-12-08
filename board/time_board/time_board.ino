@@ -41,8 +41,8 @@ const bool LINE_TEST = false;
 // Laps run 16-27 s, so the riders know the tens. false = the whole time.
 const bool SHORT_TIME = true;
 // Rounded digits: corner radius as a multiple of the stroke width
-// (0 = square corners, 1 = rounded, 1.6 = more rounded). Ends are always round.
-const float ROUND = 1.0;
+// (0 = square corners, 0.3 slight, 0.5 soft, 1 very round). Ends are always round.
+const float ROUND = 0.5;
 
 const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|1:02.3", "p|9.9", "--"};
 
