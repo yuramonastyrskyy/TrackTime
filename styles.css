@@ -46,6 +46,8 @@
   --tt-veryslow: #ff6b6e;      /* >0.8 s slow     6.6:1 */
   --tt-fast: #b18cff;          /* >0.3 s fast     7.0:1 */
   --tt-best: #2ee6f0;          /* best lap only (not a pace band) */
+  --tt-pm-gold: #ECA500;       /* Pacemaker primary button (its dark theme), Send to Pacemaker only */
+  --tt-pm-on-gold: #0A0A0B;
 
   /* Type: system stacks only (offline, no web fonts) */
   --tt-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -335,7 +337,9 @@ html.native-cam .tt video { display: none; }
 .tt .btn.stop.armed { background: #fff; color: #a8232a; box-shadow: inset 0 0 0 4px var(--tt-red-fill); }
 .tt .btn.mark { min-height: 92px; background: var(--tt-amber); color: #0a1622; font-size: 24px; font-weight: 800; border-radius: var(--tt-r-lg); }
 .tt .btn.mark.flash { background: #fff; }
-.tt .btn.send { background: var(--tt-surface-2); color: var(--tt-text); }
+/* Send to Pacemaker wears Pacemaker's own primary button (dark theme gold,
+   near-black text), so it reads as "this goes to Pacemaker". Not a TrackTime colour. */
+.tt .btn.send { background: var(--tt-pm-gold); color: var(--tt-pm-on-gold); }
 .tt .btn.send.busy { background: var(--tt-surface-2); color: var(--tt-text-2); }
 .tt .btn.send.done { background: transparent; color: var(--tt-text-2); box-shadow: inset 0 0 0 2px var(--tt-surface-3); }
 .tt .btn.danger { background: transparent; color: var(--tt-red-text); box-shadow: inset 0 0 0 2px rgba(229,72,77,.55); }
