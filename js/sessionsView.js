@@ -255,7 +255,7 @@ function renderReview() {
   els.rvTitle.textContent = when(startOf(s));
   els.rvSub.textContent = nameOf(s);
   els.rvStats.replaceChildren(
-    stat(st.bestMs !== null ? formatLap(st.bestMs, dec) : '–', 'Best'),
+    Object.assign(stat(st.bestMs !== null ? formatLap(st.bestMs, dec) : '–', 'Best'), { className: 'rv-stat best' }),
     stat(st.avgMs !== null ? formatLap(st.avgMs, dec) : '–', 'Average'),
     stat(String(st.count), 'Laps'),
     stat(formatDuration(st.durationMs), 'Time'),
@@ -263,7 +263,7 @@ function renderReview() {
   const hasTgt = s.laps.some((l) => l.tgt);
   els.rvChartBox.hidden = s.laps.length < 2;
   els.rvChart.replaceChildren(...bars(s, { max: Infinity, onPick: (k) => openLap(k) }).children);
-  els.rvChartNote.textContent = `Tap a bar to open that lap${hasTgt ? ' · colours: green on target, amber slow, red very slow, violet fast' : ' · green = best lap'}`;
+  els.rvChartNote.textContent = `Tap a bar to open that lap${hasTgt ? ' · colours: green on target, orange slow, red very slow, violet fast, cyan best' : ' · cyan = best lap'}`;
   els.rvWarn.hidden = !!s.endedAt || s.id === ctx.sessionId();
   if (!els.rvWarn.hidden) els.rvWarn.replaceChildren(...warnP('Stopped unexpectedly. The laps up to then are here.').childNodes);
 

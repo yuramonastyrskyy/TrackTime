@@ -266,7 +266,7 @@ let toastTimer = null;
 function showToast(text, kind = 'ok') {
   els.toastText.textContent = text;
   els.toastIcon.setAttribute('href', kind === 'ok' ? '#i-tick' : '#i-info');
-  els.toastIcon.parentNode.style.color = kind === 'ok' ? '' : 'var(--tt-slow)';
+  els.toastIcon.parentNode.style.color = kind === 'ok' ? '' : 'var(--tt-amber)';
   els.toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { els.toast.hidden = true; }, 6000);
@@ -2143,6 +2143,7 @@ function fillSettings() {
   for (const r of els.voice.querySelectorAll('input[name="voice"]')) r.checked = r.value === settings.voice;
   els.highContrast.checked = document.body.classList.contains('hc');
   els.recordSound.checked = !!settings.recordSound;
+  $('devMode').checked = !!settings.dev;
   els.countSingles.checked = !!settings.countSingles;
   els.stopwatchCode.value = settings.stopwatchCode;
   els.boardBright.value = settings.boardBrightness ?? 60;
@@ -2281,6 +2282,11 @@ function applyContrast() {
 moreContrast?.addEventListener?.('change', applyContrast);
 els.highContrast.addEventListener('change', () => { settings.highContrast = els.highContrast.checked; save(); applyContrast(); });
 applyContrast();
+// Developer options: test switches, frame rates and Save data stay hidden
+// (class dev-only) until this is on. A test switch left on still shows.
+const applyDev = () => document.body.classList.toggle('dev', !!settings.dev);
+$('devMode').addEventListener('change', (e) => { settings.dev = e.target.checked; save(); applyDev(); });
+applyDev();
 els.testVoiceBtn.addEventListener('click', async () => {
   await announcer.unlock();
   // A random lap between 14.0 and 25.9 s, so repeated taps play different digits.
@@ -2359,6 +2365,7 @@ function setupNative() {
   els.nativeGroup.hidden = false;
   // Photo-finish: the app camera runs at 60 fps (or its top rate, as a test).
   els.fps60.closest('label').hidden = true;
+  $('camInfo').classList.remove('dev-only');
   $('camInfo').textContent = 'Always on in the app: tap a lap time (or the big last lap) to see the picture of that crossing.';
 }
 // In Chrome on Android, with a plan: a button that hands the plan to the app.
