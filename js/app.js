@@ -4,7 +4,7 @@ import {
 } from './detector.js';
 import { Announcer } from './speech.js';
 import { GLSampler } from './glsampler.js';
-import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF } from './photofinish.js';
+import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF, buildBandLine, bandText, bandCols } from './photofinish.js';
 import { PhotoFinishViewer } from './finishView.js';
 import { SessionRecorder, NativeSessionRecorder, store, formatBytes } from './recorder.js';
 import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
@@ -20,7 +20,7 @@ import { initWorkouts, renderStrip, renderIntervals, lapResults, intervalLine } 
 import { initLists, openRecordings, resetSendBtn, formatDuration } from './lists.js';
 import { initSessions, openSessions, refreshReview } from './sessionsView.js';
 import { initRidersBook, renderRidersBook } from './ridersBookView.js';
-import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN } from './nativeCamera.js';
+import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, base64Bytes } from './nativeCamera.js';
 import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved } from './riders.js';
 import { RidersView, leaderOf } from './ridersView.js';
 import { RemoteHost } from './remote.js';
@@ -104,6 +104,8 @@ let proc = null, procCtx = null, glSampler = null, readerNote = '';
 let canvasBox = null;        // part of the frame the canvas path copies (detector + photo-finish pixels)
 // Photo-finish (js/photofinish.js): one colour column of the finish line per frame.
 let strip = null, stripCol = null, stripBuf = null;
+// Stitched photo-finish (app 7+): the band the app keeps of every frame (buildBandLine), or null.
+let band = null;
 const finishes = new Map();  // crossing number (0 = start, n = lap n) -> { blob, ... }
 let finishPending = [];      // crossings still collecting the frames after them
 let timeSource = null;
@@ -1107,6 +1109,7 @@ async function startNativeCamera() {
     return;
   }
   ncam = cam;
+  applyShutter();
   document.documentElement.classList.add('native-cam');
   cameraRunning();
   setState('setup');
@@ -1488,6 +1491,7 @@ function prepareDetector({ keepClock = false } = {}) {
     // followed by the photo-finish column (grey: the app reads brightness only).
     glSampler = null; readTimes = null; procCtx = null;
     ncam.setSampler(sampler, strip);
+    setupBand();
     timeSource = 'native';
     recorder?.log('detector', { detail: `${proc.width}x${proc.height}, ${sampler.sampleCount} samples, ${sampler.rowCount} rows, app camera ${vw}x${vh}` });
     return;
@@ -1561,7 +1565,7 @@ function stopTiming() {
   if (wk) { wk.snap = wkSnap(); wk.live = false; wk.paused = false; }
   takeFinishes(lastFrameT, true);
   detector = null;
-  if (ncam) ncam.unlock();
+  if (ncam) { ncam.unlock(); ncam.setBand(''); band = null; }
   finishSession();
   stopRiders();
   releaseWakeLock();
@@ -1664,31 +1668,58 @@ function takeFinishes(t, force = false) {
 }
 function buildFinish(p) {
   const pic = stripBuf.picture(p.at - PF.beforeMs, p.at + PF.afterMs);
-  if (!pic) return;
-  const c = document.createElement('canvas');
-  c.width = pic.width; c.height = pic.height;
-  c.getContext('2d').putImageData(new ImageData(pic.rgba, pic.width, pic.height), 0, 0);
-  const frames = pic.frames.map((f) => f + pic.t0 - p.at);
-  const gaps = frames.slice(1).map((f, i) => f - frames[i]).sort((a, b) => a - b);
-  const frameMs = gaps.length ? gaps[gaps.length >> 1] : null;
   const rec = recorder;
   const sid = session?.id; // Stop ends the session before the last pictures are encoded
-  c.toBlob((blob) => {
-    if (!blob) return;
-    // Undo/Clear may have removed this crossing while the picture was encoded.
+  const bandNow = band && ncam ? band : null;
+  // The one-column picture is made at once (the frames move on); with the app's
+  // band the stitched picture replaces it, and it is only the fallback.
+  const old = pic ? new Promise((res) => {
+    const c = document.createElement('canvas');
+    c.width = pic.width; c.height = pic.height;
+    c.getContext('2d').putImageData(new ImageData(pic.rgba, pic.width, pic.height), 0, 0);
+    c.toBlob((blob) => res(blob ? {
+      blob, width: pic.width, height: pic.height, t0: pic.t0 - p.at, stepMs: pic.stepMs,
+      frames: pic.frames.map((f) => f + pic.t0 - p.at), rowInner: strip?.rowInner ?? 0,
+    } : null), 'image/jpeg', 0.9);
+  }) : Promise.resolve(null);
+  const stitched = bandNow ? ncam.bandPicture(p.at - PF.beforeMs, p.at + PF.afterMs).then((r) => {
+    if (!r?.ok) { recorder?.log('finish', { detail: `lap ${p.key}: no stitched picture (${r?.why || '?'}), one column per frame instead` }); return null; }
+    return {
+      blob: new Blob([base64Bytes(r.jpeg)], { type: 'image/jpeg' }), width: r.width, height: r.height,
+      t0: r.t0 - p.at, stepMs: r.stepMs, frames: r.frames.map((f) => f + r.t0 - p.at),
+      rowInner: bandNow.rowInner, stitched: true, speed: r.speed, gain: r.gain,
+    };
+  }) : Promise.resolve(null);
+  Promise.all([old, stitched]).then(([o, st]) => {
+    const pick = st || o;
+    if (!pick) return;
+    // Undo/Clear may have removed this crossing while the picture was made.
     const lapNow = p.key === 0 ? counter.startTime === p.at : counter.laps.some((l) => l.lap === p.key && l.at === p.at);
     if (!lapNow) return;
-    const f = {
-      key: p.key, ms: p.ms, at: p.at, epoch: p.epoch, blob,
-      width: pic.width, height: pic.height, t0: pic.t0 - p.at, stepMs: pic.stepMs,
-      frames, frameMs, rowInner: strip?.rowInner ?? 0,
-    };
+    const gaps = pick.frames.slice(1).map((f, i) => f - pick.frames[i]).sort((a, b) => a - b);
+    const f = { key: p.key, ms: p.ms, at: p.at, epoch: p.epoch, ...pick, frameMs: gaps.length ? gaps[gaps.length >> 1] : null };
     finishes.set(p.key, f);
     if (sid) store.saveFinish(sid, p.key, f).catch(() => { /* storage full: still shown while the page is open */ });
-    rec?.addFinish(p.key === 0 ? 'start' : `lap${String(p.key).padStart(3, '0')}`, blob);
+    rec?.addFinish(p.key === 0 ? 'start' : `lap${String(p.key).padStart(3, '0')}`, f.blob);
     renderLaps();
     if (els.finish.open && finishSrc === liveFinishes && finishKey === p.key) openFinish(p.key);
-  }, 'image/jpeg', 0.9);
+  });
+}
+/** The app keeps a band across the line of every frame for the stitched photo-finish. */
+function setupBand() {
+  band = null;
+  if (!ncam?.hasBand || !strip) return;
+  try {
+    const i = ncam.info();
+    const b = buildBandLine(vidW(), vidH(), settings.line, bandCols(i.fpsTarget || 60));
+    if (ncam.setBand(bandText(b)) === b.rows * b.cols) band = b;
+  } catch { band = null; }
+  recorder?.log('detector', { detail: band ? `photo-finish band ${band.rows}x${band.cols}, step ${band.step.toFixed(1)} px` : 'photo-finish: one column per frame' });
+}
+/** Settings › Camera (app) › Shutter: 1/N s while timing (ISO makes up the light), 0 = as metered. */
+function applyShutter() {
+  if (!ncam) return;
+  ncam.shutter(settings.shutter ? 1e9 / settings.shutter : 0);
 }
 function dropFinish(key) {
   finishes.delete(key);
@@ -1746,7 +1777,10 @@ async function openFinish(key, src = liveFinishes) {
   const fps = f.frameMs ? Math.round(1000 / f.frameMs) : null;
   $('pfNote').textContent = `${fps ? `${fps} fps: one frame every ${Math.round(f.frameMs)} ms. ` : ''}`
     + 'Time runs left to right; the dashed line is where the lap was timed. '
-    + 'Between frames the picture blends the two nearest frames. Moving the cursor never changes the lap time.';
+    + (f.stitched
+      ? 'Stitched from the frames: each column shows what was on the line at that moment. Pinch to see the whole group. '
+      : 'Between frames the picture blends the two nearest frames. ')
+    + 'Moving the cursor never changes the lap time.';
 }
 function renderFinishReadout(ms) {
   const f = finishSrc.pics.get(finishKey);
@@ -2356,6 +2390,20 @@ function nudgeExposure(d) {
   if (detector) { try { prepareDetector({ keepClock: true }); setState('learning'); } catch { /* ignored */ } }
   setTimeout(() => fillCamera(), 300);
 }
+function renderShutter() {
+  for (const b of $('shutter').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.sh) === (settings.shutter || 0)));
+}
+$('shutter').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-sh]');
+  if (!b) return;
+  settings.shutter = Number(b.dataset.sh); save();
+  renderShutter();
+  applyShutter();
+  // A new shutter changes the picture of the empty line while timing: learn it again.
+  if (detector && ncam?.info().locked) { try { prepareDetector({ keepClock: true }); setState('learning'); } catch { /* ignored */ } }
+  setTimeout(() => fillCamera(), 300);
+});
+renderShutter();
 els.expDarker.addEventListener('click', () => nudgeExposure(-1));
 els.expBrighter.addEventListener('click', () => nudgeExposure(1));
 

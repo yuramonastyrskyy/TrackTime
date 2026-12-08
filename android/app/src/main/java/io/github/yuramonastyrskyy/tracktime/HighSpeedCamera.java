@@ -75,6 +75,10 @@ final class HighSpeedCamera {
         void rider(long tsNs, int dispW, int dispH, int rotation, Source src);
         /** Line samples of a frame (with ES3 one frame late: the read-back is asynchronous). */
         void frame(long tsNs, byte[] luma);
+        /** Photo-finish band points (u,v pairs), drawn after the line samples; empty if none. */
+        float[] bandPoints();
+        /** A frame's band: count RGBA pixels from pixel offset (same frame as the matching frame()). */
+        void band(long tsNs, ByteBuffer rgba, int offset, int count);
         void result(Long exposureNs, Integer iso, Float focus, Integer aeState);
         void failed(String error);
         void started();
@@ -184,7 +188,7 @@ final class HighSpeedCamera {
     // ES3: line samples read back through two pixel buffers, so the GPU never stalls this thread.
     private boolean es3 = false;
     private final int[] pbo = new int[2];
-    private final int[] pboN = new int[2], pboW = new int[2], pboH = new int[2];
+    private final int[] pboN = new int[2], pboL = new int[2], pboW = new int[2], pboH = new int[2];
     private final long[] pboTs = new long[2];
     private int pboNext = 0;
     // Rates for the page (info): camera results and frames handled per second, work per frame.
@@ -196,7 +200,7 @@ final class HighSpeedCamera {
     private ByteBuffer readBuf = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder());
 
     // Sample point geometry, rebuilt when the points or the rotation change.
-    private int geomVersion = -1, geomRot = -1, geomN = 0, geomW = 1, geomH = 1;
+    private int geomVersion = -1, geomRot = -1, geomN = 0, geomL = 0, geomW = 1, geomH = 1;
     private FloatBuffer geomPos, geomSt;
 
     HighSpeedCamera(Context context, Choice choice, Sink sink) {
@@ -619,7 +623,7 @@ final class HighSpeedCamera {
 
             long t0 = System.nanoTime();
             if (es3) samplePointsAsync(rot, ts);
-            else sink.frame(ts, samplePoints(rot));
+            else samplePoints(rot, ts);
             sink.rider(ts, dw, dh, rot, new Source() {
                 @Override public float[] luma(float[] uv) { return readPoints(uv, rot); }
                 @Override public byte[] rgbHalf(int[] size) { return readRgbHalf(rot, dw, dh, size); }
@@ -721,9 +725,11 @@ final class HighSpeedCamera {
         return out;
     }
 
-    private byte[] samplePoints(int rot) {
-        if (!samplePointsDraw(rot)) return new byte[0];
-        return lumaOf(read(geomW, geomH), geomN);
+    private void samplePoints(int rot, long ts) {
+        if (!samplePointsDraw(rot)) { sink.frame(ts, new byte[0]); return; }
+        ByteBuffer b = read(geomW, geomH);
+        if (geomN > geomL) sink.band(ts, b, geomL, geomN - geomL);
+        sink.frame(ts, lumaOf(b, geomL));
     }
 
     /** ES3: draws this frame's samples and starts their read-back; hands over the previous frame's. */
@@ -738,7 +744,7 @@ final class HighSpeedCamera {
                 GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER, need, null, GLES30.GL_STREAM_READ);
             }
             GLES30.glReadPixels(0, 0, geomW, geomH, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 0);
-            pboN[cur] = geomN; pboW[cur] = geomW; pboH[cur] = geomH; pboTs[cur] = ts;
+            pboN[cur] = geomN; pboL[cur] = geomL; pboW[cur] = geomW; pboH[cur] = geomH; pboTs[cur] = ts;
         } else {
             pboN[cur] = 0; pboTs[cur] = ts;
         }
@@ -750,7 +756,8 @@ final class HighSpeedCamera {
                 java.nio.Buffer m = GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, pboW[prev] * pboH[prev] * 4, GLES30.GL_MAP_READ_BIT);
                 if (m instanceof ByteBuffer) {
                     ByteBuffer b = ((ByteBuffer) m).order(ByteOrder.nativeOrder());
-                    l = lumaOf(b, pboN[prev]);
+                    if (pboN[prev] > pboL[prev]) sink.band(pboTs[prev], b, pboL[prev], pboN[prev] - pboL[prev]);
+                    l = lumaOf(b, pboL[prev]);
                 }
                 GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER);
             }
@@ -764,11 +771,12 @@ final class HighSpeedCamera {
     private boolean samplePointsDraw(int rot) {
         int ver = sink.pointsVersion();
         if (ver != geomVersion || rot != geomRot) {
-            float[] pts = sink.points();
-            int n = pts.length / 2;
-            geomN = n; geomW = gridW(n); geomH = Math.max(1, (n + geomW - 1) / geomW);
+            float[] pts = sink.points(), bp = sink.bandPoints();
+            int nl = pts.length / 2, n = nl + bp.length / 2;
+            geomN = n; geomL = nl; geomW = gridW(n); geomH = Math.max(1, (n + geomW - 1) / geomW);
             float[] s = new float[n * 2];
-            for (int i = 0; i < n; i++) st(pts[i * 2], pts[i * 2 + 1], rot, s, i * 2);
+            for (int i = 0; i < nl; i++) st(pts[i * 2], pts[i * 2 + 1], rot, s, i * 2);
+            for (int i = nl; i < n; i++) st(bp[(i - nl) * 2], bp[(i - nl) * 2 + 1], rot, s, i * 2);
             geomPos = floats(gridPos(n, geomW, geomH));
             geomSt = floats(s);
             geomVersion = ver; geomRot = rot;
