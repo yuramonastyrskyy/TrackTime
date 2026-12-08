@@ -672,19 +672,15 @@ html.native-cam .tt video { display: none; }
 .tt .wk-li-txt b { display: block; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tt .wk-li-txt small { display: block; font-size: 13px; color: var(--tt-text-2); }
 .tt .wk-radio { flex: none; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--tt-text-2); }
-.tt .wk-radio.on { box-shadow: inset 0 0 0 7px var(--tt-text); }
+.tt .wk-radio.on { box-shadow: inset 0 0 0 2px var(--tt-text); background: radial-gradient(circle, var(--tt-text) 0 5.5px, transparent 6.5px); }
 .tt .wk-dots { width: var(--tt-hit-min); height: var(--tt-hit-min); border: 0; border-radius: 12px; background: transparent; color: var(--tt-text-2); font-size: 20px; font-weight: 800; }
 .tt .wk-menu { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 16px 12px 54px; }
 .tt .wk-menu .btn.armed { background: var(--tt-red-fill); color: #fff; box-shadow: none; }
 
 /* builder */
 .tt .wk-input { width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--tt-surface-2); color: var(--tt-text); font: inherit; font-size: 16px; }
-.tt .wk-input.wk-name { font-size: 18px; font-weight: 700; }
 .tt .wk-cancel { flex: none; }
 .tt .wk-sum-card { background: var(--tt-surface-1); border: 1px solid var(--tt-border); border-radius: var(--tt-r-lg); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.tt .wk-sum-line { display: flex; gap: 10px; align-items: baseline; }
-.tt .wk-sum-line b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tt .wk-sum-line span { font-size: 14px; color: var(--tt-text-2); white-space: nowrap; }
 .tt .wk-blocks { display: flex; flex-direction: column; gap: 10px; }
 .tt .wk-block { background: var(--tt-surface-1); border: 1px solid var(--tt-border); border-radius: var(--tt-r-lg); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .tt .wk-block.rest { background: transparent; border-style: dashed; }
@@ -693,29 +689,16 @@ html.native-cam .tt video { display: none; }
 .tt .wk-grip { flex: none; width: 28px; height: 36px; display: grid; place-items: center; color: var(--tt-text-3); font-size: 18px; touch-action: none; cursor: grab; user-select: none; }
 .tt .wk-x { flex: none; width: 40px; height: 40px; border: 0; border-radius: 12px; background: transparent; color: var(--tt-text-2); font-size: 24px; }
 .tt .wk-lbl { display: block; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tt-text-2); margin-bottom: 4px; }
-.tt .wk-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; }
-.tt .wk-grid.rest { grid-template-columns: auto; }
-.tt .wk-len { display: flex; flex-direction: column; gap: 6px; }
 .tt .wk-num { display: inline-flex; align-items: baseline; gap: 4px; padding: 0 10px; min-height: 44px; border-radius: 12px; background: var(--tt-surface-2); cursor: text; }
 .tt .wk-num input { width: 4.2ch; min-height: 44px; border: 0; background: transparent; color: var(--tt-text); font: inherit; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; padding: 0; }
 .tt .wk-num span { font-size: 14px; color: var(--tt-text-2); }
 .tt .wk-num.big input { width: 3.4ch; }
 .tt .wk-num.sm { min-height: 36px; padding: 0 6px; }
 .tt .wk-num.sm input { min-height: 36px; width: 3ch; font-size: 17px; }
-.tt .wk-num.empty input { width: 11ch; font-size: 14px; font-weight: 600; text-align: left; }
-.tt .wk-num.empty span { display: none; }
-.tt .wk-tog { display: inline-flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--tt-surface-2); align-self: flex-start; }
-.tt .wk-tog button { width: 40px; height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--tt-text-2); display: grid; place-items: center; }
-.tt .wk-tog button svg { width: 20px; height: 20px; }
-.tt .wk-tog button.on { background: var(--tt-text); color: var(--tt-on-light); }
 .tt .wk-where { display: flex; flex-direction: column; gap: 4px; }
 .tt .wk-wb { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--tt-text-2); font-size: 15px; font-weight: 700; text-align: left; box-shadow: inset 0 0 0 1.5px var(--tt-surface-3); }
 .tt .wk-wb.on { background: var(--tt-surface-2); color: var(--tt-text); box-shadow: inset 0 0 0 2px var(--tt-text); }
 .tt .wk-lt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tt .wk-conn { width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--tt-surface-2); color: var(--tt-text-2); font-size: 22px; font-weight: 800; }
-.tt .wk-conn.build { background: var(--tt-blue); color: #0a1622; }
-.tt .wk-conn.range { background: var(--tt-surface-3); color: var(--tt-text); }
-.tt .wk-tol { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--tt-text-2); flex-wrap: wrap; }
 .tt .wk-say { margin: 0; font-size: 14px; color: var(--tt-text-2); }
 .tt details.wk-more { border-top: 1px solid var(--tt-border); padding-top: 6px; }
 .tt details.wk-more summary { display: flex; justify-content: space-between; min-height: 36px; align-items: center; font-size: 14px; font-weight: 700; color: var(--tt-text-2); cursor: pointer; list-style: none; }
@@ -751,7 +734,6 @@ html.native-cam .tt video { display: none; }
   .tt .summary:not([hidden]) ~ .wk-card, .tt .summary:not([hidden]) ~ .wk-pick { display: none; }
   .tt .wk-sum { max-height: 24vh; }
 }
-.tt .wk-grid.rest .wk-len { align-items: flex-start; }
 
 /* ---------- opening pages: workouts, then ride settings ---------- */
 .tt .intro.page { z-index: 30; background: var(--tt-bg); gap: 14px; }
@@ -771,42 +753,55 @@ html.native-cam .tt video { display: none; }
 .tt .page-back svg { width: 20px; height: 20px; }
 .tt #ride h1 { margin: 0; font-size: 30px; font-weight: 800; }
 .tt #ride .group-h { margin-top: 6px; }
-.tt .wk-saves { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
-/* Builder blocks sized like Pacemaker's (owner's screenshot, 2026-12-02) */
-.tt .wk-block { padding: 14px 16px 16px; gap: 12px; }
-.tt .wk-bh b { font-size: 20px; }
-.tt .wk-bh .wk-sw { width: 30px; height: 14px; border-radius: 4px; }
-.tt .wk-lbl { font-size: 14px; letter-spacing: .06em; margin-bottom: 8px; }
-.tt .wk-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
-.tt .wk-grid.rest { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.tt .wk-len { gap: 8px; }
-.tt .wk-num { justify-content: center; border: 1px solid var(--tt-border); border-radius: 14px; background: transparent; }
-.tt .wk-num.big { min-height: 84px; align-items: center; }
-.tt .wk-num.big input { width: 2.6ch; font-size: 42px; min-height: 80px; }
-.tt .wk-num.big span { font-size: 18px; font-weight: 700; color: var(--tt-text); }
-.tt .wk-tog { display: grid; grid-template-columns: 1fr 1fr; width: 100%; padding: 4px; border-radius: 14px; }
-.tt .wk-tog button { width: auto; height: 46px; border-radius: 11px; }
-.tt .wk-tog button.on { background: var(--tt-bg); color: var(--tt-text); box-shadow: inset 0 0 0 1px var(--tt-border); }
-.tt .wk-tog button svg { width: 24px; height: 24px; }
-.tt .wk-where { gap: 8px; }
-.tt .wk-wb { justify-content: center; min-height: 40px; border-radius: 12px; font-size: 16px; color: var(--tt-text-3); background: var(--tt-surface-1);
-  --top: var(--tt-text-3); --bot: var(--tt-text-3);
-  box-shadow: inset 0 3px 0 0 var(--top), inset 0 -3px 0 0 var(--bot); opacity: .55; }
+/* Builder: words instead of symbols (design critique, 2026-12-08). Blocks sized like Pacemaker's. */
+.tt .wk-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.tt .wk-hbtn { min-height: var(--tt-hit-min); padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--tt-text-2); font: 700 17px var(--tt-font); }
+.tt .wk-hbtn.wk-save { color: var(--tt-on-light); background: var(--tt-text); padding: 0 18px; }
+.tt .wk-title { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: var(--tt-hit-min); padding: 0 8px; border-radius: 12px; cursor: text; }
+.tt .wk-title:focus-within { background: var(--tt-surface-2); }
+.tt .wk-title input { min-width: 4ch; max-width: 100%; field-sizing: content; border: 0; background: transparent; color: var(--tt-text); font: 800 20px var(--tt-font); text-align: center; text-overflow: ellipsis; }
+.tt .wk-title input:focus { outline: none; text-align: left; }
+.tt .wk-title input::placeholder { color: var(--tt-text-2); }
+.tt .wk-title svg { flex: none; width: 18px; height: 18px; color: var(--tt-text-2); }
+.tt .wk-sum-meta { font-size: 15px; color: var(--tt-text-2); }
+.tt .wk-block { padding: 14px 16px 16px; gap: 10px; }
+.tt .wk-bh b { flex: 1; font-size: 20px; }
+.tt .wk-lbl { font-size: 14px; letter-spacing: .06em; margin: 4px 0 0; color: var(--tt-timber); }
+.tt .wk-num { justify-content: center; border: 1px solid var(--tt-border); border-radius: 14px; background: var(--tt-bg); }
+.tt .wk-lenrow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; }
+.tt .wk-num.big { min-height: 64px; align-items: center; }
+.tt .wk-num.big input { width: 2.6ch; font-size: 34px; min-height: 60px; text-align: center; }
+.tt .wk-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--tt-bg); }
+.tt .wk-seg button { min-height: max(48px, calc(40px / var(--tt-ui-scale))); padding: 0 6px; border: 0; border-radius: 11px; background: transparent; color: var(--tt-text-2); font: 700 17px var(--tt-font); }
+.tt .wk-seg button.on { background: var(--tt-surface-3); color: var(--tt-text); }
+.tt .wk-where { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tt .wk-wb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 64px; padding: 8px 4px; border: 1px solid var(--tt-border); border-radius: 14px; background: var(--tt-bg); color: var(--tt-text); font: 700 16px var(--tt-font); text-align: center; }
+.tt .wk-wb i { display: block; width: 70%; max-width: 90px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--top) 0 50%, var(--bot) 50% 100%); }
 .tt .wk-wb.pos-above { --top: var(--tt-amber); --bot: var(--tt-blue); }
 .tt .wk-wb.pos-blue { --top: var(--tt-blue); --bot: var(--tt-red); }
-.tt .wk-wb.pos-corridor { --top: var(--tt-red); --bot: #000; }
-.tt .wk-wb.on { opacity: 1; color: var(--tt-text); background: var(--tt-bg); font-weight: 800;
-  box-shadow: inset 0 4px 0 0 var(--top), inset 0 -4px 0 0 var(--bot), inset 0 0 0 1.5px var(--tt-text-2); }
-.tt .wk-lt { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; }
-.tt .wk-lt .wk-num { min-height: 64px; align-items: center; }
-.tt .wk-lt .wk-num input { width: 3.4ch; font-size: 30px; min-height: 60px; }
+.tt .wk-wb.pos-corridor { --top: var(--tt-red); --bot: var(--tt-red); }
+.tt .wk-wb.on { background: var(--tt-text); color: var(--tt-on-light); border-color: var(--tt-text); font-weight: 800; }
+.tt .wk-wb.on span::before { content: "✓ "; }
+.tt .wk-lt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tt .wk-lt .wk-num { min-height: 60px; align-items: center; padding: 0 12px; }
+.tt .wk-lt .wk-num input { width: 3.2ch; font-size: 30px; min-height: 56px; }
 .tt .wk-lt .wk-num span { font-size: 18px; font-weight: 700; color: var(--tt-text); }
-.tt .wk-lt .wk-num.empty { border-style: dashed; }
-.tt .wk-lt .wk-num.empty input { width: 100%; font-size: 18px; text-align: center; }
-.tt .wk-conn { width: 50px; height: 50px; background: transparent; border: 1.5px dashed var(--tt-surface-3); font-size: 26px; }
-.tt .wk-conn.range, .tt .wk-conn.build { border-style: solid; }
-.tt .wk-say { font-size: 16px; }
+.tt .wk-lt .wk-num.tol input { width: 2.4ch; font-size: 22px; }
+.tt .wk-lt .wk-num.tol input::placeholder { color: var(--tt-text-2); font-weight: 600; }
+.tt .wk-lt .wk-num.tol span { font-size: 16px; color: var(--tt-text-2); }
+.tt .wk-lt .wk-num.tol input:placeholder-shown + span { display: none; }
+.tt .wk-to { font-size: 24px; font-weight: 800; color: var(--tt-text-2); }
+.tt .wk-kmh { font-size: 15px; color: var(--tt-text-2); white-space: nowrap; }
+.tt .wk-say { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--tt-bg); font-size: 16px; line-height: 1.4; color: var(--tt-text-2); }
+.tt .wk-say b { color: var(--tt-text); }
+.tt .wk-block.rest .wk-say { background: transparent; padding: 0; }
+.tt .wk-add { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tt .wk-add .btn { min-height: var(--tt-hit); font-size: 17px; }
+.tt .wk-step button { width: 44px; height: 44px; }
+.tt .wk-rep-sub { font-size: 14px; }
+.tt .wk-textbtn { min-height: var(--tt-hit-min); border: 0; background: transparent; color: var(--tt-text-2); font: 700 16px var(--tt-font); }
+.tt .wk-textbtn[hidden] { display: none; }
 
 /* ---------- modes + coach remote ---------- */
 .tt .btn.amber { background: var(--tt-surface-2); color: var(--tt-text); box-shadow: none; } /* name kept; amber is for "needs you" only */
@@ -880,14 +875,27 @@ html.native-cam .tt video { display: none; }
 .tt.tabs-on .intro.page { padding-bottom: calc(var(--tt-safe-bottom) + 120px); }
 .tt .intro.tabpage > * { flex: none; }
 
-/* Workouts tab: a tap picks, Edit opens the builder */
+/* Workouts tab: one radio picks what Record rides, ⋯ holds Edit / Rename / Duplicate / Delete */
 .tt .home-item { position: relative; }
-.tt .home-item .home-card { padding-right: 84px; }
-.tt .home-edit { position: absolute; right: 10px; top: 10px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--tt-surface-2); color: var(--tt-text); font: 700 15px var(--tt-font); }
-.tt .home-card.picked { box-shadow: inset 0 0 0 2.5px var(--tt-blue); border-color: transparent; }
-.tt .home-pill.on { color: var(--tt-on-light); background: var(--tt-blue); box-shadow: none; }
-.tt .home-picked { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--tt-surface-2); color: var(--tt-text-2); font-size: 15px; }
-.tt .home-picked b { color: var(--tt-text); }
+.tt .home-item.has-more .home-card { padding-right: 60px; }
+.tt .home-top .wk-radio { align-self: center; }
+.tt .home-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tt .home-txt b { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt .home-top { gap: 14px; }
+.tt .home-card:has(.wk-radio) .wk-chart { padding-left: 38px; }
+.tt .home-card.picked { border-color: var(--tt-text-2); background: var(--tt-surface-2); }
+.tt .home-item .wk-dots { position: absolute; right: 6px; top: 8px; }
+.tt .home-list .wk-menu { padding: 0 4px 4px 42px; margin-top: -2px; }
+.tt .home-rename { flex-direction: row; align-items: center; gap: 8px; }
+.tt .home-rename .wk-input { flex: 1; min-width: 0; }
+.tt .home-rename-btns { display: flex; gap: 6px; flex: none; }
+/* Record · <workout> on the Workouts tab, in place of the round button */
+.tt .tabbar .home-rec { display: none; }
+.tt .tabbar.at-home .home-rec { position: absolute; left: 16px; right: 16px; bottom: calc(100% + 12px); display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 10px; min-height: var(--tt-hit-main); padding: 0 18px; border: 0; border-radius: 16px; background: var(--tt-red-fill); color: #fff; font: 800 19px var(--tt-font); box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+.tt .tabbar .home-rec span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt .tabbar .home-rec svg { flex: none; width: 16px; height: 16px; color: #fff; }
+.tt .tabbar.at-home .tab-rec { visibility: hidden; }
+.tt.tab-home .intro.page { padding-bottom: calc(var(--tt-safe-bottom) + 190px); }
 
 /* Sessions tab */
 .tt .filter-chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 2px 4px; }
@@ -1049,18 +1057,13 @@ html.native-cam .tt video { display: none; }
 .tt #setRideSlot .ride-groups { display: flex; flex-direction: column; gap: 8px; }
 .tt #setRideSlot .ride-groups > .group-h, .tt #setRideSlot #rideRemoteRow, .tt #setRideSlot #rideBoardRow { display: none; }
 
-/* Record / Remote switch: two icons at the right of each page's title row */
+/* Record / Remote switch, in words: on the Workouts title row only (and the Remote page in Remote mode) */
 .tt .page-head { display: flex; align-items: flex-start; gap: 12px; }
 .tt .page-head > div:not(.logo):not(.mode-switch) { flex: 1; min-width: 0; }
 .tt .brand.page-head { align-items: center; }
-.tt .mode-switch { display: none; flex: none; padding: 3px; gap: 2px; border-radius: 999px; background: var(--tt-surface-2); box-shadow: inset 0 0 0 1px var(--tt-surface-3); margin-top: 4px; }
-.tt .brand .mode-switch, .tt .sheet-head .mode-switch { margin-top: 0; }
-.tt .sheet-head .mode-switch { margin-left: auto; }
-body.tabs-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { display: flex; }
-.tt dialog.sheet:not(.page) .mode-switch, .tt dialog.sheet.over-cam .mode-switch { display: none; }
-.tt .mode-switch button { display: grid; place-items: center; width: 46px; height: 38px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--tt-text-2); }
-.tt .mode-switch button svg { width: 20px; height: 20px; }
-.tt .mode-switch button[data-mode="track"] svg { width: 12px; height: 12px; color: var(--tt-red); }
+.tt .mode-switch { display: none; flex: none; padding: 4px; gap: 2px; border-radius: 999px; background: var(--tt-surface-1); box-shadow: inset 0 0 0 1px var(--tt-border); margin-top: 4px; }
+.tt #home .page-head .mode-switch, .tt #remotePage .page-head .mode-switch { display: flex; }
+.tt .mode-switch button { min-height: max(44px, calc(36px / var(--tt-ui-scale))); padding: 0 16px; border: 0; border-radius: 999px; background: transparent; color: var(--tt-text-2); font: 700 16px var(--tt-font); }
 .tt .mode-switch button.on { background: var(--tt-text); color: var(--tt-on-light); }
 
 /* Developer options (Settings › Developer): engineering text and test

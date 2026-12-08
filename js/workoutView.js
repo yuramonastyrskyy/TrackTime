@@ -47,7 +47,7 @@ const secTrim = (ms) => { const t = ms / 1000; return Number.isInteger(t * 10) ?
 
 const newRide = (from) => ({
   kind: 'ride', len: '10', unit: 'min', where: from?.where ?? 'corridor',
-  a: from ? (from.b || from.a) : '23.0', b: '', build: false, tol: sec(DEFAULT_TOLERANCE_MS),
+  mode: 'hold', a: from ? (from.mode !== 'hold' && from.b ? from.b : from.a) : '23.0', b: '', tol: sec(DEFAULT_TOLERANCE_MS),
   instruction: '', voice: {}, countdown: false, name: null,
 });
 const newRest = () => ({ kind: 'rest', len: '2', unit: 'min', instruction: '', voice: {} });
@@ -56,9 +56,9 @@ function formBlock(iv) {
   const len = iv.laps ? { len: String(iv.laps), unit: 'laps' } : { len: secTrim(iv.durationMs / 60), unit: 'min' };
   len.len = iv.laps ? String(iv.laps) : String(Math.round((iv.durationMs / 60000) * 10) / 10);
   if (iv.kind === 'rest') return { kind: 'rest', ...len, instruction: iv.instruction ?? '', voice: { ...iv.voice } };
-  const f = { kind: 'ride', ...len, where: iv.position ?? 'corridor', a: '', b: '', build: false, tol: '', instruction: iv.instruction ?? '', voice: { ...iv.voice }, countdown: !!iv.countdown, name: iv.name ?? null };
-  if (iv.type === 'progressive') Object.assign(f, { a: secTrim(iv.fromMs), b: secTrim(iv.toMs), build: true });
-  else if (iv.rangeMs) Object.assign(f, { a: secTrim(iv.rangeMs[0]), b: secTrim(iv.rangeMs[1]) });
+  const f = { kind: 'ride', ...len, where: iv.position ?? 'corridor', mode: 'hold', a: '', b: '', tol: '', instruction: iv.instruction ?? '', voice: { ...iv.voice }, countdown: !!iv.countdown, name: iv.name ?? null };
+  if (iv.type === 'progressive') Object.assign(f, { mode: 'build', a: secTrim(iv.fromMs), b: secTrim(iv.toMs) });
+  else if (iv.rangeMs) Object.assign(f, { mode: 'range', a: secTrim(iv.rangeMs[0]), b: secTrim(iv.rangeMs[1]) });
   else if (iv.targetMs !== null) Object.assign(f, { a: secTrim(iv.targetMs), tol: iv.toleranceMs === null ? '' : secTrim(iv.toleranceMs) });
   return f;
 }
@@ -89,14 +89,23 @@ function blockToInterval(b) {
   const a = msOf(b.a), bb = msOf(b.b);
   if (a === null) return null;
   const iv = { kind: 'ride', ...len, ...extra, position: b.where, countdown: !!b.countdown, name: b.name ?? null };
-  if (bb !== null && bb !== a) {
-    if (b.build) Object.assign(iv, { type: 'progressive', fromMs: a, toMs: bb });
+  if (b.mode === 'range' || b.mode === 'build') {
+    if (bb === null || bb === a) return null;
+    if (b.mode === 'build') Object.assign(iv, { type: 'progressive', fromMs: a, toMs: bb });
     else Object.assign(iv, { type: 'steady', rangeMs: [a, bb] });
   } else {
     const tol = String(b.tol ?? '').trim() === '' ? null : msOf(b.tol);
     Object.assign(iv, { type: 'steady', targetMs: a, toleranceMs: tol });
   }
   return iv;
+}
+
+/** Why a form block can't be ridden yet, in words. */
+function blockError(b, n) {
+  const len = num(b.len);
+  if (len === null || len <= 0 || (b.unit === 'laps' && Math.round(len) === 0)) return `${b.kind === 'rest' ? 'The rest' : `Block ${n}`} needs a length.`;
+  if (msOf(b.a) === null) return `Block ${n} needs a lap time.`;
+  return `Block ${n}: ${b.mode === 'build' ? 'a build-up' : 'a range'} needs two different lap times.`;
 }
 
 /**
@@ -114,7 +123,7 @@ export function fromForm(form) {
       for (const b of st.blocks) {
         n++;
         const iv = blockToInterval(b);
-        if (!iv) return { error: `Block ${n} needs a length${b.kind === 'rest' ? '' : ' and a lap time'}.` };
+        if (!iv) return { error: blockError(b, n) };
         if (iv.kind === 'ride') setRide = true;
         inner.push(iv);
       }
@@ -124,7 +133,7 @@ export function fromForm(form) {
     } else {
       n++;
       const iv = blockToInterval(st);
-      if (!iv) return { error: `Block ${n} needs a length${st.kind === 'rest' ? '' : ' and a lap time'}.` };
+      if (!iv) return { error: blockError(st, n) };
       if (iv.kind === 'ride') ride = true;
       intervals.push(iv);
     }
@@ -135,18 +144,47 @@ export function fromForm(form) {
   return r;
 }
 
-/** The sentence under a block's lap times, as in Pacemaker. */
-function blockSentence(b) {
-  const a = msOf(b.a), bb = msOf(b.b), n = num(b.len);
-  if (a === null || n === null || n <= 0) return 'Fill in the length and a lap time';
-  const k = (ms) => { const v = kmh(ms, b.where); return v === null ? '' : v.toFixed(1); };
-  if (bb !== null && bb !== a) {
-    if (b.build) return `Build up ${sec(a)} → ${sec(bb)} s · ${k(a)} → ${k(bb)} km/h · never shown while riding`;
-    const lo = Math.min(a, bb), hi = Math.max(a, bb);
-    return `Between ${sec(lo)} and ${sec(hi)} s · ${k(hi)}–${k(lo)} km/h · warns outside it`;
+const WHERE_WORDS = { corridor: 'in the corridor', blue: 'below the blue line', above: 'above the blue line' };
+/**
+ * The block in one plain sentence, as [text, bold] parts:
+ * "Ride **10 minutes in the corridor**, every lap **24.0 s**. The phone warns
+ * when a lap is slower than 24.5 or faster than 23.5."
+ */
+export function blockSentence(b) {
+  const n = num(b.len);
+  const lenOk = n !== null && n > 0;
+  const len = !lenOk ? '' : b.unit === 'laps'
+    ? `${Math.round(n)} ${Math.round(n) === 1 ? 'lap' : 'laps'}`
+    : `${n} ${n === 1 ? 'minute' : 'minutes'}`;
+  if (b.kind === 'rest') {
+    if (!lenOk) return [['Fill in how long the rest is.']];
+    return [['Rest '], [len, true], ['. Lap times are still called; no target and no warnings.']];
   }
-  const tol = String(b.tol ?? '').trim() === '' ? null : num(b.tol);
-  return `Hold ${sec(a)} s (${shorthand(a)})${tol === null ? ' · no warnings' : ` ± ${tol.toFixed(1)}`} · ${k(a)} km/h`;
+  const a = msOf(b.a), bb = msOf(b.b);
+  if (!lenOk || a === null) return [['Fill in the length and a lap time.']];
+  const head = [['Ride '], [`${len} ${WHERE_WORDS[b.where] ?? ''}`.trim(), true]];
+  if (b.mode === 'range' || b.mode === 'build') {
+    if (bb === null || bb === a) return [...head, ['. Fill in the second lap time.']];
+    if (b.mode === 'build') {
+      return [...head, [', building from '], [`${sec(a)} s`, true], [' to '], [`${sec(bb)} s`, true],
+        [' a lap. Laps are coloured against the moving target, with no spoken warnings.']];
+    }
+    const lo = Math.min(a, bb), hi = Math.max(a, bb);
+    return [...head, [', every lap between '], [`${sec(lo)} and ${sec(hi)} s`, true], [b.voice?.deviation === false ? '. No pace warnings.' : '. The phone warns outside that.']];
+  }
+  const tol = String(b.tol ?? '').trim() === '' ? null : msOf(b.tol);
+  const warn = tol === null || tol === 0 || b.voice?.deviation === false ? ' No pace warnings.' : ` The phone warns when a lap is slower than ${sec(a + tol)} or faster than ${sec(a - tol)}.`;
+  return [...head, [', every lap '], [`${sec(a)} s`, true], [`.${warn}`]];
+}
+// Bold parts don't break inside ("24.0 s" stays on one line).
+const sayHtml = (parts) => parts.map(([t, bold]) => (bold ? `<b>${esc(t).replace(/ (s|laps?|minutes?)$/, '&nbsp;$1')}</b>` : esc(t))).join('');
+/** km/h beside the lap times ("37.6 km/h", "37.6 → 42.0 km/h"). */
+function speedText(b) {
+  const k = (ms) => { const v = ms === null ? null : kmh(ms, b.where); return v === null ? null : v.toFixed(1); };
+  const a = k(msOf(b.a));
+  if (a === null) return '';
+  const two = b.mode === 'range' || b.mode === 'build' ? k(msOf(b.b)) : null;
+  return two ? `${a} ${b.mode === 'build' ? '→' : '–'} ${two} km/h` : `${a} km/h`;
 }
 
 /** Profile chart, as in Pacemaker: width = share of the time, height = speed. */
@@ -204,8 +242,7 @@ export function initWorkouts(ctx) {
   const els = {
     card: $('wkCard'), cardName: $('wkCardName'), cardMeta: $('wkCardMeta'), cardChart: $('wkCardChart'), cardLine: $('wkCardLine'), cardChange: $('wkCardChange'),
     pick: $('wkPickBtn'),
-    list: $('wkList'), listBody: $('wkListBody'), newBtn: $('wkNewBtn'),
-    edit: $('wkEdit'), editTitle: $('wkEditTitle'), editName: $('wkName'), blocks: $('wkBlocks'), sumName: $('wkSumName'), sumMeta: $('wkSumMeta'),
+    edit: $('wkEdit'), editName: $('wkName'), blocks: $('wkBlocks'), sumMeta: $('wkSumMeta'),
     sumChart: $('wkSumChart'), editErr: $('wkErr'), saveBtn: $('wkSaveBtn'), addRow: $('wkAddRow'), dragHint: $('wkDragHint'),
     rideBtn: $('wkRideBtn'), saveNewBtn: $('wkSaveNewBtn'),
     lapEdit: $('lapEdit'), lapEditTitle: $('lapEditTitle'), lapEditVal: $('lapEditVal'), lapEditWas: $('lapEditWas'), lapEditSave: $('lapEditSave'),
@@ -248,104 +285,23 @@ export function initWorkouts(ctx) {
   els.cardChange.addEventListener('click', () => ctx.onHome?.());
   els.pick.addEventListener('click', () => ctx.onHome?.());
 
-  // ----- list -----
-  let menuOpen = null, renaming = null;
-  function openList() {
-    if (!ctx.canChange()) return;
-    menuOpen = null; renaming = null;
-    renderList();
-    els.list.showModal();
-  }
-  function rowRadio(on) { const r = h('span', `wk-radio${on ? ' on' : ''}`); r.setAttribute('aria-hidden', 'true'); return r; }
-  function renderList() {
-    const rows = [];
-    const add = (on, title, sub, onPick, id, onSave = null) => {
-      const row = h('div', 'wk-li');
-      const main = h('button', 'wk-li-main');
-      main.type = 'button';
-      main.append(rowRadio(on));
-      const txt = h('span', 'wk-li-txt');
-      if (renaming && renaming === id) {
-        const inp = h('input', 'wk-input');
-        inp.value = title; inp.maxLength = 80; inp.id = 'wkRenameInput';
-        txt.append(inp);
-      } else txt.append(h('b', null, title), h('small', null, sub));
-      main.append(txt);
-      main.addEventListener('click', (e) => { if (e.target.tagName !== 'INPUT') onPick(); });
-      row.append(main);
-      if (id) {
-        if (renaming === id) {
-          const ok = h('button', 'btn sm', 'Save');
-          ok.type = 'button';
-          ok.addEventListener('click', () => {
-            const r = renamePreset(book, id, $('wkRenameInput').value);
-            if (r.error) { ctx.showToast(r.error, 'info'); return; }
-            book = r.book; save(); renaming = null; renderList(); ctx.onChange();
-          });
-          row.append(ok);
-        } else {
-          const more = h('button', 'wk-dots', '···');
-          more.type = 'button';
-          more.setAttribute('aria-label', `More for ${title}`);
-          more.addEventListener('click', () => { menuOpen = menuOpen === id ? null : id; renderList(); });
-          row.append(more);
-        }
-      }
-      rows.push(row);
-      if (!id && onSave) {
-        const b = h('button', 'btn sm ghost', 'Save');
-        b.type = 'button';
-        b.addEventListener('click', onSave);
-        row.append(b);
-      }
-      if (id && menuOpen === id && renaming !== id) {
-        const m = h('div', 'wk-menu');
-        const btn = (label, fn, cls = '') => { const b = h('button', `btn sm ${cls}`, label); b.type = 'button'; b.addEventListener('click', () => fn(b)); m.append(b); };
-        btn('Edit', () => { els.list.close(); openBuilder({ preset: getPreset(book, id) }); });
-        btn('Rename', () => { renaming = id; renderList(); $('wkRenameInput')?.focus(); });
-        btn('Duplicate', () => { const r = duplicatePreset(book, id); if (r.error) return ctx.showToast(r.error, 'info'); book = r.book; save(); menuOpen = null; none = false; current = null; refreshCurrent(); renderList(); ctx.onChange(); });
-        btn('Delete', (b) => {
-          const second = ctx.arm(b, () => { b.classList.add('armed'); b.textContent = 'Tap again to delete'; }, () => { b.classList.remove('armed'); b.textContent = 'Delete'; });
-          if (!second) return;
-          const r = deletePreset(book, id); if (r.error) return ctx.showToast(r.error, 'info');
-          book = r.book; save(); menuOpen = null; current = null; refreshCurrent(); renderList(); ctx.onChange();
-        }, 'danger');
-        rows.push(m);
-      }
-    };
-    add(none, 'No workout', 'Plain lap timing, as before', () => { none = true; current = null; renderList(); ctx.onChange(); });
-    if (plan) add(!none && current?.source === 'plan', plan.name, `From Pacemaker · ${workoutMeta(plan)}`, () => { none = false; current = { def: sessionCopy(plan), presetId: null, source: 'plan' }; renderList(); ctx.onChange(); }, null, () => {
-      // Keep the Pacemaker plan as a workout of its own.
-      const c = createPreset(book, { ...plan, id: null });
-      if (c.error) { ctx.showToast(c.error, 'info'); return; }
-      book = c.book; save(); none = false; current = null; refreshCurrent();
-      ctx.showToast(`Saved: ${getPreset(book, c.id).name}`); renderList(); ctx.onChange();
-    });
-    if (current?.source === 'session') add(true, `${current.def.name} (this session)`, workoutMeta(current.def), () => {});
-    for (const p of book.presets) {
-      add(!none && current?.source === 'preset' && current.presetId === p.id, p.name, workoutMeta(p), () => {
-        const r = selectPreset(book, p.id); if (r.error) return;
-        book = r.book; save(); none = false; current = null; refreshCurrent(); renderList(); ctx.onChange();
-      }, p.id);
-    }
-    els.listBody.replaceChildren(...rows);
-  }
-  els.newBtn.addEventListener('click', () => { els.list.close(); openBuilder({}); });
-
   // ----- builder -----
   let form = null, editing = null; // editing: { preset } | { session } | { plan } | {} (new)
   function openBuilder(what) {
     editing = what;
     const src = what.preset ?? what.def ?? null;
     form = src ? toForm(src) : { name: '', voice: {}, steps: [newRide()] };
-    els.editTitle.textContent = src ? src.name : 'New workout';
     els.editName.value = form.name;
+    els.editName.placeholder = src ? 'Workout name' : 'Name this workout';
+    els.saveNewBtn.hidden = !what.preset;
     els.editErr.hidden = true;
     renderBlocks();
     renderSummary();
     els.edit.showModal();
   }
-  els.editName.addEventListener('input', () => { form.name = els.editName.value; renderSummary(); });
+  els.editName.addEventListener('input', () => { form.name = els.editName.value; });
+  els.editName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.editName.blur(); } });
+  els.editName.addEventListener('focus', () => setTimeout(() => els.editName.select(), 0));
 
   // Block numbers count every block in builder order (a repeat's blocks once).
   function renderBlocks() {
@@ -378,25 +334,24 @@ export function initWorkouts(ctx) {
     const path = k === null ? `${s}` : `${s}.${k}`;
     card.dataset.path = path;
     const only = total() <= 1;
-    const sw = b.kind === 'rest' ? 'rest' : b.where;
-    let html = `<div class="wk-bh"><span class="wk-grip" data-drag="${path}" aria-label="Hold and drag to move">⠿</span><i class="wk-sw sw-${esc(sw)}"></i><b>${b.kind === 'rest' ? 'Rest' : `Block ${n}`}</b>
-      ${only ? '' : `<button type="button" class="wk-x" data-act="remove" data-p="${path}" aria-label="Remove block">×</button>`}</div>
-      <div class="wk-grid${b.kind === 'rest' ? ' rest' : ''}"><div class="wk-len"><span class="wk-lbl">Length</span>
-      <label class="wk-num big"><input data-f="len" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.len)}" aria-label="Length"><span>${b.unit === 'laps' ? 'laps' : 'min'}</span></label>
-      <span class="wk-tog" role="group" aria-label="Unit"><button type="button" data-act="unit" data-v="min" data-p="${path}" class="${b.unit === 'min' ? 'on' : ''}" aria-label="Minutes"><svg><use href="#i-clock"/></svg></button><button type="button" data-act="unit" data-v="laps" data-p="${path}" class="${b.unit === 'laps' ? 'on' : ''}" aria-label="Laps"><svg><use href="#i-oval"/></svg></button></span></div>`;
+    const seg = (act, items, cur, label) => `<span class="wk-seg" role="group" aria-label="${label}">${items.map(([v, t]) => `<button type="button" data-act="${act}" data-v="${v}" data-p="${path}" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}">${t}</button>`).join('')}</span>`;
+    let html = `<div class="wk-bh"><span class="wk-grip" data-drag="${path}" aria-label="Hold and drag to move">⠿</span><b>${b.kind === 'rest' ? 'Rest' : `Block ${n}`}</b>
+      ${only ? '' : `<button type="button" class="wk-x" data-act="remove" data-p="${path}" aria-label="Remove ${b.kind === 'rest' ? 'the rest' : `block ${n}`}">×</button>`}</div>
+      <span class="wk-lbl">Length</span><div class="wk-lenrow">
+      <label class="wk-num big"><input data-f="len" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.len)}" aria-label="Length"></label>
+      ${seg('unit', [['min', 'minutes'], ['laps', 'laps']], b.unit, 'Length in')}</div>`;
     if (b.kind === 'ride') {
-      html += `<div class="wk-where"><span class="wk-lbl">Where</span>${TRACK_POSITIONS.map((p) => `<button type="button" class="wk-wb pos-${p.id}${b.where === p.id ? ' on' : ''}" data-act="where" data-v="${p.id}" data-p="${path}">${p.en}</button>`).join('')}</div>`;
+      // Left to right from the bottom of the track: Corridor, Below blue, Above blue (Yuriy).
+      html += `<span class="wk-lbl">Where</span><div class="wk-where">${[...TRACK_POSITIONS].reverse().map((p) => `<button type="button" class="wk-wb pos-${p.id}${b.where === p.id ? ' on' : ''}" data-act="where" data-v="${p.id}" data-p="${path}" aria-pressed="${b.where === p.id}"><i></i><span>${p.en}</span></button>`).join('')}</div>`;
+      const mode = b.mode ?? 'hold';
+      html += `<span class="wk-lbl">Lap time</span>${seg('mode', [['hold', 'Hold'], ['range', 'Range'], ['build', 'Build-up']], mode, 'Lap time')}
+        <div class="wk-lt mode-${mode}">
+        <label class="wk-num"><input data-f="a" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.a)}" aria-label="${mode === 'build' ? 'Start lap time' : mode === 'range' ? 'Fastest lap time' : 'Lap time'}"><span>s</span></label>`;
+      if (mode === 'hold') html += `<label class="wk-num tol"><span>±</span><input data-f="tol" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.tol)}" placeholder="off" aria-label="Warn when a lap is off by more than (seconds, empty for no warnings)"><span>s</span></label>`;
+      else html += `<span class="wk-to" aria-hidden="true">${mode === 'build' ? '→' : '–'}</span><label class="wk-num"><input data-f="b" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.b)}" aria-label="${mode === 'build' ? 'End lap time' : 'Slowest lap time'}"><span>s</span></label>`;
+      html += `<small class="wk-kmh" data-kmh="${path}"></small></div>`;
     }
-    html += '</div>';
-    if (b.kind === 'ride') {
-      const two = String(b.b ?? '').trim() !== '';
-      html += `<span class="wk-lbl">Lap time</span><div class="wk-lt">
-        <label class="wk-num"><input data-f="a" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.a)}" aria-label="First lap time"><span>s</span></label>
-        <button type="button" class="wk-conn${two ? (b.build ? ' build' : ' range') : ''}" data-act="conn" data-p="${path}" aria-label="${b.build ? 'Build up' : 'Between'}">${b.build ? '→' : '–'}</button>
-        <label class="wk-num${two ? '' : ' empty'}"><input data-f="b" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.b)}" placeholder="+ second time" aria-label="Second lap time"><span>s</span></label></div>
-        <div class="wk-tol" data-tolrow="${path}" ${two ? 'hidden' : ''}>Tolerance ± <label class="wk-num sm"><input data-f="tol" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.tol)}" aria-label="Tolerance"></label> s <small>(empty: no warnings)</small></div>
-        <p class="wk-say" data-say="${path}"></p>`;
-    }
+    html += `<p class="wk-say" data-say="${path}"></p>`;
     const vOff = (f) => b.voice?.[f] === false;
     html += `<details class="wk-more"><summary>Voice and instruction<span>${b.countdown ? 'Countdown on' : b.instruction ? 'Custom' : 'Standard'} ›</span></summary>
       <label class="wk-sw-row"><span>Say the lap time</span><input type="checkbox" class="sw" data-v="lapTime" data-p="${path}" ${vOff('lapTime') ? '' : 'checked'}></label>
@@ -406,7 +361,9 @@ export function initWorkouts(ctx) {
       <span class="wk-lbl">Instruction (said before this block)</span>
       <input class="wk-input" data-f="instruction" data-p="${path}" maxlength="200" value="${esc(b.instruction)}" placeholder="${b.kind === 'rest' ? 'Nothing is said before a rest' : `Standard: «${esc(positionById(b.where)?.next ?? 'Наступне!')}»`}"></details>`;
     card.innerHTML = html;
-    if (b.kind === 'ride') card.querySelector('.wk-say').textContent = blockSentence(b);
+    card.querySelector('.wk-say').innerHTML = sayHtml(blockSentence(b));
+    const kmhEl = card.querySelector('.wk-kmh');
+    if (kmhEl) kmhEl.textContent = speedText(b);
     return card;
   }
   const at = (path) => {
@@ -429,7 +386,12 @@ export function initWorkouts(ctx) {
     if (act === 'remove') { if (total() > 1) remove(p); }
     else if (act === 'unit') at(p).unit = t.dataset.v;
     else if (act === 'where') at(p).where = t.dataset.v;
-    else if (act === 'conn') { const b = at(p); b.build = !b.build; }
+    else if (act === 'mode') {
+      const b = at(p), v = t.dataset.v;
+      // A second time to start from: slower for a range, faster for a build-up.
+      if (v !== 'hold' && msOf(b.b) === null && msOf(b.a) !== null) b.b = sec(msOf(b.a) + (v === 'build' ? -1000 : 1000));
+      b.mode = v;
+    }
     else if (act === 'times-') form.steps[s].times = Math.max(SET_TIMES[0], form.steps[s].times - 1);
     else if (act === 'times+') form.steps[s].times = Math.min(SET_TIMES[1], form.steps[s].times + 1);
     else if (act === 'unset') form.steps.splice(s, 1, ...form.steps[s].blocks);
@@ -448,16 +410,10 @@ export function initWorkouts(ctx) {
     else if (t.dataset.f) b[t.dataset.f] = t.value;
     else if (t.dataset.v) { b.voice = { ...b.voice }; if (t.checked) delete b.voice[t.dataset.v]; else b.voice[t.dataset.v] = false; }
     // Update the words without redrawing the form, so the keyboard stays.
-    if (b.kind === 'ride') {
-      const say = els.blocks.querySelector(`[data-say="${p}"]`);
-      if (say) say.textContent = blockSentence(b);
-      const two = String(b.b ?? '').trim() !== '';
-      const tol = els.blocks.querySelector(`[data-tolrow="${p}"]`);
-      if (tol) tol.hidden = two;
-      const conn = els.blocks.querySelector(`[data-path="${p}"] .wk-conn`);
-      if (conn) conn.className = `wk-conn${two ? (b.build ? ' build' : ' range') : ''}`;
-      t.closest('.wk-num')?.classList.toggle('empty', t.dataset.f === 'b' && !two);
-    }
+    const say = els.blocks.querySelector(`[data-say="${p}"]`);
+    if (say) say.innerHTML = sayHtml(blockSentence(b));
+    const kmhEl = els.blocks.querySelector(`[data-kmh="${p}"]`);
+    if (kmhEl) kmhEl.textContent = speedText(b);
     renderRepeatSubs();
     renderSummary();
   });
@@ -488,7 +444,6 @@ export function initWorkouts(ctx) {
   }
   function renderSummary() {
     const r = fromForm(form);
-    els.sumName.textContent = form.name.trim() || 'Workout';
     if (r.error) { els.sumMeta.textContent = 'Fill in the length and a lap time'; els.sumChart.innerHTML = ''; return; }
     const e = estimate(r.workout);
     els.sumMeta.textContent = `about ${durText(e.ms)} · ${e.laps} laps`;
@@ -648,14 +603,16 @@ export function initWorkouts(ctx) {
     const p = getPreset(book, c.id);
     editing = { preset: p };
     form.name = p.name; els.editName.value = p.name;
-    els.editTitle.textContent = p.name;
+    els.saveNewBtn.hidden = false;
     renderSummary();
     ctx.showToast(`Saved: ${p.name}`);
   }
 
-  // ----- the opening page: every workout, and Free riding -----
-  // With the tab bar (this phone times): a tap picks what Record rides and
-  // Edit opens the builder. In Remote mode a tap opens the builder.
+  // ----- the opening page: Free riding and every workout -----
+  // This phone times: a tap picks what Record rides (one radio), and ⋯ on a
+  // card has Edit, Rename, Duplicate, Delete. Remote mode: a tap opens the
+  // builder, whose main button sends the workout to the camera phone.
+  let menuOpen = null, renaming = null;
   const picked = () => (none || !current ? 'free' : current.source === 'preset' ? current.presetId : current.source);
   function pickPreset(p) {
     const r = selectPreset(book, p.id);
@@ -664,44 +621,118 @@ export function initWorkouts(ctx) {
     none = false; current = null; refreshCurrent();
     ctx.onChange();
   }
+  function rowRadio(on) { const r = h('span', `wk-radio${on ? ' on' : ''}`); r.setAttribute('aria-hidden', 'true'); return r; }
+  function presetMenu(p) {
+    const m = h('div', 'wk-menu');
+    const btn = (label, fn, cls = '') => { const b = h('button', `btn sm ${cls}`, label); b.type = 'button'; b.addEventListener('click', () => fn(b)); m.append(b); };
+    btn('Edit', () => { menuOpen = null; openBuilder({ preset: getPreset(book, p.id) }); });
+    btn('Rename', () => { renaming = p.id; menuOpen = null; renderHome(); $('wkRenameInput')?.focus(); });
+    btn('Duplicate', () => {
+      const r = duplicatePreset(book, p.id); if (r.error) return ctx.showToast(r.error, 'info');
+      book = r.book; save(); menuOpen = null; none = false; current = null; refreshCurrent(); ctx.onChange();
+    });
+    btn('Delete', (b) => {
+      const second = ctx.arm(b, () => { b.classList.add('armed'); b.textContent = 'Tap again to delete'; }, () => { b.classList.remove('armed'); b.textContent = 'Delete'; });
+      if (!second) return;
+      const r = deletePreset(book, p.id); if (r.error) return ctx.showToast(r.error, 'info');
+      book = r.book; save(); menuOpen = null; current = null; refreshCurrent(); ctx.onChange();
+    }, 'danger');
+    return m;
+  }
+  function renameRow(p) {
+    const row = h('div', 'home-card home-rename');
+    const inp = h('input', 'wk-input');
+    inp.value = p.name; inp.maxLength = 80; inp.id = 'wkRenameInput'; inp.setAttribute('aria-label', 'Workout name');
+    const ok = h('button', 'btn sm', 'Save'), no = h('button', 'btn sm ghost', 'Cancel');
+    ok.type = 'button'; no.type = 'button';
+    const done = () => {
+      const r = renamePreset(book, p.id, inp.value);
+      if (r.error) { ctx.showToast(r.error, 'info'); return; }
+      book = r.book; save(); renaming = null; ctx.onChange();
+    };
+    ok.addEventListener('click', done);
+    no.addEventListener('click', () => { renaming = null; renderHome(); });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } else if (e.key === 'Escape') { renaming = null; renderHome(); } });
+    const btns = h('span', 'home-rename-btns');
+    btns.append(no, ok);
+    row.append(inp, btns);
+    return row;
+  }
+  /** opts: { onPick, onOpen (remote mode / no pick), menu() -> element of choices } */
+  function homeCard(key, title, sub, chartOf, { onPick, onOpen, menu } = {}) {
+    const pick = !!ctx.pickOnTap?.();
+    const on = pick && key === picked();
+    const wrap = h('div', `home-item${menu && pick ? ' has-more' : ''}`);
+    const b = h('button', `home-card${on ? ' picked' : ''}`);
+    b.type = 'button';
+    const top = h('span', 'home-top');
+    if (pick) top.append(rowRadio(on));
+    const txt = h('span', 'home-txt');
+    txt.append(h('b', null, title), h('small', null, sub));
+    top.append(txt);
+    if (!pick) top.append(h('span', 'home-go', '›'));
+    b.append(top);
+    if (chartOf) { const c = h('span', 'wk-chart'); c.innerHTML = profileSvg(chartOf, 32); b.append(c); }
+    if (pick) b.setAttribute('aria-pressed', String(on));
+    b.addEventListener('click', () => { menuOpen = null; (pick ? onPick : (onOpen || onPick))?.(); });
+    wrap.append(b);
+    const rows = [wrap];
+    if (pick && menu) {
+      const more = h('button', 'wk-dots', '⋯');
+      more.type = 'button';
+      more.setAttribute('aria-label', `More for ${title}`);
+      more.setAttribute('aria-expanded', String(menuOpen === key));
+      more.addEventListener('click', () => { menuOpen = menuOpen === key ? null : key; renaming = null; renderHome(); });
+      wrap.append(more);
+      if (menuOpen === key) rows.push(menu());
+    }
+    return rows;
+  }
   function renderHome() {
     const pick = !!ctx.pickOnTap?.();
-    const sel = picked();
-    const card = (key, title, sub, chartOf, onOpen, onEdit, pill) => {
-      const b = h('button', `home-card${pick && key === sel ? ' picked' : ''}`);
-      b.type = 'button';
-      const top = h('span', 'home-top');
-      const tag = pick && key === sel ? h('span', 'home-pill on', 'Picked') : pill ? h('span', 'home-pill', pill) : pick ? null : h('span', 'home-go', '›');
-      top.append(h('b', null, title));
-      if (tag) top.append(tag);
-      b.append(top, h('small', null, sub));
-      if (chartOf) { const c = h('span', 'wk-chart'); c.innerHTML = profileSvg(chartOf, 32); b.append(c); }
-      if (pick) b.setAttribute('aria-pressed', String(key === sel));
-      b.addEventListener('click', pick ? onOpen : (onEdit || onOpen));
-      if (!pick || !onEdit) return b;
-      const wrap = h('div', 'home-item');
-      const ed = h('button', 'home-edit', 'Edit');
-      ed.type = 'button';
-      ed.setAttribute('aria-label', `Edit ${title}`);
-      ed.addEventListener('click', onEdit);
-      wrap.append(b, ed);
-      return wrap;
-    };
-    const free = card('free', 'Free riding', 'Lap times only, no plan', null, () => {
-      none = true; current = null; ctx.onChange();
-      if (!pick) ctx.onRide?.();
-    }, null, 'No plan');
-    (free.querySelector?.('.home-card') || free).id = 'homeFree';
-    const rows = [free];
-    if (pick && current?.source === 'session') rows.push(card('session', `${current.def.name} (changed for today)`, workoutMeta(current.def), current.def, () => {}, () => openBuilder({ def: current.def })));
-    if (pick && current?.source === 'remote') rows.push(card('remote', `${current.def.name} (from the coach)`, workoutMeta(current.def), current.def, () => {}, null));
-    if (plan) {
-      rows.push(card('plan', plan.name, `From Pacemaker · ${workoutMeta(plan)}`, plan, () => {
-        none = false; current = { def: sessionCopy({ ...plan, id: plan.id ?? 'plan' }), presetId: null, source: 'plan' }; ctx.onChange();
-      }, () => openBuilder({ def: plan, plan: true })));
+    const rows = [];
+    const [free] = homeCard('free', 'Free riding', 'Lap times only', null, {
+      onPick: () => { none = true; current = null; menuOpen = null; ctx.onChange(); },
+      onOpen: () => { none = true; current = null; ctx.onChange(); ctx.onRide?.(); },
+    });
+    free.querySelector('.home-card').id = 'homeFree';
+    rows.push(free);
+    if (pick && current?.source === 'session') {
+      rows.push(...homeCard('session', `${current.def.name} (changed for today)`, workoutMeta(current.def), current.def, {
+        onPick: () => {}, menu: () => { const m = h('div', 'wk-menu'); const b = h('button', 'btn sm', 'Edit'); b.type = 'button'; b.addEventListener('click', () => { menuOpen = null; openBuilder({ def: current.def }); }); m.append(b); return m; },
+      }));
     }
-    if (book.presets.length) rows.push(h('h3', 'group-h', 'Saved workouts'));
-    for (const p of book.presets) rows.push(card(p.id, p.name, workoutMeta(p), p, () => pickPreset(p), () => openBuilder({ preset: p })));
+    if (pick && current?.source === 'remote') rows.push(...homeCard('remote', `${current.def.name} (from the coach)`, workoutMeta(current.def), current.def, { onPick: () => {} }));
+    if (plan) {
+      const pickPlan = () => { none = false; current = { def: sessionCopy({ ...plan, id: plan.id ?? 'plan' }), presetId: null, source: 'plan' }; ctx.onChange(); };
+      rows.push(...homeCard('plan', plan.name, `From Pacemaker · ${workoutMeta(plan)}`, plan, {
+        onPick: pickPlan,
+        onOpen: () => openBuilder({ def: plan, plan: true }),
+        menu: () => {
+          const m = h('div', 'wk-menu');
+          const ed = h('button', 'btn sm', 'Edit'), keep = h('button', 'btn sm', 'Save as a workout');
+          ed.type = 'button'; keep.type = 'button';
+          ed.addEventListener('click', () => { menuOpen = null; openBuilder({ def: plan, plan: true }); });
+          keep.addEventListener('click', () => {
+            const c = createPreset(book, { ...plan, id: null });
+            if (c.error) { ctx.showToast(c.error, 'info'); return; }
+            book = c.book; save(); none = false; current = null; menuOpen = null; refreshCurrent();
+            ctx.showToast(`Saved: ${getPreset(book, c.id).name}`); ctx.onChange();
+          });
+          m.append(ed, keep);
+          return m;
+        },
+      }));
+    }
+    if (book.presets.length) rows.push(h('h3', 'group-h', 'Saved'));
+    for (const p of book.presets) {
+      if (pick && renaming === p.id) { rows.push(renameRow(p)); continue; }
+      rows.push(...homeCard(p.id, p.name, workoutMeta(p), p, {
+        onPick: () => pickPreset(p),
+        onOpen: () => openBuilder({ preset: p }),
+        menu: () => presetMenu(p),
+      }));
+    }
     $('homeList').replaceChildren(...rows);
   }
   els.edit.addEventListener('close', () => ctx.onChange());
@@ -750,9 +781,8 @@ export function initWorkouts(ctx) {
       ctx.onChange();
     },
     openLapEdit,
-    closeAll() { for (const d of [els.list, els.edit]) if (d.open) d.close(); },
+    closeAll() { menuOpen = null; renaming = null; if (els.edit.open) els.edit.close(); },
     renderHome,
-    openList,
     newWorkout: () => openBuilder({}),
     /** Name of what the next Start rides, for the Ride settings page. */
     label: () => (current?.def ? current.def.name + (current.source === 'session' ? ' (changed for today)' : current.source === 'remote' ? ' (from the coach)' : '') : 'Free riding'),

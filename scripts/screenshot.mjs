@@ -85,7 +85,7 @@ try {
     if (id === 'modeTrack') continue;
     if (id === 'modeRemote') { await page.locator('#modeSwitch [data-mode="remote"]').click(); await page.waitForTimeout(300); continue; }
     // The app opens on the workout list: cameraBtn means pick Free riding, Record, then Turn on camera.
-    const ids = id === 'cameraBtn' && !(await page.locator('#cameraBtn').isVisible()) ? ['homeFree', 'tabRecord', 'rideGoBtn'] : [id];
+    const ids = id === 'cameraBtn' && !(await page.locator('#cameraBtn').isVisible()) ? ['homeFree', 'homeRecord', 'rideGoBtn'] : [id];
     try { for (const one of ids) await page.locator(`#${one}`).click({ timeout: 5000 }); } catch {
       errors.push(`could not tap #${id} (not visible?)`);
       break;

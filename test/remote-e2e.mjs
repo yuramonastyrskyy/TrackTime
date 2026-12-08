@@ -113,12 +113,13 @@ try {
   await tri.goto(base + q);
   await shot(tri, '01-tripod-home'); // opens in Record mode: no mode page
   await tri.click('#homeFree');
-  await tri.click('#tabRecord'); // Free riding picked, Record opens Ride settings
+  await tri.click('#homeRecord'); // Free riding picked, Record · Free riding opens Ride settings
   await until(() => visible(tri, 'rideRemoteRow'), 3000, 'ride settings');
   await tri.click('#rideGoBtn');
   await until(() => tri.evaluate(() => window.__tt.state === 'setup'), 10000, 'camera on');
   // Coach remote sheet, Add a remote
   await tri.click('#settingsBtn');
+  await tri.click('#setIndex [data-go="remote"]'); // Settings is an index (PR 59)
   await tri.click('#rcHostBtn');
   await tri.click('#rcAddRemote');
   await until(async () => (await text(tri, 'rcPairCode')).trim().length === 7, 3000, 'pairing code');
