@@ -376,3 +376,17 @@ export function progressionAt(interval, activeMs, lapsDone = 0) {
   const f = interval.durationMs > 0 ? Math.max(0, activeMs) / interval.durationMs : 1;
   return targetAt({ kind: 'ride', from: interval.fromMs, to: interval.toMs }, f);
 }
+
+/**
+ * The fastest lap the workout asks for in the lap being ridden (for the auto
+ * ignore time, autoIgnoreMs in detector.js): a steady target less its
+ * tolerance (a range's fast end), a build-up's moving target, or null (rest,
+ * no target, not running).
+ */
+export function fastTargetMs(snap) {
+  const iv = snap?.interval;
+  if (!iv || snap.state === 'completed' || snap.state === 'idle' || iv.kind === 'rest') return null;
+  if (iv.type === 'steady') return iv.targetMs == null ? null : iv.targetMs - (iv.toleranceMs || 0);
+  if (iv.type === 'progressive') return iv.progressionMs ?? null;
+  return null;
+}

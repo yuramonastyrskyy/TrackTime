@@ -411,6 +411,29 @@ export function inRestWindow(counter, time, resumeEarlyMs = RESUME_EARLY_MS) {
   return time >= counter.lastTime && time < counter.lastTime + counter.ignoreMs - resumeEarlyMs;
 }
 
+/**
+ * Auto ignore time: the window after a counted crossing follows the pace.
+ * It is a share (`ratio`) of the expected lap, the faster of the target for
+ * the lap being ridden (fast end of its range) and the faster of the last
+ * `recent` laps, so a lap a quarter faster than both still counts. Never under
+ * `minMs` (the team behind comes 2-4 s later). It goes above `baseMs` (the
+ * ignore time set by hand) only when `stretch` is on, there is a target and at
+ * least one lap has been seen; free riding, rests and the first lap stay at or
+ * under it. No lap and no target: `baseMs`.
+ *   laps: [{ ms }] counted laps, oldest first; targetMs: ms or null.
+ */
+export const AUTO_IGNORE = { ratio: 0.75, minMs: 8000, maxMs: 30000, recent: 2 };
+export function autoIgnoreMs({ baseMs, laps = [], targetMs = null, stretch = true }, opts = AUTO_IGNORE) {
+  const recent = laps.slice(-opts.recent).map((l) => l.ms).filter((ms) => Number.isFinite(ms) && ms > 0);
+  const lapMs = recent.length ? Math.min(...recent) : null;
+  const target = Number.isFinite(targetMs) && targetMs > 0 ? targetMs : null;
+  const known = [target, lapMs].filter((x) => x !== null);
+  if (!known.length) return baseMs;
+  const cap = stretch && target !== null && lapMs !== null ? Math.max(baseMs, opts.maxMs) : baseMs;
+  const ms = Math.max(opts.minMs, Math.floor((opts.ratio * Math.min(...known)) / 100) * 100);
+  return Math.min(cap, ms);
+}
+
 /** "17.4" style text for a lap in milliseconds. */
 export function formatLap(ms, decimals = 1) {
   const s = ms / 1000;
