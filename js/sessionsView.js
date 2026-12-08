@@ -104,6 +104,13 @@ export async function openSessions() {
   renderList();
 }
 
+/** Sessions, then one session's review (the after-ride sheet's Review laps). */
+export async function openSessionReview(id) {
+  await openSessions();
+  const s = all.list.find((x) => x.id === id);
+  if (s) openReview(s);
+}
+
 function wanted(s) {
   if (filter === 'video') return !!matchRecording(s, all.recs);
   if (filter === 'unsent') return s.laps.length > 0 && (!s.sentAt || changedSinceSent(s));

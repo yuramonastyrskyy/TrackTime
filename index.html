@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=79">
+  <link rel="stylesheet" href="styles.css?v=80">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -55,6 +55,7 @@
       <symbol id="i-skip" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l9-7z"/><rect x="16" y="5" width="3" height="14" rx="1"/></symbol>
       <symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></symbol>
       <symbol id="i-edit" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l1-4 9-9 3 3-9 9z"/><path d="M11 6l3 3"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></symbol>
       <symbol id="i-markers" viewBox="0 0 40 60"><rect x="18.5" y="8" width="3" height="44" fill="#3e9bff"/><circle cx="20" cy="9" r="7.5" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="20" cy="51" r="7.5" fill="none" stroke="#fff" stroke-width="2.5"/></symbol>
     </defs>
   </svg>
@@ -122,7 +123,8 @@
               </div>
               <div class="pm-r"><div id="rcLeft" class="plan-left"></div><div id="rcLeftSub" class="plan-sub"></div></div>
             </div>
-            <div class="plan-next wk-foot"><span>Total <b id="rcTotal"></b></span><span>Laps <b id="rcLapsN"></b></span><span id="rcNext" class="wk-next"></span></div>
+            <div class="wk-prog" aria-hidden="true"><i id="rcProg"></i></div>
+        <div class="plan-next wk-foot"><span id="rcNext" class="wk-next"></span><span class="wk-tot">Total <b id="rcTotal"></b></span></div>
           </section>
           <ol id="rcLaps" class="rc-laps" aria-label="Lap times, newest first" hidden></ol>
           <section id="rcSummary" class="summary" aria-label="Session summary" hidden>
@@ -149,10 +151,10 @@
           <a id="rcSentLink" class="btn ghost full" target="_blank" rel="noopener" hidden>Open in Pacemaker</a>
           <button id="rcStartBtn" class="btn main primary full" type="button" hidden><svg aria-hidden="true"><use id="rcStartIcon" href="#i-play"/></svg><span id="rcStartLabel">Start timing</span></button>
           <div id="rcCtl" class="wk-ctl" hidden>
-            <button id="rcPause" class="btn" type="button"><svg aria-hidden="true"><use id="rcPauseIcon" href="#i-pause"/></svg><span id="rcPauseLabel">Pause</span></button>
-            <button id="rcSkip" class="btn" type="button"><svg aria-hidden="true"><use href="#i-skip"/></svg><span id="rcSkipLabel">Skip</span></button>
-            <button id="rcMuteBtn" class="btn" type="button"><svg aria-hidden="true"><use id="rcMuteIcon" href="#i-speaker"/></svg><span id="rcMuteLabel">Mute</span></button>
-            <button id="rcFinish" class="btn stop" type="button"><svg aria-hidden="true"><use href="#i-stop"/></svg><span id="rcFinishLabel">Finish</span></button>
+            <button id="rcPause" class="btn big" type="button"><svg aria-hidden="true"><use id="rcPauseIcon" href="#i-pause"/></svg><span id="rcPauseLabel">Pause</span></button>
+            <button id="rcFinish" class="btn big stop" type="button"><svg aria-hidden="true"><use href="#i-stop"/></svg><span id="rcFinishLabel">Finish</span></button>
+            <button id="rcSkip" class="btn minor" type="button"><svg aria-hidden="true"><use href="#i-skip"/></svg><span id="rcSkipLabel">Skip block</span></button>
+            <button id="rcMuteBtn" class="btn minor" type="button"><svg aria-hidden="true"><use id="rcMuteIcon" href="#i-speaker"/></svg><span id="rcMuteLabel">Mute</span></button>
           </div>
           <button id="rcStopBtn" class="btn main stop full" type="button" hidden><svg aria-hidden="true"><use href="#i-stop"/></svg><span id="rcStopLabel">Stop</span></button>
         </div>
@@ -286,7 +288,9 @@
           <svg aria-hidden="true"><use id="statusIcon" href="#i-setup"/></svg>
           <span id="statusLabel" class="st-label">Set up</span>
           <span id="statusSteps" class="st-steps" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span>
+          <span id="statusRight" class="st-right" hidden></span>
         </div>
+        <button id="camMore" class="cam-close cam-more" type="button" aria-label="More: settings, lap times, markers" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
       </div>
       <div id="setupHint" class="hint">
         <svg aria-hidden="true"><use href="#i-markers"/></svg>
@@ -307,6 +311,7 @@
     <footer class="panel" id="panel" hidden>
       <section id="summary" class="summary" aria-label="Session summary" hidden>
         <div class="sum-head"><b id="sumTitle">This session</b><span id="sumMeta"></span></div>
+        <p id="sumSub" class="sum-sub" hidden></p>
         <div class="stats">
           <div class="stat"><div class="k">Best</div><div id="sumBest" class="v c-best"></div></div>
           <div class="stat"><div class="k">Average</div><div id="sumAvg" class="v"></div></div>
@@ -360,7 +365,8 @@
             <div id="wkLeftSub" class="plan-sub"></div>
           </div>
         </div>
-        <div class="plan-next wk-foot"><span>Total <b id="wkTotal"></b></span><span>Laps <b id="wkLaps"></b></span><span id="wkNext" class="wk-next"></span></div>
+        <div class="wk-prog" aria-hidden="true"><i id="wkProg"></i></div>
+        <div class="plan-next wk-foot"><span id="wkNext" class="wk-next"></span><span class="wk-tot">Total <b id="wkTotal"></b></span></div>
       </section>
 
       <div id="lapStrip" class="lap-strip" hidden>
@@ -369,23 +375,26 @@
           <span id="undoLabel">Undo</span>
           <small id="undoSub"></small>
         </button>
-        <button id="editLapBtn" class="undo" type="button" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span><small></small></button>
         <ol id="laps" class="laps" aria-label="Lap times, newest first"></ol>
+        <button id="editLapBtn" class="undo fix" type="button" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg><span>Fix last</span></button>
       </div>
-
-      <button id="sendBtn" class="btn main send full" type="button" hidden><svg aria-hidden="true"><use id="sendIcon" href="#i-send"/></svg><span id="sendLabel">Send to Pacemaker</span></button>
-      <p id="sendNote" class="note" role="status" hidden></p>
 
       <div id="actions" class="actions">
         <button id="startBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use id="startIcon" href="#i-play"/></svg><span id="startLabel">Start timing</span></button>
         <button id="recBtn" class="btn rec" type="button" hidden><svg aria-hidden="true"><use href="#i-dot"/></svg>Record + time</button>
         <button id="settingsBtn" class="btn ghost" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
       </div>
+      <div id="doneRow" class="done-row" hidden>
+        <button id="reviewBtn" class="btn" type="button"><svg aria-hidden="true"><use href="#i-list"/></svg>Review laps</button>
+        <button id="sendBtn" class="btn send" type="button" hidden><svg aria-hidden="true"><use id="sendIcon" href="#i-send"/></svg><span id="sendLabel">Send to Pacemaker</span></button>
+      </div>
+      <p id="sendNote" class="note" role="status" hidden></p>
+      <button id="doneClose" class="wk-textbtn done-close" type="button" hidden>Close camera</button>
       <div id="wkCtl" class="wk-ctl" hidden>
-        <button id="wkPause" class="btn" type="button"><svg aria-hidden="true"><use id="wkPauseIcon" href="#i-pause"/></svg><span id="wkPauseLabel">Pause</span></button>
-        <button id="wkSkip" class="btn" type="button"><svg aria-hidden="true"><use href="#i-skip"/></svg><span id="wkSkipLabel">Skip</span></button>
-        <button id="wkMuteBtn" class="btn" type="button"><svg aria-hidden="true"><use id="wkMuteIcon" href="#i-speaker"/></svg><span id="wkMuteLabel">Mute</span></button>
-        <button id="wkFinish" class="btn stop" type="button"><svg aria-hidden="true"><use href="#i-stop"/></svg><span id="wkFinishLabel">Finish</span></button>
+        <button id="wkPause" class="btn big" type="button"><svg aria-hidden="true"><use id="wkPauseIcon" href="#i-pause"/></svg><span id="wkPauseLabel">Pause</span></button>
+        <button id="wkFinish" class="btn big stop" type="button"><svg aria-hidden="true"><use href="#i-stop"/></svg><span id="wkFinishLabel">Finish</span></button>
+        <button id="wkSkip" class="btn minor" type="button"><svg aria-hidden="true"><use href="#i-skip"/></svg><span id="wkSkipLabel">Skip block</span></button>
+        <button id="wkMuteBtn" class="btn minor" type="button"><svg aria-hidden="true"><use id="wkMuteIcon" href="#i-speaker"/></svg><span id="wkMuteLabel">Mute</span></button>
       </div>
       <button id="markBtn" class="btn mark full" type="button" hidden><svg aria-hidden="true"><use href="#i-plus"/></svg>Mark crossing</button>
     </footer>
@@ -396,16 +405,6 @@
         <header class="sheet-head"><button id="settingsBack" class="back" type="button" aria-label="Back to Ride settings" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="settingsTitle">Settings</h2></header>
         <div class="sheet-body">
           <section id="setRideSlot" class="group" aria-labelledby="gRide" hidden><h3 id="gRide" class="group-h">This ride</h3></section>
-
-          <section id="setLaps" class="group" aria-labelledby="gLaps">
-            <h3 id="gLaps" class="group-h">Laps and markers</h3>
-            <div class="btn-grid">
-              <button id="copyBtn" class="btn ghost" type="button">Copy lap times</button>
-              <button id="clearBtn" class="btn danger" type="button">Clear laps</button>
-              <button id="resetMarkersBtn" class="btn ghost full" type="button">Reset markers</button>
-            </div>
-            <p id="copyNote" class="note" role="status" hidden></p>
-          </section>
 
           <p id="setTag" class="set-tag">Set once. Each ride's choices are on Ride settings.</p>
           <nav id="setIndex" class="set-index" aria-label="Settings groups">
@@ -759,6 +758,23 @@
       </form>
     </dialog>
 
+    <dialog id="camMenu" class="sheet" aria-labelledby="camMenuTitle">
+      <form method="dialog" class="sheet-form">
+        <div class="grab"></div>
+        <header class="sheet-head"><h2 id="camMenuTitle">This ride</h2></header>
+        <div class="sheet-body tight">
+          <div class="card cam-menu">
+            <button type="button" id="menuSettings" class="set-row"><span class="set-ic" aria-hidden="true"><svg><use href="#i-sliders"/></svg></span><span class="lbl"><b>Settings</b><small>Voice, ignore time, video</small></span><svg class="set-chev" aria-hidden="true"><use href="#i-fwd"/></svg></button>
+            <button type="button" id="copyBtn" class="set-row"><span class="set-ic" aria-hidden="true"><svg><use href="#i-list"/></svg></span><span class="lbl"><b>Copy lap times</b><small id="copyNote">To paste in a message</small></span></button>
+            <button type="button" id="markersBtn" class="set-row"><span class="set-ic" aria-hidden="true"><svg><use href="#i-markers"/></svg></span><span class="lbl"><b id="markersLabel">Move the line markers</b><small id="markersSub">Show the rings to drag them</small></span></button>
+            <button type="button" id="resetMarkersBtn" class="set-row"><span class="set-ic" aria-hidden="true"><svg><use href="#i-setup"/></svg></span><span class="lbl"><b>Reset markers</b><small>Back to the middle of the picture</small></span></button>
+            <button type="button" id="clearBtn" class="set-row danger"><span class="set-ic" aria-hidden="true"><svg><use href="#i-x"/></svg></span><span class="lbl"><b id="clearLabel">Clear laps</b><small>They stay in Sessions</small></span></button>
+          </div>
+        </div>
+        <footer class="sheet-foot"><button id="menuClose" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-cam-off"/></svg>Close camera</button></footer>
+      </form>
+    </dialog>
+
     <dialog id="lapEdit" class="sheet" aria-labelledby="lapEditTitle">
       <form method="dialog" class="sheet-form">
         <div class="grab"></div>
@@ -771,10 +787,11 @@
           </div>
           <p id="lapEditWas" class="sheet-intro"></p>
         </div>
-        <footer class="sheet-foot"><button id="lapEditSave" class="btn main primary full" type="button">Save</button></footer>
+        <footer class="sheet-foot stacked"><button id="lapEditSave" class="btn main primary full" type="button">Save</button>
+          <button id="lapEditUndo" class="wk-textbtn danger-text" type="button" hidden>Remove this lap</button></footer>
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=79"></script>
+  <script type="module" src="js/app.js?v=80"></script>
 </body>
 </html>

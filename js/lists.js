@@ -228,9 +228,10 @@ export async function sendToPacemaker(s, btn, note, after = () => {}) {
 }
 /** Back to "Send to Pacemaker" when a new session finishes. */
 export function resetSendBtn() {
-  els.sendBtn.className = 'btn main send full';
+  els.sendBtn.className = 'btn send';
   setSendBtn(els.sendBtn, 'idle', 'Send to Pacemaker');
   setNote(els.sendNote, SEND_NOTE_IDLE);
+  els.sendNote.hidden = true; // the after-ride sheet stays short; the note comes with a send
 }
 
 function openPacemaker(answer) {
