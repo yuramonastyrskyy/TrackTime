@@ -718,18 +718,17 @@ function renderModeSwitch() {
     b.setAttribute('aria-pressed', String(on));
   }
 }
-/**
- * The switch sits in the title row of the Workouts page, and of the Remote
- * page in Remote mode (people change mode once a session at most).
- */
+/** The switch sits in the top row of whichever page is showing (no floating over titles). */
 function placeModeSwitch() {
-  const page = [pg.home, $('remotePage')].find((p) => !p.hidden);
-  const host = page?.querySelector('.page-head');
+  const set = els.settings;
+  const page = set.open && set.classList.contains('page') && !set.classList.contains('over-cam')
+    ? set : [pg.home, $('sessPage'), $('ridersPage'), $('remotePage')].find((p) => !p.hidden);
+  const host = page?.querySelector('.page-head, .sheet-head');
   if (host && modeSwitch.parentElement !== host) host.append(modeSwitch);
 }
 {
   const mo = new MutationObserver(placeModeSwitch);
-  for (const el of [pg.home, $('remotePage')]) mo.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+  for (const el of [pg.home, $('sessPage'), $('ridersPage'), $('remotePage'), els.settings]) mo.observe(el, { attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
 }
 modeSwitch.addEventListener('click', (e) => {
   const b = e.target.closest('[data-mode]');

@@ -1061,9 +1061,14 @@ html.native-cam .tt video { display: none; }
 .tt .page-head { display: flex; align-items: flex-start; gap: 12px; }
 .tt .page-head > div:not(.logo):not(.mode-switch) { flex: 1; min-width: 0; }
 .tt .brand.page-head { align-items: center; }
-.tt .mode-switch { display: none; flex: none; padding: 4px; gap: 2px; border-radius: 999px; background: var(--tt-surface-1); box-shadow: inset 0 0 0 1px var(--tt-border); margin-top: 4px; }
-.tt #home .page-head .mode-switch, .tt #remotePage .page-head .mode-switch { display: flex; }
-.tt .mode-switch button { min-height: max(44px, calc(36px / var(--tt-ui-scale))); padding: 0 16px; border: 0; border-radius: 999px; background: transparent; color: var(--tt-text-2); font: 700 16px var(--tt-font); }
+.tt .mode-switch { display: none; flex: none; padding: 3px; gap: 2px; border-radius: 999px; background: var(--tt-surface-2); box-shadow: inset 0 0 0 1px var(--tt-surface-3); margin-top: 4px; }
+.tt .brand .mode-switch, .tt .sheet-head .mode-switch { margin-top: 0; }
+.tt .sheet-head .mode-switch { margin-left: auto; }
+body.tabs-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { display: flex; }
+.tt dialog.sheet:not(.page) .mode-switch, .tt dialog.sheet.over-cam .mode-switch { display: none; }
+.tt .mode-switch button { display: grid; place-items: center; width: 46px; height: 38px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--tt-text-2); }
+.tt .mode-switch button svg { width: 20px; height: 20px; }
+.tt .mode-switch button[data-mode="track"] svg { width: 12px; height: 12px; color: var(--tt-red); }
 .tt .mode-switch button.on { background: var(--tt-text); color: var(--tt-on-light); }
 
 /* Developer options (Settings › Developer): engineering text and test
