@@ -5,20 +5,21 @@
 import { store, sessionFiles, formatBytes, shareOrDownload } from './recorder.js';
 import { formatLap } from './detector.js';
 import { unsureLeaders } from './riders.js';
-import { leaderOf, picture } from './ridersView.js';
+import { leaderOf } from './ridersView.js';
+import { picture, sessionRiders, riderList } from './riderEditor.js';
 import { sessionStats, lapBand, lapGroups, matchRecording, loneRecordings, videoAt, groupSessions } from './history.js';
 import {
-  textP, warnP, emptyState, pill, deleteButton, fileButton, sendToPacemaker, setNote, changedSinceSent, formatDuration,
+  textP, warnP, emptyState, pill, fileButton, sendToPacemaker, setNote, changedSinceSent, formatDuration,
   openRecordingsFromSessions,
 } from './lists.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const els = Object.fromEntries([
-  'sessPage', 'sessFilters', 'sessListPage', 'sessRecBtn',
-  'reviewPage', 'rvBack', 'rvTitle', 'rvSub', 'rvStats', 'rvChartBox', 'rvChart', 'rvChartNote', 'rvWarn', 'rvTabs', 'rvRidersTabBtn', 'rvVideoTabBtn',
-  'rvLaps', 'rvHint', 'rvLapList', 'rvRiders', 'rvRidersText', 'rvLeaders', 'rvRidersBtn', 'rvRidersSave', 'rvVideo', 'rvVideoText', 'rvVideoFiles',
-  'rvSend', 'rvMore', 'rvNote', 'rvMoreRow', 'rvOpenPm', 'rvDelete',
+  'sessPage', 'sessFilters', 'sessListPage', 'sessRecBtn', 'sessRecLabel',
+  'reviewPage', 'rvBack', 'rvTitle', 'rvSub', 'rvStats', 'rvChartBox', 'rvChart', 'rvChartNote', 'rvWarn', 'rvCheck', 'rvCheckTitle', 'rvCheckSub', 'rvTabs', 'rvRidersTabBtn', 'rvVideoTabBtn',
+  'rvLaps', 'rvHint', 'rvLapList', 'rvRiders', 'rvRidersText', 'rvRiderList', 'rvRidersSave', 'rvVideo', 'rvVideoText', 'rvVideoFiles',
+  'rvSend', 'rvMore', 'rvNote', 'rvMoreRow', 'rvOpenPm', 'rvDelVideo', 'rvDelete',
   'lapView', 'lvPrev', 'lvNext', 'lvSub', 'lvTime', 'lvDelta', 'lvPfBtn', 'lvPf', 'lvPfNone', 'lvVidHead', 'lvVidBox', 'lvVideo', 'lvVidTools',
   'lvBack1', 'lvReplay', 'lvSlow', 'lvFwd1', 'lvVidNote', 'lvWhoHead', 'lvWho',
 ].map((id) => [id, $(id)]));
@@ -40,12 +41,13 @@ const nameOf = (s) => s.workout?.def?.name || s.plan?.name || 'Free riding';
  * ctx from app.js: arm(btn, onArm, onDisarm); decimals(); sessionId() the
  * session being timed; lastSession(); forgetLastSession(id);
  * ridersWaiting(s); livePictures(s) Map or null; openFinish(s, key, pics);
- * openRiders(s, key?) (key: open on that lap); riderBook() as JSON; recordingId() the recording running
+ * openRiders(s, key?, rider?) (open on that lap or rider); book() the RiderBook; riderBook() as JSON; recordingId() the recording running
  * now; showPage(name) 'sessions' | 'review' shows that page.
  */
 let ctx = null;
 let filter = 'all';
 let all = { list: [], recs: [], pics: new Map() };
+const riderState = { showAll: false }; // the review's rider list also shows riders seen in passing
 
 export function initSessions(c) {
   ctx = c;
@@ -59,8 +61,24 @@ export function initSessions(c) {
   els.sessRecBtn.addEventListener('click', () => openRecordingsFromSessions());
   els.rvBack.addEventListener('click', () => { closeReview(); openSessions(); });
   els.rvTabs.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) showReviewTab(b.dataset.t); });
-  els.rvRidersBtn.addEventListener('click', () => { if (review?.s.riders) ctx.openRiders(review.s); });
-  els.rvLeaders.addEventListener('click', () => { if (review?.s.riders) ctx.openRiders(review.s); });
+  els.rvCheck.addEventListener('click', () => {
+    if (!review?.s.riders) return;
+    const d = sessionRiders(review.s, ctx.book());
+    const who = d.guesses[0] || d.unnamed[0];
+    if (d.lapsToCheck.length) ctx.openRiders(review.s, d.lapsToCheck[0]);
+    else if (who) ctx.openRiders(review.s, null, who.id);
+  });
+  els.rvDelVideo.addEventListener('click', () => {
+    const del = els.rvDelVideo, rec = review?.rec;
+    const second = ctx.arm(del, () => { del.classList.add('armed'); del.textContent = 'Tap again to delete the video'; },
+      () => { del.classList.remove('armed'); del.textContent = 'Delete the video'; });
+    if (!second || !rec) return;
+    store.deleteSession(rec.id).then(() => {
+      all.recs = all.recs.filter((r) => r !== rec);
+      if (review?.rec === rec) review.rec = null;
+      renderReview(); renderVideoTab();
+    }).catch((e) => setNote(els.rvNote, `Delete failed (${e?.message || e})`, 'err'));
+  });
   els.rvRidersSave.addEventListener('click', () => { if (review?.s.riders) saveRiderData(review.s); });
   els.rvSend.addEventListener('click', () => { if (review) sendToPacemaker(review.s, els.rvSend, els.rvNote, () => renderReview()); });
   els.rvMore.addEventListener('click', () => {
@@ -101,6 +119,8 @@ export async function openSessions() {
   const pics = new Map();
   for (const k of keys) pics.set(k[0], (pics.get(k[0]) || 0) + 1);
   all = { list, recs, pics };
+  const bytes = recs.filter((r) => r.where !== 'phone').reduce((n, r) => n + r.parts.reduce((m, p) => m + (p.bytes || 0), 0), 0);
+  els.sessRecLabel.textContent = recs.length ? `Video files · ${recs.length} ${recs.length === 1 ? 'recording' : 'recordings'}${bytes ? `, ${formatBytes(bytes)}` : ''} · save or delete` : 'Video files: save or delete';
   renderList();
 }
 
@@ -180,14 +200,14 @@ function sessionCard(s) {
   b.append(top, bars(s));
   const chips = h('span', 'pills');
   if (active) chips.append(pill('● Timing now', 'live'));
-  if (rec) chips.append(pill(rec.where === 'phone' ? '▶ Video on phone' : `▶ Video · ${rec.parts.length} ${rec.parts.length === 1 ? 'part' : 'parts'}`, 'vid'));
+  if (rec) chips.append(pill(rec.where === 'phone' ? '▶ Video on phone' : `▶ Video · ${rec.parts.length} ${rec.parts.length === 1 ? 'part' : 'parts'}`));
   const n = all.pics.get(s.id);
   if (n) chips.append(pill(`${n} photo-finish`));
   const unsure = unsureLeaders(s.riders, [0, ...s.laps.map((l) => l.lap)]);
   if (unsure) chips.append(pill(`${unsure} ${unsure === 1 ? 'rider' : 'riders'} to check`, 'warn'));
-  if (s.sentAt) chips.append(changedSinceSent(s) ? pill('Changed since sent') : pill('✓ Sent', 'ok'));
-  else if (s.laps.length && !active) chips.append(pill('Not sent'));
-  if (chips.childElementCount) b.append(chips);
+  if (s.sentAt) chips.append(changedSinceSent(s) ? pill('Changed since sent', 'warn') : pill('✓ Sent'));
+  else if (s.laps.length && !active) chips.append(pill('Not sent', 'warn'));
+  if (chips.childElementCount) { chips.classList.add('calm'); b.append(chips); }
   if (!s.endedAt && !active) b.append(warnP('Stopped unexpectedly. The laps up to then are here.'));
   b.setAttribute('aria-label', `${when(startOf(s))}, ${nameOf(s)}, ${st.count} laps${st.bestMs !== null ? `, best ${formatLap(st.bestMs, dec)}` : ''}. Open the review.`);
   b.addEventListener('click', () => { if (!active) openReview(s); });
@@ -233,6 +253,7 @@ async function openReview(s) {
   renderVideoTab();
 }
 function closeReview() {
+  freeThumbs();
   review = null;
   if (els.lapView.open) els.lapView.close();
 }
@@ -274,13 +295,27 @@ function renderReview() {
   els.rvWarn.hidden = !!s.endedAt || s.id === ctx.sessionId();
   if (!els.rvWarn.hidden) els.rvWarn.replaceChildren(...warnP('Stopped unexpectedly. The laps up to then are here.').childNodes);
 
+  // Riders still to check: one banner above the tabs.
+  const waiting = ctx.ridersWaiting(s);
+  const d = s.riders ? sessionRiders(s, ctx.book()) : null;
+  const names = d ? [...d.guesses, ...d.unnamed] : [];
+  els.rvCheck.hidden = !d || (!d.lapsToCheck.length && !names.length);
+  if (!els.rvCheck.hidden) {
+    const L = d.lapsToCheck.length, N = names.length;
+    els.rvCheckTitle.textContent = [L ? `${L} ${L === 1 ? 'lap' : 'laps'} to check` : '', N ? `${N} ${N === 1 ? 'rider needs' : 'riders need'} a name` : ''].filter(Boolean).join(' · ');
+    els.rvCheckSub.textContent = L ? `Who led ${d.lapsToCheck.slice(0, 4).map((k) => (k === 0 ? 'the start' : `lap ${k}`)).join(', ')}${L > 4 ? '…' : ''} is a guess`
+      : names.slice(0, 4).map((r) => r.name).join(', ') + (N > 4 ? '…' : '');
+  }
+
   // Laps, in their workout blocks.
-  const unsure = unsureLeaders(s.riders, keys);
-  els.rvRidersTabBtn.textContent = unsure ? `Riders · ${unsure} ?` : 'Riders';
+  els.rvRidersTabBtn.hidden = !s.riders && !waiting;
+  if (els.rvRidersTabBtn.hidden && !els.rvRiders.hidden) showReviewTab('laps');
+  els.rvRidersTabBtn.textContent = d ? `Riders (${d.main.length})` : 'Riders';
   els.rvVideoTabBtn.textContent = rec ? 'Video ▶' : 'Video';
   const n = keys.filter((k) => pics.has(k)).length;
   els.rvHint.textContent = n ? `Tap a lap for its photo-finish${rec && rec.where !== 'phone' ? ', the video' : ''} and who led it.`
     : 'Tap a lap to see it. No photo-finish pictures were saved with this session.';
+  freeThumbs();
   const rows = [lapRow(s, 0, null, pics, rec)];
   for (const g of lapGroups(s)) {
     if (g.label) rows.push(h('h3', `rv-block${g.rest ? ' rest' : ''}`, g.label));
@@ -288,25 +323,15 @@ function renderReview() {
   }
   els.rvLapList.replaceChildren(...rows);
 
-  // Riders tab.
-  const waiting = ctx.ridersWaiting(s);
-  els.rvRidersText.textContent = s.riders
-    ? `Who crossed first in each lap. ${unsure ? `${unsure} ${unsure === 1 ? 'guess needs' : 'guesses need'} a look.` : 'All checked.'} Fixes go with Send to Pacemaker.`
-    : waiting ? 'Looking at the riders…' : 'No riders for this session. The TrackTime Android app recognises riders while it times.';
-  els.rvRidersBtn.hidden = !s.riders && !waiting;
-  els.rvRidersBtn.disabled = !s.riders;
-  els.rvRidersBtn.textContent = !s.riders ? 'Looking at the riders…' : unsure ? `Check riders (${unsure} ?)` : 'Riders';
-  els.rvRidersBtn.classList.toggle('send', unsure > 0);
+  // Riders tab: the session's riders; each opens the rider editor. Who led each lap is in the Laps tab.
+  els.rvRidersText.textContent = d ? 'Everyone the app saw in this session. Tap a rider to name them, join them with someone, or fix their pictures. Fixes go with Send to Pacemaker.'
+    : waiting ? 'Looking at the riders…' : '';
   els.rvRidersSave.hidden = !s.riders;
-  els.rvLeaders.replaceChildren(...s.laps.map((l) => leaderOf(s, l.lap)).filter((x) => x && x.thumb).map((x) => {
-    const img = document.createElement('img');
-    img.src = x.thumb; img.alt = x.name;
-    if (!x.sure) img.className = 'unsure';
-    return img;
-  }));
+  els.rvRiderList.replaceChildren(...(d ? riderList(d, (id) => ctx.openRiders(s, null, id), riderState, () => renderReview()) : []));
 
   // Send and more.
   els.rvOpenPm.hidden = !s.sent?.web;
+  els.rvDelVideo.hidden = !rec || rec.where === 'phone';
   if (s.sent?.web) els.rvOpenPm.href = s.sent.web;
   els.rvSend.hidden = !s.laps.length;
   const changed = changedSinceSent(s);
@@ -320,8 +345,15 @@ function renderReview() {
 
 function deltaText(l) {
   if (!l?.tgt) return null;
-  const d = (l.ms - l.tgt) / 1000;
-  return `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d).toFixed(1)}`;
+  const d = Math.round((l.ms - l.tgt) / 100) / 10; // to the tenth shown: no "−0.0"
+  return d === 0 ? '0.0' : `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}`;
+}
+
+// Small photo-finish pictures in the lap rows (object URLs, freed on redraw).
+let thumbUrls = [];
+function freeThumbs() {
+  for (const u of thumbUrls) URL.revokeObjectURL(u);
+  thumbUrls = [];
 }
 
 function lapRow(s, k, lap, pics, rec, bestMs = null) {
@@ -339,7 +371,14 @@ function lapRow(s, k, lap, pics, rec, bestMs = null) {
     if (!lead.sure) { who.classList.add('unsure'); who.append(h('em', null, '?')); }
   }
   const ic = h('span', 'ic');
-  if (pics.has(k)) ic.append(h('i', 'pf', ''));
+  const f = pics.get(k);
+  if (f?.blob) {
+    const u = URL.createObjectURL(f.blob);
+    thumbUrls.push(u);
+    const img = h('img', 'pf');
+    img.src = u; img.alt = ''; img.loading = 'lazy';
+    ic.append(img);
+  }
   if (rec && videoAt(rec, k)) ic.append(h('i', 'vd', ''));
   b.append(who, ic);
   b.setAttribute('aria-label', `${k === 0 ? 'Start' : `Lap ${k}, ${lap ? formatLap(lap.ms, dec) : ''}`}${lead ? `, first ${lead.name}${lead.sure ? '' : ' (unsure)'}` : ''}. Open it.`);
@@ -362,7 +401,7 @@ async function renderVideoTab() {
     els.rvVideoFiles.replaceChildren();
     return;
   }
-  els.rvVideoText.textContent = `${rec.parts.length} ${rec.parts.length === 1 ? 'part' : 'parts'} · ${formatDuration(lastMs)}. Tap a lap to watch its crossing, or save the files.`;
+  els.rvVideoText.textContent = `${rec.parts.length} ${rec.parts.length === 1 ? 'part' : 'parts'} · ${formatDuration(lastMs)}. Tap a lap to watch its crossing, or save the files. Delete the video is under ⋯.`;
   els.rvVideoFiles.replaceChildren(textP('Loading…', 'meta'));
   const files = await sessionFiles(rec).catch(() => []);
   if (review?.s !== s) return;
@@ -373,15 +412,6 @@ async function renderVideoTab() {
   }
   const logs = files.filter((f) => !f.type.startsWith('video/') && !f.name.includes('-finish-'));
   if (logs.length) out.push(fileButton('Save log, events and setup photo', formatBytes(logs.reduce((n, f) => n + f.size, 0)), logs));
-  out.push(deleteButton('Delete the video', async (del) => {
-    del.disabled = true;
-    try {
-      await store.deleteSession(rec.id);
-      all.recs = all.recs.filter((r) => r !== rec);
-      review.rec = null;
-      renderReview(); renderVideoTab();
-    } catch (e) { del.textContent = `Delete failed (${e?.message || e})`; del.disabled = false; }
-  }));
   els.rvVideoFiles.replaceChildren(...out);
 }
 

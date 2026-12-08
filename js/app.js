@@ -2643,6 +2643,8 @@ function syncRiders(s) {
 
 const ridersView = new RidersView({
   sync: syncRiders,
+  arm,
+  savedSessions: () => store.listTimings(),
   book: () => riderBook,
   decimals: () => settings.decimals,
   changed: (s) => {
@@ -2902,7 +2904,8 @@ initSessions({
   ridersWaiting: (s) => riderWaiting && s === lastSession,
   livePictures: (s) => (s === lastSession && !session && finishes.size ? finishes : null),
   openFinish: openSavedFinish,
-  openRiders: (s, key) => ridersView.open(s, key),
+  openRiders: (s, key, rider) => ridersView.open(s, key, rider),
+  book: () => riderBook,
   syncRiders,
   riderBook: () => bookToJSON(riderBook),
   showPage: (name) => showTab(name === 'review' ? 'review' : 'sessions', { quiet: true }),

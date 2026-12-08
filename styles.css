@@ -1183,3 +1183,23 @@ html.native-cam .tt video { display: none; }
   .tt .status.st-stopped .st-right { display: none; }
   .tt.ride-done #sumMeta { display: inline; }
 }
+/* Session review + one rider editor (js/riderEditor.js) */
+.tt .rv-check { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; text-align: left; color: var(--tt-text); font: inherit; border: 0; box-shadow: inset 0 0 0 1.5px var(--tt-amber); }
+.tt .rv-check .txt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.tt .rv-check b { font-size: 16px; }
+.tt .rv-check small { font-size: 13px; color: var(--tt-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt .rv-check .go { font-weight: 800; color: var(--tt-amber); flex: none; }
+.tt .rv-row .ic { align-items: center; }
+.tt .rv-row .ic img.pf { display: block; width: 44px; height: 24px; object-fit: cover; border-radius: 4px; background: var(--tt-surface-2); }
+.tt .rv-row .ic .vd { background: var(--tt-text-2); }
+.tt .pills.calm .pill, .tt .rb-txt .pill { text-transform: none; letter-spacing: 0; font-weight: 700; font-size: 13px; }
+.tt .rremove { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--tt-border); }
+.tt .rremove > .btn.sm { align-self: flex-start; }
+.tt .btn.ract.danger.armed { background: var(--tt-red-fill); color: #fff; border-color: transparent; }
+.tt .rtop > .note { margin: 0; flex: 1; font-size: 14px; }
+.tt .rsearch { margin-top: 2px; }
+.tt .rsec { display: flex; flex-direction: column; gap: 6px; }
+.tt .rsec[hidden], .tt .rchip[hidden] { display: none; }
+.tt .look.one .look-open { padding-right: 14px; }
+.tt .rb-forget { align-self: center; margin: 18px auto 0; display: block; }
+.tt #rvMoreRow .danger-text { margin-left: auto; }
