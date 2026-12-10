@@ -9,6 +9,10 @@
 // "N<seconds>": the lap ignore time, so the board's radio can nap after each
 // time ("!B60N14"; older firmware reads just the brightness). We always send
 // the whole time; the firmware trims it to "3.8" itself (SHORT_TIME).
+//
+// Every write waits for the board's reply, and onSent({text, ms}) gets the
+// round trip: how long the Bluetooth link took (fast link ~20-60 ms, napping
+// link ~0.5-1.2 s). The board shows the text as soon as it arrives.
 
 export const BOARD_SERVICE = '7a1e0001-5c2b-4d8e-9f00-7472616b7469';
 export const BOARD_TEXT = '7a1e0002-5c2b-4d8e-9f00-7472616b7469';
@@ -23,8 +27,9 @@ export const nativeBoard = (w = globalThis) => {
 export const boardSupported = () => !!(nativeBoard() || (typeof navigator !== 'undefined' && navigator.bluetooth));
 
 export class LapBoard {
-  constructor({ onState } = {}) {
+  constructor({ onState, onSent } = {}) {
     this.onState = onState;
+    this.onSent = onSent;
     this.device = null;
     this.char = null;
     this.state = 'off';        // off | connecting | on | lost
@@ -45,6 +50,7 @@ export class LapBoard {
         this.emit(st.detail || '');
         if (st.state === 'on' && was !== 'on') this.resend();
       };
+      globalThis.__ttBoardSent = (r) => this.onSent?.(r);
       try { const st = JSON.parse(this.native.state()); this.state = st.state; this.nativeName = st.name || ''; } catch { /* keep off */ }
     }
   }
@@ -152,8 +158,12 @@ export class LapBoard {
     this.busy = true;
     try {
       const data = enc.encode(text);
-      if (this.char.writeValueWithoutResponse) await this.char.writeValueWithoutResponse(data);
+      const t0 = performance.now();
+      // With the board's reply, so the round trip can be measured (the board
+      // shows the text when it arrives; the reply only holds back the next write).
+      if (this.char.writeValueWithResponse) await this.char.writeValueWithResponse(data);
       else await this.char.writeValue(data);
+      this.onSent?.({ text, ms: Math.round(performance.now() - t0) });
     } catch (e) {
       this.emit(`Send failed: ${e?.message || e}`);
     } finally {

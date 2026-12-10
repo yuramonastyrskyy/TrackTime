@@ -56,7 +56,9 @@ const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|
 // ignores the line for 14 s by default), so the board asks the phone for a slow
 // link (one check-in every ~0.5 s) right after a time, and switches back to the
 // normal fast link WAKE_EARLY_S before the window ends, so the next time shows
-// without delay. Switching takes a few seconds, hence the early wake.
+// without delay. Switching takes a few seconds, hence the early wake. If the
+// link is still slow after that, the board keeps asking every 2 s (gapEvent
+// tracks the interval the phone actually set; the Serial Monitor prints it).
 // While waiting for TrackTime: "find me" once a second.
 // Set QUIET_RADIO false to go back to the fast default schedule.
 const bool QUIET_RADIO = true;
@@ -198,12 +200,24 @@ esp_bd_addr_t peer;
 BLEServer *bleServer = nullptr;
 volatile bool napWanted = false;   // a lap time just arrived
 bool napping = false;              // slow link requested
+volatile uint16_t linkMs = 0;      // the link's interval now (ms), 0 = not reported yet
+volatile bool linkChanged = false;
+uint32_t fastAskMs = 0;            // when the fast link was last asked for
 
 // Connection interval in units of 1.25 ms, link timeout in units of 10 ms.
 void slowLink() { bleServer->updateConnParams(peer, 400, 480, 0, 600); }   // 0.5-0.6 s
-void fastLink() { bleServer->updateConnParams(peer, 12, 24, 0, 400); }     // 15-30 ms
+void fastLink() { bleServer->updateConnParams(peer, 12, 24, 0, 400); fastAskMs = millis(); }   // 15-30 ms
+
+// The phone reports every change of the link's interval here.
+void gapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+  if (event == ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT && param->update_conn_params.status == ESP_BT_STATUS_SUCCESS) {
+    linkMs = param->update_conn_params.conn_int * 5 / 4;
+    linkChanged = true;
+  }
+}
 
 void napStep() {
+  if (linkChanged) { linkChanged = false; Serial.printf("link interval %u ms%s\n", linkMs, napping ? " (napping)" : ""); }
   if (!QUIET_RADIO || !connected || !bleServer) return;
   if (napWanted) {
     napWanted = false;
@@ -212,12 +226,18 @@ void napStep() {
   if (napping && millis() - lastTextMs > (NAP_S - WAKE_EARLY_S) * 1000) {
     napping = false; fastLink();
   }
+  // Awake but the link is still slow (the phone ignored or lost the request):
+  // ask again, so the next lap time is not held back by up to half a second.
+  if (!napping && linkMs > 50 && millis() - fastAskMs > 2000) {
+    Serial.printf("link still %u ms: asking for the fast link again\n", linkMs);
+    fastLink();
+  }
 }
 
 class ServerCb : public BLEServerCallbacks {
   void onConnect(BLEServer *s, esp_ble_gatts_cb_param_t *param) override {
     memcpy(peer, param->connect.remote_bda, sizeof(esp_bd_addr_t));
-    bleServer = s; napping = false; napWanted = false;
+    bleServer = s; napping = false; napWanted = false; linkMs = 0;
     connected = true; dirty = true; linkChangeMs = millis();
   }
   void onDisconnect(BLEServer *s) override {
@@ -265,6 +285,7 @@ void setup() {
   panel->setBrightness8(DEFAULT_BRIGHTNESS);
 
   BLEDevice::init(BOARD_NAME);
+  BLEDevice::setCustomGapHandler(gapEvent);
   BLEServer *server = BLEDevice::createServer();
   server->setCallbacks(new ServerCb());
   BLEService *svc = server->createService(SERVICE_UUID);

@@ -184,7 +184,26 @@ function renderLink(s) {
   els.linkStatusText.textContent = text;
 }
 // ---------- LED time board (Bluetooth) ----------
-const board = new LapBoard({ onState: renderBoard });
+const board = new LapBoard({ onState: renderBoard, onSent: boardSent });
+// How long the latest lap time took to get to the board: the detector's wait
+// (the team check, from the crossing frame to the frame that confirmed it)
+// and the Bluetooth round trip of its write. Shown under Time board and kept
+// in a recording's log, to see where the delay riders notice comes from.
+let boardLap = null;        // { lap, text, detectMs, linkMs }
+let boardSlowLink = 0;      // slowest round trip of a lap time since connecting
+function boardSent({ text, ms }) {
+  if (!boardLap || boardLap.linkMs !== null || text !== boardLap.text) return;
+  boardLap.linkMs = ms;
+  boardSlowLink = Math.max(boardSlowLink, ms);
+  recorder?.log('board', { lap: boardLap.lap, detectMs: boardLap.detectMs, linkMs: ms });
+  board.emit();
+}
+function boardDelayText() {
+  if (!boardLap) return '';
+  const s = (ms) => `${(ms / 1000).toFixed(2)} s`;
+  return ` Lap ${boardLap.lap}: team check ${s(boardLap.detectMs)}, Bluetooth ${boardLap.linkMs === null ? '…' : s(boardLap.linkMs)}`
+    + (boardSlowLink > boardLap.linkMs ? ` (slowest ${s(boardSlowLink)})` : '') + '.';
+}
 // Message: colour|time|line, e.g. "g|23.8|b". With a Pacemaker plan the time
 // takes the lap's band colour (else 'a', amber) and a bar on the right shows
 // where the current block rides: red (below red / corridor), blue, yellow (above blue).
@@ -214,7 +233,8 @@ function renderBoard(s) {
   els.boardStatus.hidden = s.state === 'off' && !s.detail;
   els.boardStatus.classList.toggle('ok', s.state === 'on');
   const name = s.name || 'board';
-  els.boardStatusText.textContent = s.state === 'on' ? `Connected to ${name}. Showing ${s.text}.`
+  if (s.state !== 'on') boardSlowLink = 0;
+  els.boardStatusText.textContent = s.state === 'on' ? `Connected to ${name}. Showing ${s.text}.${boardDelayText()}`
     : s.state === 'connecting' ? `Connecting to ${name}…`
     : s.state === 'lost' ? `Lost ${name}. ${s.detail || 'Reconnecting…'}`
     : s.detail || '';
@@ -1673,7 +1693,10 @@ function onCrossing(t) {
   if (r.type === 'start' || r.type === 'lap') {
     const at = frameEpoch(t);
     lapLink.sendCrossing(at, r.type === 'start' ? 0 : r.lap);
+    const shownBefore = board.last;
     boardShowLast();
+    // The same text as before is not sent again (nothing to time then).
+    if (r.type === 'lap') boardLap = board.last === shownBefore ? null : { lap: r.lap, text: board.last, detectMs: Math.round(lastFrameT - t), linkMs: null };
     if (session) {
       if (r.type === 'start') sessionStart(session, at); else sessionLap(session, r.lap, r.ms, at);
       persistSession();
