@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PRESETS_KEY, loadBook, saveBook, seedBook, createPreset, overwritePreset, renamePreset, duplicatePreset,
-  deletePreset, selectPreset, sessionCopy, isChanged, getPreset, selectedPreset, uniqueName,
+  deletePreset, selectPreset, movePreset, sessionCopy, isChanged, getPreset, selectedPreset, uniqueName,
 } from '../js/presets.js';
 import { warmupPreset } from '../js/workout.js';
 
@@ -116,6 +116,37 @@ test('rename, duplicate, delete and select', () => {
   assert.match(selectPreset(book, 'nope').error, /no longer saved/);
 });
 
+test('the Workouts page keeps the pick: add and duplicate with select false', () => {
+  let book = seedBook(); // Warm-up picked
+  book = ok(createPreset(book, sprint, { id: 'w1', select: false })).book;
+  assert.equal(book.selectedId, 'warmup');
+  book = ok(duplicatePreset(book, 'w1', 'w2', { select: false })).book;
+  assert.equal(book.selectedId, 'warmup');
+  assert.deepEqual(book.presets.map((p) => p.id), ['warmup', 'w1', 'w2']);
+  // With nothing picked, the new one is picked (as loading the list would do).
+  book = ok(deletePreset(ok(deletePreset(ok(deletePreset(book, 'warmup')).book, 'w1')).book, 'w2')).book;
+  assert.equal(book.selectedId, null);
+  book = ok(createPreset(book, sprint, { id: 'w3', select: false })).book;
+  assert.equal(book.selectedId, 'w3');
+});
+
+test('move up and down, stopping at the ends; the pick stays', () => {
+  let book = ok(createPreset(seedBook(), sprint, { id: 'w1' })).book;
+  book = ok(createPreset(book, { ...sprint, name: 'Long' }, { id: 'w2' })).book;
+  const order = (b) => b.presets.map((p) => p.id);
+  book = ok(movePreset(book, 'w2', -1)).book;
+  assert.deepEqual(order(book), ['warmup', 'w2', 'w1']);
+  book = ok(movePreset(book, 'w2', -1)).book;
+  assert.deepEqual(order(book), ['w2', 'warmup', 'w1']);
+  book = ok(movePreset(book, 'w2', -1)).book; // already first
+  assert.deepEqual(order(book), ['w2', 'warmup', 'w1']);
+  book = ok(movePreset(book, 'warmup', 1)).book;
+  assert.deepEqual(order(book), ['w2', 'w1', 'warmup']);
+  assert.equal(book.selectedId, 'w2');
+  assert.match(movePreset(book, 'nope', 1).error, /no longer saved/);
+  assert.match(movePreset({ ...book, readOnly: true }, 'w1', 1).error, /newer TrackTime/);
+});
+
 test('every change leaves the old book as it was', () => {
   const book = seedBook();
   const before = JSON.stringify(book);
@@ -123,6 +154,8 @@ test('every change leaves the old book as it was', () => {
   duplicatePreset(book, 'warmup');
   renamePreset(book, 'warmup', 'Other');
   deletePreset(book, 'warmup');
+  movePreset(createPreset(book, sprint).book, 'warmup', 1);
+  movePreset(book, 'warmup', 1);
   overwritePreset(book, 'warmup', { ...warmupPreset(), name: 'Changed' });
   assert.equal(JSON.stringify(book), before);
 });

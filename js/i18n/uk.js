@@ -92,6 +92,9 @@ export default {
   'Next ride': 'Наступний заїзд',
   'Change ›': 'Змінити ›',
   'Pick what to ride, then TrackTime.': 'Виберіть, що їхати, і натисніть TrackTime.',
+  'Add, change and sort your workouts. You pick one in Group ride.': 'Додавайте, змінюйте й упорядковуйте тренування. Вибрати тренування можна в Груповій їзді.',
+  'Your workouts': 'Ваші тренування',
+  'No saved workouts yet. Tap New workout to build one.': 'Збережених тренувань ще немає. Натисніть «Нове тренування», щоб створити.',
   'Pick a workout for the camera phone.': 'Виберіть тренування для телефона-камери.',
   'TrackTime: set up the camera': 'TrackTime: налаштувати камеру',
   'TrackTime: set up the camera for {}': 'TrackTime: налаштувати камеру для «{}»',
@@ -448,6 +451,7 @@ export default {
   'More settings': 'Більше налаштувань',
   'Ride with these numbers': 'Їхати з цими цифрами',
   'Save as a new workout': 'Зберегти як нове тренування',
+  'Delete this workout': 'Видалити це тренування',
   'Change it after Stop.': 'Змініть після «Стоп».',
 
   // ----- Settings (index.html, js/app.js "settings") -----
@@ -883,6 +887,9 @@ export default {
   'Rename': 'Перейменувати',
   'Duplicate': 'Дублювати',
   'Delete': 'Видалити',
+  'Move up': 'Вище',
+  'Move down': 'Нижче',
+  'Deleted: {}': 'Видалено: {}',
   'More for {}': 'Ще для «{}»',
   'Save as a workout': 'Зберегти як тренування',
   'Fix lap {}': 'Виправити коло {}',

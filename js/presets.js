@@ -101,15 +101,17 @@ function guard(book) {
 
 /**
  * Adds a workout as a new preset (also "Save as new"), selected. The name is
- * made unique. Returns { book, id } or { error }.
+ * made unique. Returns { book, id } or { error }. select: false keeps the
+ * workout picked for Group ride (the Workouts page only manages the list),
+ * unless none is picked.
  */
-export function createPreset(book, workout, { name = workout?.name, id = newId() } = {}) {
+export function createPreset(book, workout, { name = workout?.name, id = newId(), select = true } = {}) {
   const g = guard(book); if (g) return g;
   const n = checkName(name); if (n.error) return n;
   const r = parseWorkout({ ...workout, id, name: n.name });
   if (r.error) return r;
   const preset = { ...r.workout, id, name: uniqueName(book, n.name) };
-  return { book: { ...book, presets: [...book.presets, preset], selectedId: id }, id };
+  return { book: { ...book, presets: [...book.presets, preset], selectedId: pickAfter(book, id, select) }, id };
 }
 
 /** Replaces a saved preset with an edited workout ("Overwrite"); keeps its id. */
@@ -132,15 +134,28 @@ export function renamePreset(book, id, name) {
   return { book: { ...book, presets: book.presets.map((x) => (x.id === id ? renamed : x)) }, id };
 }
 
-/** A copy right after the original, named "<name> 2", selected. */
-export function duplicatePreset(book, id, newPresetId = newId()) {
+const pickAfter = (book, id, select) => (select || !getPreset(book, book.selectedId) ? id : book.selectedId);
+
+/** A copy right after the original, named "<name> 2", selected (select: false as in createPreset). */
+export function duplicatePreset(book, id, newPresetId = newId(), { select = true } = {}) {
   const g = guard(book); if (g) return g;
   const p = getPreset(book, id);
   if (!p) return { error: 'That workout is no longer saved.' };
   const copy = { ...clone(p), id: newPresetId, name: uniqueName(book, p.name) };
   const at = book.presets.indexOf(p) + 1;
   const presets = [...book.presets.slice(0, at), copy, ...book.presets.slice(at)];
-  return { book: { ...book, presets, selectedId: newPresetId }, id: newPresetId };
+  return { book: { ...book, presets, selectedId: pickAfter(book, newPresetId, select) }, id: newPresetId };
+}
+
+/** Moves a preset by `by` places (-1 up, +1 down), stopping at the ends. */
+export function movePreset(book, id, by) {
+  const g = guard(book); if (g) return g;
+  const i = book.presets.findIndex((p) => p.id === id);
+  if (i < 0) return { error: 'That workout is no longer saved.' };
+  const to = Math.max(0, Math.min(book.presets.length - 1, i + by));
+  const presets = [...book.presets];
+  presets.splice(to, 0, ...presets.splice(i, 1));
+  return { book: { ...book, presets }, id };
 }
 
 /** Removes a preset; the selection moves to the next one (or the one before). */

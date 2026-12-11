@@ -50,7 +50,14 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
 - **Flow** (product owner, 2026-12-02): the app opens on the workout list
   (saved workouts + Free riding). Tapping a workout opens the full builder;
   **Ride with these numbers** rides it (changes for today only), or Save /
-  Save as new. Then Ride settings, then the camera. Line swatches: Below blue
+  Save as new. Then Ride settings, then the camera. Updated 2026-12-11
+  (product owner: "the workouts page that we access from the main screen
+  should be a place where we can manage workouts, add new ones, edit,
+  delete"; "Workouts can be selected from within the group ride"): the hub's
+  Workouts page manages the list (tap = builder with Save and Delete, no
+  Ride; ⋯ Duplicate, Rename, Move up / down, Delete; New workout) and never
+  changes the pick. Picking (Free riding or a workout) happens on Group
+  ride's step, where ⋯ has Edit only. Line swatches: Below blue
   is blue over red, Above blue is yellow over blue, Corridor red over black.
 - When the last block ends, the workout is done and timing stops by itself.
 - **Pacemaker link plans** (#pm=) run through the workout engine (Hold blocks
