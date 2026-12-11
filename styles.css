@@ -889,6 +889,23 @@ html.native-cam .tt video { display: none; }
 .tt .hub-meta { font-weight: 600; color: var(--tt-text-2); }
 .tt .hub-next .wk-chart svg { height: 24px; }
 .tt .hub-change { flex: none; font-size: 17px; font-weight: 700; color: var(--tt-text-2); }
+/* Ride type: what the TrackTime button opens. Group ride and Rocket big, the rest in a list; .last = the type ridden last. */
+.tt .rt-big { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.tt .rt-list { display: flex; flex-direction: column; gap: 10px; }
+.tt .rt-card { display: flex; align-items: center; gap: 14px; min-height: var(--tt-hit-main); padding: 14px 16px; border: 1px solid var(--tt-border); border-radius: var(--tt-r-lg); background: var(--tt-surface-1); color: var(--tt-text); text-align: left; font: inherit; }
+.tt .rt-card.big { flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px; border-radius: 24px; }
+.tt .rt-card:active { background: var(--tt-surface-2); }
+.tt .rt-card.last { border-color: var(--tt-text-2); }
+.tt .rt-ic { width: 46px; height: 46px; border-radius: 14px; background: var(--tt-surface-2); display: grid; place-items: center; color: var(--tt-timber); flex: none; }
+.tt .rt-card.big .rt-ic { width: 54px; height: 54px; }
+.tt .rt-ic.blue { color: var(--tt-blue); }
+.tt .rt-ic.red { color: var(--tt-red); }
+.tt .rt-ic svg { width: 26px; height: 26px; }
+.tt .rt-card.big .rt-ic svg { width: 30px; height: 30px; }
+.tt .rt-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tt .rt-card b { font-size: 19px; font-weight: 800; }
+.tt .rt-card.big b { margin-top: 4px; font-size: 22px; }
+.tt .rt-card small { font-size: 15px; line-height: 1.35; color: var(--tt-text-2); }
 /* "‹ TrackTime" on the hub's pages; on a rider's own page its back arrow goes to the list instead. */
 .tt #ridersPage:has(#rbBack:not([hidden])) .hub-back { display: none; }
 
