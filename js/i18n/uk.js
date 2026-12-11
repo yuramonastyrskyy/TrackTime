@@ -286,6 +286,9 @@ export default {
   'Record + time': 'Відео + заміри',
   'Review laps': 'Переглянути кола',
   'Close camera': 'Закрити камеру',
+  // the phone's back gesture while timing (js/app.js "back")
+  'Timing: tap Stop first, then go back.': 'Йдуть заміри: спершу натисніть «Стоп», потім назад.',
+  'Recording: tap Stop first, then go back.': 'Іде запис: спершу натисніть «Стоп», потім назад.',
   'Mark crossing': 'Позначити перетин',
   'Show': 'Показати',
   'More': 'Ще',
