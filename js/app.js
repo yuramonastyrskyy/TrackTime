@@ -498,7 +498,8 @@ workouts = initWorkouts({
   showToast, arm, disarm, storage: localStore(),
   canChange: () => !isActive(),
   onChange: () => { workouts?.renderHome(); renderPicked(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
-  pickOnTap: () => appMode === 'track',
+  // The Workouts page from the hub manages the list; Group ride's step picks.
+  listMode: () => (appMode !== 'track' ? 'remote' : groupStep ? 'pick' : 'manage'),
   onRide: () => { if (appMode === 'remote') { remoteRide(); return; } setRideType('group'); groupStep = true; showRide(); }, // the builder's Ride: a workout is a Group ride
   onHome: showHome,
 });
@@ -522,7 +523,10 @@ function showHome() {
   pg.homeRemoteBack.hidden = !rem;
   $('homeBack').hidden = rem;
   const step = groupStep && !rem;
-  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone.' : step ? 'Group ride: ride free, or pick a workout.' : 'Pick what to ride, then TrackTime.');
+  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone.' : step ? 'Group ride: ride free, or pick a workout.' : 'Add, change and sort your workouts. You pick one in Group ride.');
+  // Managing, New workout is the page's main button; picking, it sits under the list.
+  pg.homeNewBtn.classList.toggle('ghost', rem || step);
+  pg.homeNewBtn.classList.toggle('primary', !rem && !step);
   setText($('homeBackLabel'), step ? 'Ride type' : 'TrackTime');
   $('homeNextBtn').hidden = !step;
   pg.ride.hidden = true;
@@ -696,10 +700,16 @@ tb.hub.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]');
   if (!b) return;
   if (b.dataset.go === 'settings') showSettingsPage();
+  else if (b.dataset.go === 'next') changeNextRide();
   else showTab(b.dataset.go);
 });
 for (const id of ['sessBack', 'rbHubBack']) $(id).addEventListener('click', () => showHub());
 $('homeBack').addEventListener('click', () => (groupStep && appMode === 'track' ? showRideType() : showHub()));
+/** "Next ride" on the hub: Group ride opens its step to change the workout, the others Ride type. */
+function changeNextRide() {
+  if (isActive() || appMode !== 'track') return;
+  if (usesWorkout(rideType)) showGroupStep(); else showRideType();
+}
 function recordTap() {
   if (isActive()) return;
   showRideType();
@@ -723,15 +733,20 @@ function renderHub() {
     tb.hubSessSub.classList.toggle('warn', unsent > 0);
   }).catch(() => { if (ask === hubSessions) setText(tb.hubSessSub, 'Every timing'); });
 }
-/** "Next ride" under the TrackTime button, so the hub says what it starts. */
+/**
+ * "Next ride" under the TrackTime button, so the hub says what it starts: the
+ * ride type last picked, and for Group ride its workout (or Free riding).
+ */
 function renderPicked() {
   if (!workouts) return; // ($ lookups: this runs from the workouts' first onChange, above)
-  const def = workouts.current(), chart = $('hubNextChart');
-  setText($('hubNextName'), workouts.label());
+  const group = usesWorkout(rideType);
+  const def = group ? workouts.current() : null, chart = $('hubNextChart');
+  const name = group ? `Group ride · ${workouts.label()}` : rideTypeName(rideType);
+  setText($('hubNextName'), name);
   setText($('hubNextMeta'), def ? ` · ${workoutMeta(def)}` : ' · lap times only');
   chart.innerHTML = def ? profileSvg(def, 24) : '';
   chart.hidden = !def;
-  $('hubGo').setAttribute('aria-label', `TrackTime: set up the camera for ${workouts.label()}`);
+  $('hubGo').setAttribute('aria-label', `TrackTime: set up the camera for ${name}`);
 }
 
 // ---------- modes: this phone times (TrackTime) or controls one (Remote) ----------
@@ -2805,6 +2820,8 @@ function backStep(dry = false) {
     if (!dry && cameraOn()) pg.ride.hidden = true;
     return true;
   }
+  // The Workouts page: an open ⋯ or rename closes before the page goes back.
+  if (shownEl(pg.home) && workouts.backInList(dry)) return true;
   const link = BACK_LINKS.map($).find(shownEl);
   if (link) { if (!dry) link.click(); return true; }
   if (cameraOn()) {

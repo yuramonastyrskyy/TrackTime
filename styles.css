@@ -802,6 +802,9 @@ html.native-cam .tt video { display: none; }
 .tt .wk-rep-sub { font-size: 14px; }
 .tt .wk-textbtn { min-height: var(--tt-hit-min); border: 0; background: transparent; color: var(--tt-text-2); font: 700 16px var(--tt-font); }
 .tt .wk-textbtn[hidden] { display: none; }
+.tt .wk-textbtn.danger { color: var(--tt-red-text); }
+.tt .wk-textbtn.danger.armed { min-height: var(--tt-hit-min); border-radius: 12px; background: var(--tt-red-fill); color: #fff; }
+.tt .sheet-foot[hidden] { display: none; }
 
 /* ---------- modes + coach remote ---------- */
 .tt .btn.amber { background: var(--tt-surface-2); color: var(--tt-text); box-shadow: none; } /* name kept; amber is for "needs you" only */
@@ -923,6 +926,8 @@ html.native-cam .tt video { display: none; }
 .tt .home-rename { flex-direction: row; align-items: center; gap: 8px; }
 .tt .home-rename .wk-input { flex: 1; min-width: 0; }
 .tt .home-rename-btns { display: flex; gap: 6px; flex: none; }
+.tt .home-empty { margin: 8px 4px; }
+.tt .home-list .wk-menu .btn:disabled { opacity: .4; }
 
 /* Sessions tab */
 .tt .filter-chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 2px 4px; }
