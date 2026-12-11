@@ -84,8 +84,8 @@ try {
     // No mode page any more: modeTrack is where the app opens, modeRemote is the top-right switch.
     if (id === 'modeTrack') continue;
     if (id === 'modeRemote') { await page.locator('#modeSwitch [data-mode="remote"]').click(); await page.waitForTimeout(300); continue; }
-    // The app opens on the hub: cameraBtn means pick Free riding on Workouts, back, TrackTime, then Turn on camera.
-    const ids = id === 'cameraBtn' && !(await page.locator('#cameraBtn').isVisible()) ? ['hubNext', 'homeFree', 'homeBack', 'hubGo', 'rideGoBtn'] : [id];
+    // The app opens on the hub: cameraBtn means TrackTime, Group ride, Free riding, Next, then Turn on camera.
+    const ids = id === 'cameraBtn' && !(await page.locator('#cameraBtn').isVisible()) ? ['hubGo', 'rtGroup', 'homeFree', 'homeNextBtn', 'rideGoBtn'] : [id];
     try { for (const one of ids) await page.locator(`#${one}`).click({ timeout: 5000 }); } catch {
       errors.push(`could not tap #${id} (not visible?)`);
       break;

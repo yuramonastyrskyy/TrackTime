@@ -115,6 +115,22 @@ export default {
   'Use this phone as a remote': 'Зробити цей телефон пультом',
   'Back to the remote': 'Назад до пульта',
 
+  // ----- ride types (index.html, js/rideTypes.js) -----
+  'Ride type': 'Тип заїзду',
+  'What are you riding now? Tap one, then set up the camera.': 'Що зараз їдете? Виберіть, а тоді налаштуйте камеру.',
+  'Group ride': 'Групова їзда',
+  'Free riding or a workout, picked next': 'Вільне катання або тренування, виберете далі',
+  'Group ride: ride free, or pick a workout.': 'Групова їзда: катайтеся вільно або виберіть тренування.',
+  'Rocket': 'Ракета',
+  '3 riders: 2 laps to wind up, then one lead lap each': '3 гонщики: 2 кола розгону, потім кожен веде по колу',
+  'More types': 'Інші типи',
+  'Flying lap': 'Коло з ходу',
+  'Wind up, then one timed lap at full speed': 'Розгін, потім одне заміряне коло на повній швидкості',
+  'Standing start': 'З місця',
+  'From a standstill, like a 500 m or kilo effort': 'Старт з місця, як на 500 м чи гіті на 1 км',
+  'Pursuit': 'Гонка переслідування',
+  'Set distance, laps counted down to the finish': 'Задана дистанція, кола відлічуються до фінішу',
+
   // ----- coach remote: connecting (index.html, js/remoteView.js, js/remote.js) -----
   'Control the camera phone': 'Керувати телефоном-камерою',
   'Connect to the camera phone': 'Підключитися до телефона-камери',

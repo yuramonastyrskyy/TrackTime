@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=84">
+  <link rel="stylesheet" href="styles.css?v=85">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
   <!-- Ukrainian (js/i18n.js): the page stays hidden until it is translated, so English doesn't flash first. -->
   <style>.i18n-wait body { visibility: hidden; }</style>
@@ -50,6 +50,11 @@
       <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M16 10.5l6-3.5v10l-6-3.5"/></symbol>
       <symbol id="i-workouts" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+      <symbol id="i-group" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 20c.8-3.6 3-5.5 5.5-5.5s4.7 1.9 5.5 5.5"/><path d="M14.5 14.8c.8-.5 1.6-.8 2.5-.8 2.2 0 3.9 1.6 4.5 4.5"/></symbol>
+      <symbol id="i-rocket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4c3-1.5 5.5-1.5 6-1 .5.5.5 3-1 6l-6.5 6.5-4-4z"/><path d="M8.5 11.5L5 11l-2 2.5 4 1"/><path d="M12.5 15.5l.5 3.5-2.5 2-1-4"/><path d="M6.5 17.5c-1.5.5-2.5 1.5-3 3.5 2-.5 3-1.5 3.5-3"/><circle cx="15.5" cy="8.5" r="1.4"/></symbol>
+      <symbol id="i-flying" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h7M2 12h9M3 16h7"/><path d="M14 6l6 6-6 6"/></symbol>
+      <symbol id="i-standing" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2 4 2 4H6"/></symbol>
+      <symbol id="i-pursuit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h12l-3-3M21 15H9l3 3"/></symbol>
       <symbol id="i-rider" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
       <symbol id="i-fwd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></symbol>
       <symbol id="i-list-lg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="9" width="36" height="33" rx="6"/><path d="M6 19h36M16 4v9M32 4v9"/></symbol>
@@ -195,20 +200,35 @@
         <button type="button" id="hubNext" class="hub-next" data-go="home"><span class="hub-next-txt"><span class="hub-k">Next ride</span><b><span id="hubNextName"></span><span id="hubNextMeta" class="hub-meta"></span></b><span id="hubNextChart" class="wk-chart"></span></span><span class="hub-change">Change ›</span></button>
       </div>
     </section>
+    <section id="rideType" class="intro page" aria-labelledby="rtTitle" hidden>
+      <button id="rtBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
+      <div class="page-head"><div><h1 id="rtTitle">Ride type</h1><p class="tagline">What are you riding now? Tap one, then set up the camera.</p></div></div>
+      <div class="rt-big">
+        <button type="button" class="rt-card big" id="rtGroup" data-type="group"><span class="rt-ic blue"><svg aria-hidden="true"><use href="#i-group"/></svg></span><b>Group ride</b><small>Free riding or a workout, picked next</small></button>
+        <button type="button" class="rt-card big" id="rtRocket" data-type="rocket"><span class="rt-ic red"><svg aria-hidden="true"><use href="#i-rocket"/></svg></span><b>Rocket</b><small>3 riders: 2 laps to wind up, then one lead lap each</small></button>
+      </div>
+      <h3 class="group-h">More types</h3>
+      <div class="rt-list">
+        <button type="button" class="rt-card" id="rtFlying" data-type="flying"><span class="rt-ic"><svg aria-hidden="true"><use href="#i-flying"/></svg></span><span class="rt-txt"><b>Flying lap</b><small>Wind up, then one timed lap at full speed</small></span></button>
+        <button type="button" class="rt-card" id="rtStanding" data-type="standing"><span class="rt-ic"><svg aria-hidden="true"><use href="#i-standing"/></svg></span><span class="rt-txt"><b>Standing start</b><small>From a standstill, like a 500 m or kilo effort</small></span></button>
+        <button type="button" class="rt-card" id="rtPursuit" data-type="pursuit"><span class="rt-ic"><svg aria-hidden="true"><use href="#i-pursuit"/></svg></span><span class="rt-txt"><b>Pursuit</b><small>Set distance, laps counted down to the finish</small></span></button>
+      </div>
+    </section>
     <section id="home" class="intro page" aria-labelledby="homeTitle" hidden>
-      <button id="homeBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
+      <button id="homeBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="homeBackLabel">TrackTime</span></button>
       <div class="page-head">
         <div><h1 id="homeTitle">Workouts</h1><p id="homeTag" class="tagline">Pick what to ride, then TrackTime.</p></div>
       </div>
       <div id="homeList" class="home-list"></div>
       <button id="homeNewBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>New workout</button>
+      <button id="homeNextBtn" class="btn main primary full" type="button" hidden><svg aria-hidden="true"><use href="#i-fwd"/></svg>Next: ride settings</button>
       <a id="openAppBtn" class="btn ghost full open-app" hidden>Open the plan in the TrackTime app</a>
       <button id="homeModeBtn" class="btn sm ghost" type="button"><svg aria-hidden="true"><use href="#i-remote"/></svg>Use this phone as a remote</button>
       <button id="homeRemoteBack" class="btn main primary full" type="button" hidden>Back to the remote</button>
     </section>
 
     <section id="ride" class="intro page" aria-labelledby="rideTitle" hidden>
-      <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
+      <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="rideBackLabel">Ride type</span></button>
       <div><h1 id="rideTitle">Ride settings</h1><p id="rideSub" class="tagline"></p></div>
       <div id="rideGroups" class="ride-groups">
       <h3 class="group-h">Voice</h3>
@@ -823,6 +843,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=84"></script>
+  <script type="module" src="js/app.js?v=85"></script>
 </body>
 </html>

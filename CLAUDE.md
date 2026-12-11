@@ -13,12 +13,12 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 - Bump `?v=N` on both `styles.css` and `js/app.js` in index.html, and `VERSION` in sw.js.
 - A new file the app loads goes into sw.js `SHELL`, or it won't work offline.
 - Storage keys keep the `'tracktime.` / `'tracktime-rec'` / `'tracktime-v` prefixes: build-pages.sh rewrites them for the preview copy.
-- `js/detector.js`, `js/plan.js`, `js/session.js`, `js/riders.js`, `js/history.js`, `js/workout.js`, `js/workoutEngine.js`, `js/workoutVoice.js`, `js/presets.js`, `js/i18n/core.js`, `js/i18n/uk.js` use no browser APIs (tested in Node). Keep it that way.
+- `js/detector.js`, `js/plan.js`, `js/session.js`, `js/riders.js`, `js/history.js`, `js/workout.js`, `js/workoutEngine.js`, `js/workoutVoice.js`, `js/presets.js`, `js/rideTypes.js`, `js/i18n/core.js`, `js/i18n/uk.js` use no browser APIs (tested in Node). Keep it that way.
 - New text on screen (index.html or JS) needs its Ukrainian in `js/i18n/uk.js`; `npm test` lists what index.html lacks.
 
 ## Where things live (read the part you need; app.js is ~50 KB, grep `// ----------` for its sections)
 - `js/app.js`: wiring: state, camera (✕ `camClose` → `stopCamera()` back to the tabs; ⋯ `camMore` → `#camMenu`; after Stop `rideDone()` / `renderDone()` = the after-ride sheet), frame loop, timing, laps, overlay/markers, settings dialog, record mode.
-- `js/lists.js`: Recordings (video files), Send to Pacemaker. Settings is a sheet over the camera and a page from the hub (`openSettings({ page, back })`). `js/sessionsView.js` Sessions page + review + lap view (rules in `js/history.js`, Node-tested). `js/ridersBookView.js` Riders page. The main screen is the hub (TrackTime button in the middle, Workouts, Sessions, Riders, Settings tiles around it): app.js section "hub".
+- `js/lists.js`: Recordings (video files), Send to Pacemaker. Settings is a sheet over the camera and a page from the hub (`openSettings({ page, back })`). `js/sessionsView.js` Sessions page + review + lap view (rules in `js/history.js`, Node-tested). `js/ridersBookView.js` Riders page. The main screen is the hub (TrackTime button in the middle, Workouts, Sessions, Riders, Settings tiles around it): app.js section "hub". The TrackTime button opens Ride type (`#rideType`, list in `js/rideTypes.js`, Node-tested): Group ride goes on to the Workouts page as its step (`groupStep`, Next button `#homeNextBtn`), the others straight to Ride settings and ride without a workout for now: app.js section "opening pages".
 - Photo-finish: `js/photofinish.js` (one column per frame; `buildBandLine` for the app) · `js/finishView.js` viewer · `FinishBand.java` stitched picture in the app (`android/tools/FinishBandReplay.java` runs it on a video)
 - `js/detector.js` line sampling + lap logic · `js/glsampler.js` GPU pixel reads · `js/speech.js` voice/clips
 - `js/recorder.js` Record + time (video parts, IndexedDB, log/CSV) and session storage
