@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=82">
+  <link rel="stylesheet" href="styles.css?v=83">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 </head>
 <body class="tt">
@@ -166,9 +166,28 @@
       <button type="button" data-mode="track" aria-pressed="false" aria-label="Record: this phone times the laps"><svg aria-hidden="true"><use href="#i-dot"/></svg></button>
       <button type="button" data-mode="remote" aria-pressed="false" aria-label="Remote: control the camera phone"><svg aria-hidden="true"><use href="#i-remote"/></svg></button>
     </div>
+    <section id="hub" class="intro page hub" aria-labelledby="hubTitle" hidden>
+      <div class="page-head hub-head">
+        <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
+        <div><h1 id="hubTitle">TrackTime</h1><p class="tagline">This phone times the laps</p></div>
+      </div>
+      <div class="hub-mid">
+        <div class="hub-grid">
+          <button type="button" class="hub-tile" data-go="home"><span class="hub-ic"><svg aria-hidden="true"><use href="#i-workouts"/></svg></span><b>Workouts</b><small id="hubWkSub"></small></button>
+          <button type="button" class="hub-tile" data-go="sessions"><span class="hub-ic"><svg aria-hidden="true"><use href="#i-list"/></svg></span><b>Sessions</b><small id="hubSessSub"></small></button>
+          <button type="button" class="hub-tile" data-go="riders"><span class="hub-ic"><svg aria-hidden="true"><use href="#i-rider"/></svg></span><b>Riders</b><small id="hubRidersSub"></small></button>
+          <button type="button" class="hub-tile" data-go="settings"><span class="hub-ic"><svg aria-hidden="true"><use href="#i-sliders"/></svg></span><b>Settings</b><small id="hubSetSub"></small></button>
+          <button type="button" id="hubGo" class="hub-go" aria-label="TrackTime: set up the camera">
+            <svg viewBox="0 0 212 144" aria-hidden="true"><rect width="212" height="144" rx="72" fill="#0a1622"/><rect x="8" y="8" width="196" height="128" rx="64" fill="#12263a" stroke="#f4f1ea" stroke-width="4"/><rect x="20" y="20" width="172" height="104" rx="52" fill="none" stroke="#3e9bff" stroke-width="5"/><rect x="33" y="33" width="146" height="78" rx="39" fill="none" stroke="#e5484d" stroke-width="5"/><rect x="124" y="100" width="9" height="34" rx="2" fill="#f4f1ea"/><text x="106" y="79" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif" font-size="19" font-weight="800" letter-spacing="0.2" fill="#f4f1ea">TrackTime</text></svg>
+          </button>
+        </div>
+        <button type="button" id="hubNext" class="hub-next" data-go="home"><span class="hub-next-txt"><span class="hub-k">Next ride</span><b><span id="hubNextName"></span><span id="hubNextMeta" class="hub-meta"></span></b><span id="hubNextChart" class="wk-chart"></span></span><span class="hub-change">Change ›</span></button>
+      </div>
+    </section>
     <section id="home" class="intro page" aria-labelledby="homeTitle" hidden>
+      <button id="homeBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
       <div class="page-head">
-        <div><h1 id="homeTitle">Workouts</h1><p id="homeTag" class="tagline">Pick what to ride, then Record.</p></div>
+        <div><h1 id="homeTitle">Workouts</h1><p id="homeTag" class="tagline">Pick what to ride, then TrackTime.</p></div>
       </div>
       <div id="homeList" class="home-list"></div>
       <button id="homeNewBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>New workout</button>
@@ -178,7 +197,7 @@
     </section>
 
     <section id="ride" class="intro page" aria-labelledby="rideTitle" hidden>
-      <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Workouts</button>
+      <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
       <div><h1 id="rideTitle">Ride settings</h1><p id="rideSub" class="tagline"></p></div>
       <div id="rideGroups" class="ride-groups">
       <h3 class="group-h">Voice</h3>
@@ -204,6 +223,7 @@
     </section>
 
     <section id="sessPage" class="intro page tabpage" aria-labelledby="sessTitle" hidden>
+      <button id="sessBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
       <div class="page-head"><div><h1 id="sessTitle">Sessions</h1><p class="tagline">Every timing, newest first. Tap one to review it.</p></div></div>
       <div id="sessFilters" class="filter-chips" role="group" aria-label="Show">
         <button type="button" data-f="all" aria-pressed="true">All</button>
@@ -255,6 +275,7 @@
     </section>
 
     <section id="ridersPage" class="intro page tabpage" aria-labelledby="rbTitle" hidden>
+      <button id="rbHubBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
       <button id="rbBack" class="page-back" type="button" hidden><svg aria-hidden="true"><use href="#i-back"/></svg>Riders</button>
       <div class="page-head"><div><h1 id="rbTitle">Known riders</h1><p id="rbTag" class="tagline">Learnt from jersey, helmet and bike colours</p></div></div>
       <p id="rbNoApp" class="note left" hidden>Riders are recognised by the TrackTime Android app while it times. The riders it has learnt show here.</p>
@@ -266,14 +287,6 @@
       <button id="rbForgetAll" class="btn sm ghost danger-text rb-forget" type="button">Forget all riders</button>
     </section>
 
-    <nav id="tabBar" class="tabbar" aria-label="Main" hidden>
-      <button type="button" data-tab="home"><svg aria-hidden="true"><use href="#i-workouts"/></svg><span>Workouts</span></button>
-      <button type="button" data-tab="sessions"><svg aria-hidden="true"><use href="#i-list"/></svg><span>Sessions</span></button>
-      <button type="button" id="tabRecord" class="tab-rec" aria-label="Record: set up the camera for the picked workout"><i></i></button>
-      <button type="button" id="homeRecord" class="home-rec"><svg aria-hidden="true"><use href="#i-dot"/></svg><span id="homeRecordLabel">Record</span></button>
-      <button type="button" data-tab="riders"><svg aria-hidden="true"><use href="#i-rider"/></svg><span>Riders</span></button>
-      <button type="button" data-tab="settings"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
-    </nav>
 
 
     <header class="hud compact" id="hud" hidden>
@@ -793,6 +806,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=82"></script>
+  <script type="module" src="js/app.js?v=83"></script>
 </body>
 </html>
