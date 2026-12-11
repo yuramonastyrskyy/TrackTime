@@ -30,6 +30,7 @@ import { initRemote } from './remoteView.js';
 import { parseWorkout } from './workout.js';
 import { sendSession, apiFor } from './session.js';
 import { rideTypeId, rideTypeName, usesWorkout } from './rideTypes.js';
+import { initBack } from './backNav.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -2772,6 +2773,69 @@ function setupTelegram() {
   } catch { /* older Telegram versions */ }
 }
 window.addEventListener('load', setupTelegram);
+
+// ---------- back: the phone's back gesture, browser Back, Telegram's back arrow ----------
+// One step back, the way the screen's own back goes: a sheet closes (or goes
+// back inside itself), Settings and the pages follow their "‹" link (section ->
+// TrackTime; Ride settings -> Group ride step -> Ride type -> TrackTime), the
+// camera closes like ✕. Never while timing or recording: back stays and says so.
+// On the main screen (TrackTime hub, the Remote page, the mode page) back leaves.
+// Wiring per place in js/backNav.js; the Android app asks window.ttBack().
+const BACK_LINKS = ['rvBack', 'rbBack', 'rbHubBack', 'sessBack', 'homeRemoteBack', 'homeBack', 'rideBack', 'rtBack', 'rcPairBack', 'rcBack'];
+const shownEl = (el) => !!el && !el.hidden && el.closest('[hidden]') === null;
+let dialogSeq = 0;
+const dialogOpenedAt = new Map(); // the newest open sheet is the one on top
+/** One step back (dry: only say whether there is one). */
+function backStep(dry = false) {
+  const open = [...document.querySelectorAll('dialog[open]')].sort((a, b) => (dialogOpenedAt.get(b) || 0) - (dialogOpenedAt.get(a) || 0));
+  const dlg = open[0];
+  if (dlg) {
+    if (dry) return true;
+    const inner = dlg.querySelector('#settingsBack, #ridersBack, [data-back]');
+    if (shownEl(inner)) inner.click();
+    else {
+      dlg.close();
+      // Settings as a page from the hub has no other way back.
+      if (dlg === els.settings && !cameraOn() && !shownEl(tb.hub)) showHub();
+    }
+    return true;
+  }
+  if (shownEl(pg.ride) && (cameraOn() || pg.rideGoBtn.disabled)) {
+    // Ride settings over a running camera: back is Done. While the camera starts: wait.
+    if (!dry && cameraOn()) pg.ride.hidden = true;
+    return true;
+  }
+  const link = BACK_LINKS.map($).find(shownEl);
+  if (link) { if (!dry) link.click(); return true; }
+  if (cameraOn()) {
+    if (dry) return true;
+    // Like ✕, which is hidden while timing or recording: the ride is never lost to back.
+    if (isActive() || recorder) showToast(recorder ? 'Recording: tap Stop first, then go back.' : 'Timing: tap Stop first, then go back.', 'info');
+    else stopCamera();
+    return true;
+  }
+  return false;
+}
+let backNav = null;
+let backSyncQueued = false;
+function syncBack() {
+  if (!backNav || backSyncQueued) return;
+  backSyncQueued = true;
+  queueMicrotask(() => { backSyncQueued = false; backNav.sync(); });
+}
+function setupBack() {
+  const tg = window.Telegram?.WebApp;
+  const mode = native ? 'native' : tg?.initData && tg.BackButton ? 'telegram' : 'browser';
+  backNav = initBack({ win: window, mode, tg, step: () => backStep(), canStep: () => backStep(true) });
+  const mo = new MutationObserver((list) => {
+    for (const m of list) if (m.attributeName === 'open' && m.target.open) dialogOpenedAt.set(m.target, ++dialogSeq);
+    syncBack();
+  });
+  const watch = [...document.querySelectorAll('section.page, dialog'), els.panel, ...BACK_LINKS.map($)].filter(Boolean);
+  for (const el of watch) mo.observe(el, { attributes: true, attributeFilter: ['hidden', 'open'] });
+  for (const d of document.querySelectorAll('dialog[open]')) dialogOpenedAt.set(d, ++dialogSeq);
+}
+window.addEventListener('load', setupBack);
 
 // ---------- offline ----------
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
