@@ -89,8 +89,6 @@ export default {
   'Sessions': 'Заїзди',
   'Riders': 'Гонщики',
   'Settings': 'Налаштування',
-  'Next ride': 'Наступний заїзд',
-  'Change ›': 'Змінити ›',
   'Pick what to ride, then TrackTime.': 'Виберіть, що їхати, і натисніть TrackTime.',
   'Add, change and sort your workouts. You pick one in Group ride.': 'Додавайте, змінюйте й упорядковуйте тренування. Вибрати тренування можна в Груповій їзді.',
   'Your workouts': 'Ваші тренування',
