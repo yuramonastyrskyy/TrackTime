@@ -22,6 +22,7 @@ Tips:
 - **Stop**, **Undo**, **Clear laps**, closing a plan and deleting a session or recording all take two taps within 3 seconds, so a brush with a glove does nothing.
 - After **Stop**, a summary shows the best and average lap (long rest laps left out) and a bar per lap.
 - **Settings → Display → High contrast**: black background and filled lap colours, for a bright hall. It also turns on by itself when the phone asks for more contrast.
+- **Settings → Display → Language**: English or Ukrainian (Українська). Automatic follows the Telegram language inside Telegram, otherwise the phone's. In Ukrainian the phone voice calls laps as «23 і 7»; the coach voice is Ukrainian either way, and the time board stays in English.
 - **⋯** (top right of the camera screen) has Settings, **Copy lap times** (ready to paste into a chat), Move the line markers, Reset markers, Clear laps and Close camera.
 - **After Stop** the picture dims and the rings hide; the sheet shows the ride with **Ride again** (same workout, same line), **Review laps** (opens it in Sessions), **Send to Pacemaker** and **Close camera**.
 - **Running a workout:** the real target is the big number (the coach's "4.0" stays small, in quotes), with **Pause** and **Finish** as the two big buttons and Skip block / Mute under them. **Fix last** at the end of the lap row changes the last lap's time or removes it.
