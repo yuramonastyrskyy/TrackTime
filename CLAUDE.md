@@ -17,7 +17,7 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 
 ## Where things live (read the part you need; app.js is ~50 KB, grep `// ----------` for its sections)
 - `js/app.js`: wiring: state, camera (✕ `camClose` → `stopCamera()` back to the tabs; ⋯ `camMore` → `#camMenu`; after Stop `rideDone()` / `renderDone()` = the after-ride sheet), frame loop, timing, laps, overlay/markers, settings dialog, record mode.
-- `js/lists.js`: Recordings (video files), Send to Pacemaker. Settings is a sheet over the camera and the Settings tab page (`openSettings({ page })`). `js/sessionsView.js` Sessions tab + review + lap view (rules in `js/history.js`, Node-tested). `js/ridersBookView.js` Riders tab. Tab bar + Record: app.js section "tab bar".
+- `js/lists.js`: Recordings (video files), Send to Pacemaker. Settings is a sheet over the camera and a page from the hub (`openSettings({ page, back })`). `js/sessionsView.js` Sessions page + review + lap view (rules in `js/history.js`, Node-tested). `js/ridersBookView.js` Riders page. The main screen is the hub (TrackTime button in the middle, Workouts, Sessions, Riders, Settings tiles around it): app.js section "hub".
 - Photo-finish: `js/photofinish.js` (one column per frame; `buildBandLine` for the app) · `js/finishView.js` viewer · `FinishBand.java` stitched picture in the app (`android/tools/FinishBandReplay.java` runs it on a video)
 - `js/detector.js` line sampling + lap logic · `js/glsampler.js` GPU pixel reads · `js/speech.js` voice/clips
 - `js/recorder.js` Record + time (video parts, IndexedDB, log/CSV) and session storage

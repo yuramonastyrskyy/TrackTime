@@ -794,6 +794,8 @@ export function initWorkouts(ctx) {
     closeAll() { menuOpen = null; renaming = null; if (els.edit.open) els.edit.close(); },
     renderHome,
     newWorkout: () => openBuilder({}),
+    /** How many workouts are saved (the hub's Workouts line). */
+    savedCount: () => book.presets.length,
     /** Name of what the next Start rides, for the Ride settings page. */
     label: () => (current?.def ? current.def.name + (current.source === 'session' ? ' (changed for today)' : current.source === 'remote' ? ' (from the coach)' : '') : 'Free riding'),
   };

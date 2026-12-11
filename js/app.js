@@ -16,8 +16,8 @@ import {
 import { workoutFromPlan, unrollWorkout } from './workout.js';
 import { runWorkout, crossingEvents, fastTargetMs } from './workoutEngine.js';
 import { VoiceQueue, WORKOUT_CLIPS } from './workoutVoice.js';
-import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines } from './workoutView.js';
-import { initLists, openRecordings, resetSendBtn, formatDuration } from './lists.js';
+import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines, workoutMeta, profileSvg } from './workoutView.js';
+import { initLists, openRecordings, resetSendBtn, formatDuration, changedSinceSent } from './lists.js';
 import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
 import { initRidersBook, renderRidersBook } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, base64Bytes } from './nativeCamera.js';
@@ -490,7 +490,7 @@ workouts = initWorkouts({
 });
 if (plan) workouts.setPlan(planWorkout(plan));
 
-// ---------- opening pages: workout first, then ride settings, then the camera ----------
+// ---------- opening pages: the TrackTime hub, then ride settings, then the camera ----------
 const pg = Object.fromEntries(['home', 'ride', 'homeTag', 'homeModeBtn', 'homeRemoteBack', 'rideRemoteRow', 'rideRemoteText', 'rideRemoteBtn', 'homeNewBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
   'rideRec', 'rideRecRow', 'rideRecNote', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
   .map((id) => [id, $(id)]));
@@ -502,16 +502,17 @@ function showHome() {
   const rem = appMode === 'remote';
   pg.homeModeBtn.hidden = true; // the top-right Record / Remote switch does this now
   pg.homeRemoteBack.hidden = !rem;
-  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone.' : 'Pick what to ride, then Record.');
+  $('homeBack').hidden = rem;
+  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone.' : 'Pick what to ride, then TrackTime.');
   pg.ride.hidden = true;
   tabPagesOff();
   pg.home.hidden = false;
   renderPicked();
-  setTabBar(!rem, 'home');
+  setPages(!rem, 'home');
 }
 function showRide() {
   pg.home.hidden = true;
-  setTabBar(false);
+  setPages(false);
   fillRide();
   els.cameraError.hidden = true;
   pg.ride.hidden = false;
@@ -537,7 +538,7 @@ function fillRide() {
   setText(pg.rideGoLabel, cameraOn() ? 'Done' : 'Turn on camera');
 }
 pg.homeNewBtn.addEventListener('click', () => workouts.newWorkout());
-pg.rideBack.addEventListener('click', showHome);
+pg.rideBack.addEventListener('click', () => showHub());
 pg.rideCoach.addEventListener('change', () => {
   settings.voice = pg.rideCoach.checked ? 'coach' : 'auto';
   announcer.mode = settings.voice; save();
@@ -586,73 +587,100 @@ function renderStartLabel() {
 }
 workouts.renderHome();
 
-// ---------- tab bar (this phone times): Workouts, Sessions, Record, Riders, Settings ----------
-// Shown on the pages before the camera; Record opens Ride settings for the
-// workout picked on the Workouts tab, then the camera.
-const tb = Object.fromEntries(['tabBar', 'tabRecord', 'homeRecord', 'homeRecordLabel', 'sessPage', 'reviewPage', 'ridersPage'].map((id) => [id, $(id)]));
-let tab = 'home';
+// ---------- hub (this phone times): TrackTime in the middle, Workouts, Sessions, Riders, Settings around it ----------
+// The pages before the camera start here and come back here ("‹ TrackTime").
+// The TrackTime button opens Ride settings for the workout picked on Workouts
+// (shown under it as Next ride), then the camera.
+const tb = Object.fromEntries(['hub', 'hubGo', 'hubWkSub', 'hubSessSub', 'hubRidersSub', 'hubSetSub', 'sessPage', 'reviewPage', 'ridersPage'].map((id) => [id, $(id)]));
+let tab = 'hub';
 function tabPagesOff() {
   if (els.settings.open && els.settings.classList.contains('page')) els.settings.close();
   if (!tb.reviewPage.hidden) tb.reviewPage.dispatchEvent(new Event('tt-leave'));
-  tb.sessPage.hidden = true; tb.reviewPage.hidden = true; tb.ridersPage.hidden = true;
+  tb.hub.hidden = true; tb.sessPage.hidden = true; tb.reviewPage.hidden = true; tb.ridersPage.hidden = true;
 }
-function setTabBar(on, active = tab) {
-  tb.tabBar.hidden = !on;
-  document.body.classList.toggle('tabs-on', on);
-  if (!on) { document.body.classList.remove('tab-home'); return; }
-  tab = active;
-  // Workouts tab: a wide "Record · name" button stands in for the round one.
-  tb.tabBar.classList.toggle('at-home', active === 'home');
-  document.body.classList.toggle('tab-home', active === 'home');
-  const lit = active === 'review' ? 'sessions' : active;
-  for (const b of tb.tabBar.querySelectorAll('[data-tab]')) {
-    const here = b.dataset.tab === lit;
-    b.classList.toggle('on', here);
-    if (here) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  }
+/** The pages before the camera are up (the mode switch shows on them); active: which one. */
+function setPages(on, active = tab) {
+  document.body.classList.toggle('pages-on', on);
+  if (on) tab = active;
 }
-/** One of the tab pages ('home', 'sessions', 'review', 'riders'); quiet: the page fills itself. */
+/** The main screen in TrackTime mode (the Workouts list in Remote mode). */
+function showHub() {
+  if (isActive()) return;
+  if (appMode !== 'track') { showHome(); return; }
+  workouts.closeAll();
+  pg.ride.hidden = true; pg.home.hidden = true;
+  tabPagesOff();
+  tb.hub.hidden = false;
+  tb.hub.scrollTop = 0;
+  setPages(true, 'hub');
+  renderHub();
+}
+/** One of the hub's pages ('home', 'sessions', 'review', 'riders'); quiet: the page fills itself. */
 function showTab(name, { quiet = false } = {}) {
   if (appMode !== 'track' || isActive()) return;
+  if (name === 'hub') { showHub(); return; }
   if (name === 'home') { showHome(); return; }
   workouts.closeAll();
   pg.home.hidden = true; pg.ride.hidden = true;
   if (name !== 'review') tabPagesOff();
+  else tb.hub.hidden = true;
   tb.sessPage.hidden = name !== 'sessions';
   tb.reviewPage.hidden = name !== 'review';
   tb.ridersPage.hidden = name !== 'riders';
-  setTabBar(true, name);
+  setPages(true, name);
   if (quiet) return;
   if (name === 'sessions') openSessions();
   if (name === 'riders') renderRidersBook();
 }
-tb.tabBar.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-tab]');
+function showSettingsPage() {
+  if (appMode !== 'track' || isActive()) return;
+  workouts.closeAll();
+  tabPagesOff();
+  pg.home.hidden = true; pg.ride.hidden = true;
+  openSettings({ page: true, back: 'hub' });
+  setPages(true, 'settings');
+}
+tb.hub.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
   if (!b) return;
-  if (b.dataset.tab === 'settings') {
-    if (appMode !== 'track' || isActive()) return;
-    workouts.closeAll();
-    tabPagesOff();
-    pg.home.hidden = true; pg.ride.hidden = true;
-    openSettings({ page: true });
-    setTabBar(true, 'settings');
-    return;
-  }
-  showTab(b.dataset.tab);
+  if (b.dataset.go === 'settings') showSettingsPage();
+  else showTab(b.dataset.go);
 });
+for (const id of ['homeBack', 'sessBack', 'rbHubBack']) $(id).addEventListener('click', () => showHub());
 function recordTap() {
   if (isActive()) return;
   workouts.closeAll();
   tabPagesOff();
   showRide();
 }
-tb.tabRecord.addEventListener('click', recordTap);
-tb.homeRecord.addEventListener('click', recordTap);
-/** "Record · Розминка" on the Workouts tab, so the button says what it starts. */
+tb.hubGo.addEventListener('click', recordTap);
+let hubSessions = 0; // ignores answers to an older count when the hub is shown again quickly
+/** The hub's lines: what TrackTime rides next, and a count or state under each section. */
+function renderHub() {
+  renderPicked();
+  const n = workouts.savedCount();
+  setText(tb.hubWkSub, n ? `${n} saved` : 'Build one');
+  const known = riderBook?.riders?.length || 0;
+  setText(tb.hubRidersSub, !ridersAvailable() ? 'Android app' : settings.riders === false ? 'Off' : known ? `${known} known` : 'None yet');
+  setText(tb.hubSetSub, settings.voice === 'coach' ? 'Coach voice on' : 'Timing, camera, voice');
+  tb.hubSessSub.classList.remove('warn');
+  const ask = ++hubSessions;
+  store.listTimings().then((list) => {
+    if (ask !== hubSessions) return;
+    const unsent = list.filter((x) => x.laps?.length && (!x.sentAt || changedSinceSent(x))).length;
+    setText(tb.hubSessSub, unsent ? `${unsent} not sent` : list.length ? `${list.length} kept` : 'None yet');
+    tb.hubSessSub.classList.toggle('warn', unsent > 0);
+  }).catch(() => { if (ask === hubSessions) setText(tb.hubSessSub, 'Every timing'); });
+}
+/** "Next ride" under the TrackTime button, so the hub says what it starts. */
 function renderPicked() {
-  if (!workouts) return;
-  setText($('homeRecordLabel'), `Record · ${workouts.label()}`);
-  $('homeRecord').setAttribute('aria-label', `Record ${workouts.label()}: set up the camera`);
+  if (!workouts) return; // ($ lookups: this runs from the workouts' first onChange, above)
+  const def = workouts.current(), chart = $('hubNextChart');
+  setText($('hubNextName'), workouts.label());
+  setText($('hubNextMeta'), def ? ` · ${workoutMeta(def)}` : ' · lap times only');
+  chart.innerHTML = def ? profileSvg(def, 24) : '';
+  chart.hidden = !def;
+  $('hubGo').setAttribute('aria-label', `TrackTime: set up the camera for ${workouts.label()}`);
 }
 
 // ---------- modes: this phone times (TrackTime) or controls one (Remote) ----------
@@ -670,7 +698,7 @@ function showModes() {
   remote?.close();
   workouts.closeAll();
   pg.home.hidden = true; pg.ride.hidden = true;
-  tabPagesOff(); setTabBar(false);
+  tabPagesOff(); setPages(false);
   const last = lastMode();
   md.modeTrackLast.hidden = last !== 'track';
   md.modeRemoteLast.hidden = last !== 'remote';
@@ -682,7 +710,7 @@ function enterTrack() {
   md.modePage.hidden = true;
   rideBtnText.textContent = 'Ride with these numbers';
   renderModeSwitch();
-  showHome();
+  showHub();
   startHost();
 }
 function enterRemote(code = null) {
@@ -690,7 +718,7 @@ function enterRemote(code = null) {
   keepMode('remote');
   md.modePage.hidden = true;
   pg.home.hidden = true; pg.ride.hidden = true;
-  tabPagesOff(); setTabBar(false);
+  tabPagesOff(); setPages(false);
   rideBtnText.textContent = 'Send to camera phone';
   renderModeSwitch();
   remote ??= initRemote({
@@ -709,7 +737,7 @@ function remoteRide() {
 md.modeTrack.addEventListener('click', enterTrack);
 md.modeRemote.addEventListener('click', () => enterRemote());
 pg.homeModeBtn.addEventListener('click', () => { if (!cameraOn()) showModes(); });
-// Top-right Record / Remote switch on the tab pages and the Remote page (CSS shows it there).
+// Top-right Record / Remote switch on the hub, its pages and the Remote page (CSS shows it there).
 const modeSwitch = $('modeSwitch');
 function renderModeSwitch() {
   for (const b of modeSwitch.querySelectorAll('[data-mode]')) {
@@ -722,13 +750,13 @@ function renderModeSwitch() {
 function placeModeSwitch() {
   const set = els.settings;
   const page = set.open && set.classList.contains('page') && !set.classList.contains('over-cam')
-    ? set : [pg.home, $('sessPage'), $('ridersPage'), $('remotePage')].find((p) => !p.hidden);
+    ? set : [tb.hub, pg.home, $('sessPage'), $('ridersPage'), $('remotePage')].find((p) => !p.hidden);
   const host = page?.querySelector('.page-head, .sheet-head');
   if (host && modeSwitch.parentElement !== host) host.append(modeSwitch);
 }
 {
   const mo = new MutationObserver(placeModeSwitch);
-  for (const el of [pg.home, $('sessPage'), $('ridersPage'), $('remotePage'), els.settings]) mo.observe(el, { attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
+  for (const el of [tb.hub, pg.home, $('sessPage'), $('ridersPage'), $('remotePage'), els.settings]) mo.observe(el, { attributes: true, attributeFilter: ['hidden', 'open', 'class'] });
 }
 modeSwitch.addEventListener('click', (e) => {
   const b = e.target.closest('[data-mode]');
@@ -1062,11 +1090,9 @@ function renderDone() {
 }
 /** Timing started (here or from the coach's phone): the camera screen comes to the front. */
 function leavePagesForTiming() {
-  const bar = $('tabBar');
-  if (bar.hidden) return;
-  bar.hidden = true;
-  document.body.classList.remove('tabs-on');
-  for (const id of ['home', 'sessPage', 'reviewPage', 'ridersPage']) $(id).hidden = true;
+  if (!document.body.classList.contains('pages-on')) return;
+  document.body.classList.remove('pages-on');
+  for (const id of ['hub', 'home', 'sessPage', 'reviewPage', 'ridersPage']) $(id).hidden = true;
   if (els.settings.open && els.settings.classList.contains('page')) els.settings.close();
 }
 /** Set up with no laps: a compact top (status + marker hint) and no lap row. */
@@ -1296,7 +1322,7 @@ function stopCamera() {
   renderLaps();
   els.hud.hidden = true;
   els.panel.hidden = true;
-  showHome();
+  showHub();
 }
 $('camClose').addEventListener('click', stopCamera);
 
@@ -2218,14 +2244,14 @@ function fillSettings() {
   fillRidersSettings();
   if (!native) $('camInfo').textContent = `${describeCamera()} Now: ${ratesText()}`;
 }
-/** Settings: a sheet over the camera, or the Settings tab's page (page: true). */
+/** Settings: a sheet over the camera, or a page of its own from the hub (page: true). */
 function openSettings({ page = false, back = null } = {}) {
   fillSettings();
   settingsBackTo = back;
   showSettingsGroup(null);
   if (native) fillCamera();
   if (els.settings.open) els.settings.close();
-  // From the camera it is the same page as the Settings tab, over the camera (modal, no tab bar).
+  // From the camera it is the same page as from the hub, over the camera (modal).
   const overCamera = back === 'camera';
   els.settings.classList.toggle('page', page || overCamera);
   els.settings.classList.toggle('over-cam', overCamera);
@@ -2233,12 +2259,13 @@ function openSettings({ page = false, back = null } = {}) {
   if (page && !overCamera) els.settings.show(); else els.settings.showModal();
   els.settingsBtn.setAttribute('aria-expanded', String(!page));
 }
-let settingsBackTo = null; // 'ride': the page's back arrow returns to Ride settings; 'camera': to the camera
+let settingsBackTo = null; // the page's back arrow returns to 'ride' (Ride settings), 'camera' or 'hub' (TrackTime)
 els.settingsBtn.addEventListener('click', () => openSettings({ back: 'camera' }));
 $('settingsBack').addEventListener('click', () => {
   if (els.settings.dataset.sub) { showSettingsGroup(null); return; }
   els.settings.close();
   if (settingsBackTo === 'ride') showRide();
+  else if (settingsBackTo === 'hub') showHub();
 });
 // Settings is a short index: one line per group with its current value; a tap opens that group alone.
 const SET_TITLES = { timing: 'Timing', voice: 'Voice', camera: 'Camera and photo-finish', riders: 'Riders', board: 'Time board', remote: 'Coach remote', stopwatch: 'Laptop stopwatch', display: 'Display', storage: 'Storage', about: 'About' };
@@ -2249,7 +2276,7 @@ function showSettingsGroup(sub) {
   $('settingsTitle').textContent = sub ? SET_TITLES[sub] : 'Settings';
   const back = $('settingsBack');
   back.hidden = !sub && !settingsBackTo;
-  back.setAttribute('aria-label', sub ? 'Back to Settings' : settingsBackTo === 'camera' ? 'Back to the camera' : 'Back to Ride settings');
+  back.setAttribute('aria-label', sub ? 'Back to Settings' : settingsBackTo === 'camera' ? 'Back to the camera' : settingsBackTo === 'hub' ? 'Back to TrackTime' : 'Back to Ride settings');
   if (sub === 'storage') fillStorage();
   if (!sub) renderSettingsIndex();
   d.querySelector('.sheet-body').scrollTop = 0;

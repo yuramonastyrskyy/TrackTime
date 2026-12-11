@@ -112,8 +112,10 @@ try {
   // Tripod: TrackTime mode, Free riding, camera on.
   await tri.goto(base + q);
   await shot(tri, '01-tripod-home'); // opens in Record mode: no mode page
+  await tri.click('#hubNext'); // the hub's Next ride line opens Workouts
   await tri.click('#homeFree');
-  await tri.click('#homeRecord'); // Free riding picked, Record · Free riding opens Ride settings
+  await tri.click('#homeBack'); // ‹ TrackTime
+  await tri.click('#hubGo'); // Free riding picked: the TrackTime button opens Ride settings
   await until(() => visible(tri, 'rideRemoteRow'), 3000, 'ride settings');
   await tri.click('#rideGoBtn');
   await until(() => tri.evaluate(() => window.__tt.state === 'setup'), 10000, 'camera on');
