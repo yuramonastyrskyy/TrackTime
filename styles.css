@@ -867,7 +867,8 @@ html.native-cam .tt video { display: none; }
 .tt .intro.hub > .hub-mid { flex: 1 0 400px; }
 /* The square of tiles takes the room left under the title, so it fits a short screen too. */
 .tt .hub-mid { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
-.tt .hub-grid, .tt .hub-next { width: min(100cqw, 100cqh - 150px, 500px); }
+/* No Next ride card under it any more (the ride type is picked after TrackTime), so the square takes the height. */
+.tt .hub-grid { width: min(100cqw, 100cqh, 500px); }
 .tt .hub-grid { position: relative; aspect-ratio: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .tt .hub-tile {
   display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; min-width: 0;
@@ -886,13 +887,6 @@ html.native-cam .tt video { display: none; }
 .tt .hub-go { position: absolute; left: 50%; top: 50%; width: 60.5%; aspect-ratio: 212 / 144; transform: translate(-50%, -50%); padding: 0; border: 0; background: transparent; display: block; }
 .tt .hub-go svg { display: block; width: 100%; height: 100%; }
 .tt .hub-go:active { transform: translate(-50%, -50%) scale(.96); }
-.tt .hub-next { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border: 1px solid var(--tt-border); border-radius: 20px; background: transparent; color: var(--tt-text); text-align: left; }
-.tt .hub-next-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.tt .hub-k { font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--tt-timber); }
-.tt .hub-next b { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tt .hub-meta { font-weight: 600; color: var(--tt-text-2); }
-.tt .hub-next .wk-chart svg { height: 24px; }
-.tt .hub-change { flex: none; font-size: 17px; font-weight: 700; color: var(--tt-text-2); }
 /* Ride type: what the TrackTime button opens. Group ride and Rocket big, the rest in a list; .last = the type ridden last. */
 .tt .rt-big { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .tt .rt-list { display: flex; flex-direction: column; gap: 10px; }

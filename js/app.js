@@ -17,7 +17,7 @@ import {
 import { workoutFromPlan, unrollWorkout } from './workout.js';
 import { runWorkout, crossingEvents, fastTargetMs } from './workoutEngine.js';
 import { VoiceQueue, WORKOUT_CLIPS } from './workoutVoice.js';
-import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines, workoutMeta, profileSvg } from './workoutView.js';
+import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines } from './workoutView.js';
 import { initLists, openRecordings, resetSendBtn, formatDuration, changedSinceSent } from './lists.js';
 import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
 import { initRidersBook, renderRidersBook } from './ridersBookView.js';
@@ -497,7 +497,7 @@ function renderWorkoutSetup() {
 workouts = initWorkouts({
   showToast, arm, disarm, storage: localStore(),
   canChange: () => !isActive(),
-  onChange: () => { workouts?.renderHome(); renderPicked(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
+  onChange: () => { workouts?.renderHome(); renderWorkoutSetup(); if (state === 'setup') drawOverlay(); },
   // The Workouts page from the hub manages the list; Group ride's step picks.
   listMode: () => (appMode !== 'track' ? 'remote' : groupStep ? 'pick' : 'manage'),
   onRide: () => { if (appMode === 'remote') { remoteRide(); return; } setRideType('group'); groupStep = true; showRide(); }, // the builder's Ride: a workout is a Group ride
@@ -532,7 +532,6 @@ function showHome() {
   pg.ride.hidden = true;
   tabPagesOff();
   pg.home.hidden = false;
-  renderPicked();
   setPages(!rem, 'home');
 }
 function showRide() {
@@ -644,7 +643,7 @@ workouts.renderHome();
 // ---------- hub (this phone times): TrackTime in the middle, Workouts, Sessions, Riders, Settings around it ----------
 // The pages before the camera start here and come back here ("‹ TrackTime").
 // The TrackTime button opens Ride type, then Ride settings (Group ride: after
-// its Workouts step; the workout picked there shows under it as Next ride), then the camera.
+// its Workouts step), then the camera. No "Next ride" card: the ride type is picked after TrackTime (owner, Dec 11).
 const tb = Object.fromEntries(['hub', 'hubGo', 'hubWkSub', 'hubSessSub', 'hubRidersSub', 'hubSetSub', 'sessPage', 'reviewPage', 'ridersPage'].map((id) => [id, $(id)]));
 let tab = 'hub';
 function tabPagesOff() {
@@ -700,25 +699,18 @@ tb.hub.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]');
   if (!b) return;
   if (b.dataset.go === 'settings') showSettingsPage();
-  else if (b.dataset.go === 'next') changeNextRide();
   else showTab(b.dataset.go);
 });
 for (const id of ['sessBack', 'rbHubBack']) $(id).addEventListener('click', () => showHub());
 $('homeBack').addEventListener('click', () => (groupStep && appMode === 'track' ? showRideType() : showHub()));
-/** "Next ride" on the hub: Group ride opens its step to change the workout, the others Ride type. */
-function changeNextRide() {
-  if (isActive() || appMode !== 'track') return;
-  if (usesWorkout(rideType)) showGroupStep(); else showRideType();
-}
 function recordTap() {
   if (isActive()) return;
   showRideType();
 }
 tb.hubGo.addEventListener('click', recordTap);
 let hubSessions = 0; // ignores answers to an older count when the hub is shown again quickly
-/** The hub's lines: what TrackTime rides next, and a count or state under each section. */
+/** The hub's lines: a count or state under each section. */
 function renderHub() {
-  renderPicked();
   const n = workouts.savedCount();
   setText(tb.hubWkSub, n ? `${n} saved` : 'Build one');
   const known = riderBook?.riders?.length || 0;
@@ -731,21 +723,6 @@ function renderHub() {
     setText(tb.hubSessSub, unsent ? `${unsent} not sent` : list.length ? `${list.length} kept` : 'None yet');
     tb.hubSessSub.classList.toggle('warn', unsent > 0);
   }).catch(() => { if (ask === hubSessions) { setText(tb.hubSessSub, 'Every timing'); tb.hubSessSub.classList.remove('warn'); } });
-}
-/**
- * "Next ride" under the TrackTime button, so the hub says what it starts: the
- * ride type last picked, and for Group ride its workout (or Free riding).
- */
-function renderPicked() {
-  if (!workouts) return; // ($ lookups: this runs from the workouts' first onChange, above)
-  const group = usesWorkout(rideType);
-  const def = group ? workouts.current() : null, chart = $('hubNextChart');
-  const name = group ? `Group ride · ${workouts.label()}` : rideTypeName(rideType);
-  setText($('hubNextName'), name);
-  setText($('hubNextMeta'), def ? ` · ${workoutMeta(def)}` : ' · lap times only');
-  chart.innerHTML = def ? profileSvg(def, 24) : '';
-  chart.hidden = !def;
-  $('hubGo').setAttribute('aria-label', `TrackTime: set up the camera for ${name}`);
 }
 
 // ---------- modes: this phone times (TrackTime) or controls one (Remote) ----------
