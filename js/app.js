@@ -724,14 +724,13 @@ function renderHub() {
   const known = riderBook?.riders?.length || 0;
   setText(tb.hubRidersSub, !ridersAvailable() ? 'Android app' : settings.riders === false ? 'Off' : known ? `${known} known` : 'None yet');
   setText(tb.hubSetSub, settings.voice === 'coach' ? 'Coach voice on' : 'Timing, camera, voice');
-  tb.hubSessSub.classList.remove('warn');
   const ask = ++hubSessions;
   store.listTimings().then((list) => {
     if (ask !== hubSessions) return;
     const unsent = list.filter((x) => x.laps?.length && (!x.sentAt || changedSinceSent(x))).length;
     setText(tb.hubSessSub, unsent ? `${unsent} not sent` : list.length ? `${list.length} kept` : 'None yet');
     tb.hubSessSub.classList.toggle('warn', unsent > 0);
-  }).catch(() => { if (ask === hubSessions) setText(tb.hubSessSub, 'Every timing'); });
+  }).catch(() => { if (ask === hubSessions) { setText(tb.hubSessSub, 'Every timing'); tb.hubSessSub.classList.remove('warn'); } });
 }
 /**
  * "Next ride" under the TrackTime button, so the hub says what it starts: the
