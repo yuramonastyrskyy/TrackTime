@@ -11,6 +11,7 @@
 // the gold arrow = Build up. Rests have a length only. A repeat holds blocks
 // ridden 2–20 times.
 
+import { shown } from './i18n.js';
 import {
   TRACK_POSITIONS, DEFAULT_TOLERANCE_MS, parseWorkout, unrollWorkout, estimate, kmh, shorthand,
   formatTenths, positionLabel, positionById, goalMiddleMs, MAX_LAPS, SET_TIMES, SET_MAX_BLOCKS,
@@ -864,7 +865,8 @@ export function renderStrip(els, snap, run, { muted = false } = {}) {
   const next = snap.next ? run.intervals[snap.next.index] : null;
   setText(els.wkNext, next ? `Next: ${intervalLine(next)}` : 'Last block');
 }
-function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+// shown(): the page may show the text translated (js/i18n.js).
+function setText(el, t) { if (el && el.textContent !== t && el.textContent !== shown(t)) el.textContent = t; }
 
 /** Intervals in the summary, done / skipped / partial / not started, grouped by the workout's steps. */
 export function renderIntervals(container, snap, run) {

@@ -13,8 +13,19 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=84">
+  <link rel="stylesheet" href="styles.css?v=85">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
+  <!-- Ukrainian (js/i18n.js): the page stays hidden until it is translated, so English doesn't flash first. -->
+  <style>.i18n-wait body { visibility: hidden; }</style>
+  <script>
+    try {
+      var lang = localStorage.getItem('tracktime.lang');
+      if (lang === 'uk' || (!lang && /^uk/i.test(navigator.language || ''))) {
+        document.documentElement.classList.add('i18n-wait');
+        setTimeout(function () { document.documentElement.classList.remove('i18n-wait'); }, 3000);
+      }
+    } catch (e) { /* private mode */ }
+  </script>
 </head>
 <body class="tt">
   <!-- Icons, drawn once and reused with <use>. -->
@@ -612,6 +623,12 @@
                 <input id="highContrast" class="sw" type="checkbox">
               </label>
             </div>
+            <h3 id="gLang" class="group-h">Language</h3>
+            <div id="lang" class="card" role="radiogroup" aria-labelledby="gLang">
+              <label class="opt"><input type="radio" name="lang" value="auto"><span>Automatic<small>Follows the phone or Telegram language</small></span></label>
+              <label class="opt"><input type="radio" name="lang" value="en"><span translate="no">English</span></label>
+              <label class="opt"><input type="radio" name="lang" value="uk"><span translate="no">Українська</span></label>
+            </div>
           </section>
 
           <section data-sp="storage" class="group" aria-labelledby="gStorage">
@@ -826,6 +843,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=84"></script>
+  <script type="module" src="js/app.js?v=85"></script>
 </body>
 </html>

@@ -11,6 +11,8 @@
 //    The gap to target is said the same way ("плюс" + "ноль-три").
 // "auto" uses the phone voice when it has one, otherwise the clips.
 
+import { plural } from './i18n/core.js';
+
 export class Announcer {
   constructor({ mode = 'auto', lang = 'en-US', clipsBase = 'audio/en/', coachBase = 'audio/coach/' } = {}) {
     this.mode = mode;
@@ -79,7 +81,7 @@ export class Announcer {
 
   sayStart() {
     if (this.mode === 'coach') { this.playClips([this.coachWord('start')]); return; }
-    this.speak('start', ['start']);
+    this.speak(this.lang.startsWith('uk') ? 'старт' : 'start', ['start']);
   }
 
   /**
@@ -90,7 +92,7 @@ export class Announcer {
   sayLap(text, { gap = null, decimals = 1, nextBlock = false } = {}) {
     const opts = { gap, decimals, nextBlock };
     if (this.mode === 'coach') { this.playClips(this.coachKeys(text).concat(this.coachExtras(opts))); return; }
-    this.speak(spokenText(text, opts), wordsFor(text).concat(extraWords(opts)));
+    this.speak(spokenText(text, opts, this.lang), wordsFor(text).concat(extraWords(opts)));
   }
 
   /** Buffer keys for the coach's call, falling back to English digits she hasn't recorded. */
@@ -243,15 +245,34 @@ export function extraWords({ gap = null, decimals = 1, nextBlock = false } = {})
   return out;
 }
 
-/** What the phone voice says for the same extras: "24.3. plus 0.3. next block". */
-export function spokenText(text, { gap = null, decimals = 1, nextBlock = false } = {}) {
-  let out = text;
+/**
+ * What the phone voice says for the same extras: "24.3. plus 0.3. next block";
+ * in Ukrainian (lang 'uk-UA') "24 і 3. плюс 0 і 3. наступний блок".
+ */
+export function spokenText(text, { gap = null, decimals = 1, nextBlock = false } = {}, lang = 'en-US') {
+  const uk = lang.toLowerCase().startsWith('uk');
+  const time = uk ? ukTime : (x) => x;
+  let out = time(text);
   if (gap !== null && Number.isFinite(gap)) {
     const abs = Math.abs(gap).toFixed(decimals);
-    out += `. ${gap < 0 && Number(abs) !== 0 ? 'minus' : 'plus'} ${abs}`;
+    const minus = gap < 0 && Number(abs) !== 0;
+    out += `. ${uk ? (minus ? 'мінус' : 'плюс') : (minus ? 'minus' : 'plus')} ${time(abs)}`;
   }
-  if (nextBlock) out += '. next block';
+  if (nextBlock) out += uk ? '. наступний блок' : '. next block';
   return out;
+}
+
+/** A lap time as a Ukrainian rider says it: "23.7" -> "23 і 7"; "1:05.2" -> "1 хвилина 5 і 2". */
+function ukTime(text) {
+  let rest = text, out = '';
+  const colon = rest.indexOf(':');
+  if (colon >= 0) {
+    const m = Number(rest.slice(0, colon));
+    out = `${m} ${plural(m, 'хвилина', 'хвилини', 'хвилин')} `;
+    rest = rest.slice(colon + 1);
+  }
+  const [whole, frac] = rest.split('.');
+  return `${out}${Number(whole)}${frac ? ` і ${frac}` : ''}`;
 }
 
 // Coach clips (audio/coach/): whole calls 00..99 and the words, generated in

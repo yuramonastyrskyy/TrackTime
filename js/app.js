@@ -3,6 +3,7 @@ import {
   inRestWindow, RESUME_EARLY_MS, autoIgnoreMs,
 } from './detector.js';
 import { Announcer } from './speech.js';
+import { initI18n, t, shown, onLangChange, langSetting, setLangSetting, speechLang, currentLang, LANGS } from './i18n.js';
 import { GLSampler } from './glsampler.js';
 import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF, buildBandLine, bandText, bandCols } from './photofinish.js';
 import { PhotoFinishViewer } from './finishView.js';
@@ -66,7 +67,8 @@ const els = {
 const native = nativeApi();
 document.documentElement.classList.toggle('native-app', !!native);
 /** Sets text only when it changed, so nothing re-lays out for nothing. */
-function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+// shown(): the page may show the text translated (js/i18n.js).
+function setText(el, text) { if (el.textContent !== text && el.textContent !== shown(text)) el.textContent = text; }
 
 // ---------- settings ----------
 const STORE_KEY = 'tracktime.settings.v1';
@@ -86,7 +88,8 @@ function save() {
 }
 
 // ---------- state ----------
-const announcer = new Announcer({ mode: settings.voice });
+initI18n();
+const announcer = new Announcer({ mode: settings.voice, lang: speechLang() });
 const counter = new LapCounter(settings.ignoreSec * 1000);
 let state = 'off';           // off | setup | learning | armed | timing
 let stream = null;
@@ -554,7 +557,7 @@ function fillRide() {
   pg.rideRiders.checked = settings.riders !== false;
   pg.rideBoardRow.hidden = !els.boardBtn || els.boardBtn.closest('[hidden]') !== null;
   setText(pg.rideBoardText, els.boardStatusText?.textContent || 'Not connected');
-  setText(pg.rideBoardBtn, els.boardBtn?.textContent.startsWith('Disconnect') ? 'Disconnect' : 'Connect');
+  setText(pg.rideBoardBtn, board.state !== 'off' ? 'Disconnect' : 'Connect');
   setText(pg.rideGoLabel, cameraOn() ? 'Done' : 'Turn on camera');
 }
 pg.homeNewBtn.addEventListener('click', () => workouts.newWorkout());
@@ -2112,8 +2115,8 @@ function drawOverlay() {
     keepPlanOffMarkers(Math.max(a.y, b.y));
     free = freeBand();
   }
-  chips.top = drawHandle(a, 1, 'Top of track', editable, W, free);
-  chips.inner = drawHandle(b, 2, 'Inner edge', editable, W, free);
+  chips.top = drawHandle(a, 1, t('Top of track'), editable, W, free);
+  chips.inner = drawHandle(b, 2, t('Inner edge'), editable, W, free);
 }
 
 // Same for the plan strip at the bottom: in Set up it steps aside while a
@@ -2352,7 +2355,7 @@ function renderSettingsIndex() {
   sum('board', `${bs === 'on' ? 'Connected' : bs === 'connecting' ? 'Connecting…' : bs === 'lost' ? 'Lost, reconnecting' : 'Not connected'} · brightness ${settings.boardBrightness ?? 60}`);
   sum('remote', $('rcSetText').textContent || 'Nobody paired yet');
   sum('stopwatch', settings.stopwatchCode ? `Code ${settings.stopwatchCode}${els.linkStatus.classList.contains('ok') ? ' · connected' : ''}` : 'Off');
-  sum('display', `High contrast ${document.body.classList.contains('hc') ? 'on' : 'off'}`);
+  sum('display', `High contrast ${document.body.classList.contains('hc') ? 'on' : 'off'} · ${LANGS[currentLang()]}`);
   sum('about', `Version ${APP_V} · developer options ${settings.dev ? 'on' : 'off'}`);
   sum('storage', 'Video files and saved sessions');
   storageLine().then((t) => { if (t) sum('storage', t); });
@@ -2470,6 +2473,17 @@ function applyContrast() {
   drawOverlay();
 }
 moreContrast?.addEventListener?.('change', applyContrast);
+// Language: Automatic (Telegram's, else the phone's), English or Ukrainian.
+const langPick = $('lang');
+const showLang = () => { for (const r of langPick.querySelectorAll('input')) r.checked = r.value === langSetting(); };
+showLang();
+langPick.addEventListener('change', (e) => { if (e.target.name === 'lang') setLangSetting(e.target.value); });
+onLangChange(() => {
+  announcer.lang = speechLang();
+  showLang();
+  renderSettingsIndex();
+  drawOverlay();
+});
 els.highContrast.addEventListener('change', () => { settings.highContrast = els.highContrast.checked; save(); applyContrast(); });
 applyContrast();
 // Developer options: test switches, frame rates and Save data stay hidden
@@ -2537,7 +2551,7 @@ els.clearBtn.addEventListener('click', () => {
 els.copyBtn.addEventListener('click', async () => {
   const dec = settings.decimals;
   const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  const text = [`TrackTime, ${date}`, ...counter.laps.map((l) => `Lap ${l.lap}: ${formatLap(l.ms, dec)}`)].join('\n');
+  const text = [t(`TrackTime, ${date}`), ...counter.laps.map((l) => t(`Lap ${l.lap}: ${formatLap(l.ms, dec)}`))].join('\n');
   try {
     await navigator.clipboard.writeText(text);
     els.camMenu.close();
