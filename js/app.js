@@ -1904,7 +1904,7 @@ function renderFinishReadout(ms) {
   const b = document.createElement('b'); b.textContent = off;
   const parts = [b, document.createTextNode(' from the timed crossing')];
   if (lap && Math.abs(ms) >= 1) {
-    parts.push(document.createTextNode(` · lap to the cursor ${formatLap(lap.ms + ms, 2)}`));
+    parts.push(document.createTextNode(` · ${t(`lap to the cursor ${formatLap(lap.ms + ms, 2)}`)}`));
   }
   $('pfRead').replaceChildren(...parts);
 }
