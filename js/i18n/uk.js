@@ -388,7 +388,10 @@ export default {
   'No photo-finish was saved for this crossing.': 'Для цього перетину фотофініш не збережено.',
   '{} fps: one frame every {} ms.': '{} к/с: кадр кожні {} мс.',
   'Time runs left to right; the dashed line is where the lap was timed.': 'Час іде зліва направо; пунктир — там, де зафіксовано коло.',
-  'Stitched from the frames: each column shows what was on the line at that moment. Pinch to see the whole group.': 'Зшито з кадрів: кожен стовпчик — те, що було на лінії в ту мить. Зведіть пальці, щоб побачити всю групу.',
+  // The note is translated sentence by sentence (core.js), so one key per sentence.
+  'Stitched from the frames: each column shows what was on the line at that moment.': 'Зшито з кадрів: кожен стовпчик — те, що було на лінії в ту мить.',
+  'Pinch to see the whole group.': 'Зведіть пальці, щоб побачити всю групу.',
+  'from the timed crossing': 'від зафіксованого перетину',
   'Between frames the picture blends the two nearest frames.': 'Між кадрами картинка змішує два найближчі кадри.',
   'Moving the cursor never changes the lap time.': 'Курсор не змінює час кола.',
   'lap to the cursor {}': 'коло до курсора {}',

@@ -229,6 +229,12 @@ final class FinishBand {
         return bg;
     }
 
+    private static void sample(byte[] b, int p0, int p1, double w0, double w1, double[] o) {
+        o[0] = (b[p0] & 255) * w0 + (b[p1] & 255) * w1;
+        o[1] = (b[p0 + 1] & 255) * w0 + (b[p1 + 1] & 255) * w1;
+        o[2] = (b[p0 + 2] & 255) * w0 + (b[p1 + 2] & 255) * w1;
+    }
+
     private Picture draw(double from, double to, double[] t, byte[][] f, byte[] bg, double v) {
         int R = rows, K = cols, n = t.length;
         double c = (K - 1) / 2.0;
@@ -238,53 +244,66 @@ final class FinishBand {
         Picture p = new Picture();
         p.width = width; p.height = R; p.t0 = from; p.stepMs = stepMs; p.speed = v;
         byte[] out = new byte[width * R * 3];
-        int j = 0;
-        int[] col = new int[R * 3];
+        int kc = (int) Math.round(c);
+        double[] sa = new double[3], sb = new double[3], ga = new double[3], gb = new double[3];
+        int a = 0;
         for (int x = 0; x < width; x++) {
             double tau = from + x * stepMs;
-            while (j + 1 < n && Math.abs(t[j + 1] - tau) <= Math.abs(t[j] - tau)) j++;
-            boolean gap = Math.abs(t[j] - tau) > gapMs / 2;
-            // Place on the band that reached the line at tau; if the nearest frame has
-            // it outside its band, the next nearest one.
-            double kf = c - v * (tau - t[j]);
-            int fj = j;
-            if (kf < 0 || kf > K - 1) {
-                int alt = tau > t[j] ? j + 1 : j - 1;
-                if (alt >= 0 && alt < n) {
-                    double ka = c - v * (tau - t[alt]);
-                    if (ka >= 0 && ka <= K - 1) { kf = ka; fj = alt; }
+            // The frames either side of tau: a at or before it, b = a + 1 after it.
+            while (a + 1 < n && t[a + 1] <= tau) a++;
+            int b = Math.min(n - 1, a + 1);
+            // Where the place that reached the line at tau sits in each frame's band.
+            double ka = c - v * (tau - t[a]), kb = c - v * (tau - t[b]);
+            boolean okA = ka >= 0 && ka <= K - 1 && Math.abs(tau - t[a]) <= gapMs / 2;
+            boolean okB = b != a && kb >= 0 && kb <= K - 1 && Math.abs(t[b] - tau) <= gapMs / 2;
+            // Cross-fade from a to b by time: the rider (moving at v) is in the same
+            // place in both, so it stays sharp, while seams between frames (a speed a
+            // little off, parts moving at other speeds: wheels, legs) blend instead of
+            // stepping, and so does the frame's own blur.
+            double wb;
+            if (okA && okB) {
+                wb = (tau - t[a]) / (t[b] - t[a]);
+                wb = wb * wb * (3 - 2 * wb);
+            } else if (okA) wb = 0;
+            else if (okB) wb = 1;
+            else {
+                // Neither band holds it (faster than the band): nearest frame, clamped.
+                double da = Math.abs(tau - t[a]), db = Math.abs(t[b] - tau);
+                if (Math.min(da, db) > gapMs / 2) {
+                    for (int r = 0; r < R; r++) {
+                        int o = (r * width + x) * 3, g = (r >> 3) & 1;
+                        out[o] = (byte) (g == 1 ? 34 : 28); out[o + 1] = (byte) (g == 1 ? 40 : 34); out[o + 2] = (byte) (g == 1 ? 48 : 42);
+                    }
+                    continue;
                 }
-                kf = Math.max(0, Math.min(K - 1, kf));
+                if (da <= db) { wb = 0; ka = Math.max(0, Math.min(K - 1, ka)); }
+                else { wb = 1; kb = Math.max(0, Math.min(K - 1, kb)); }
             }
-            if (gap) {
-                for (int r = 0; r < R; r++) {
-                    int o = (r * width + x) * 3, g = (r >> 3) & 1;
-                    out[o] = (byte) (g == 1 ? 34 : 28); out[o + 1] = (byte) (g == 1 ? 40 : 34); out[o + 2] = (byte) (g == 1 ? 48 : 42);
-                }
-                continue;
-            }
-            int k0 = (int) Math.floor(kf), k1 = Math.min(K - 1, k0 + 1);
-            double w1 = kf - k0, w0 = 1 - w1;
-            int kc = (int) Math.round(c);
-            byte[] fr = f[fj];
+            double wa = 1 - wb;
+            int a0 = (int) Math.floor(Math.max(0, Math.min(K - 1, ka))), a1 = Math.min(K - 1, a0 + 1);
+            double aw1 = Math.max(0, Math.min(1, ka - a0)), aw0 = 1 - aw1;
+            int b0 = (int) Math.floor(Math.max(0, Math.min(K - 1, kb))), b1 = Math.min(K - 1, b0 + 1);
+            double bw1 = Math.max(0, Math.min(1, kb - b0)), bw0 = 1 - bw1;
+            byte[] fa = f[a], fb = f[b];
             for (int r = 0; r < R; r++) {
-                int p0 = (r * K + k0) * 3, p1 = (r * K + k1) * 3, pc = (r * K + kc) * 3;
-                double cr = (fr[p0] & 255) * w0 + (fr[p1] & 255) * w1;
-                double cg = (fr[p0 + 1] & 255) * w0 + (fr[p1 + 1] & 255) * w1;
-                double cb = (fr[p0 + 2] & 255) * w0 + (fr[p1 + 2] & 255) * w1;
-                // Unmoving background -> the line's empty colour (streaks), softly.
-                // (Background interpolated like the sample, so its sharp edges cancel out.)
-                double br = (bg[p0] & 255) * w0 + (bg[p1] & 255) * w1;
-                double bgg = (bg[p0 + 1] & 255) * w0 + (bg[p1 + 1] & 255) * w1;
-                double bb = (bg[p0 + 2] & 255) * w0 + (bg[p1 + 2] & 255) * w1;
+                int row = r * K, pc = (row + kc) * 3;
+                sample(fa, (row + a0) * 3, (row + a1) * 3, aw0, aw1, sa);
+                sample(bg, (row + a0) * 3, (row + a1) * 3, aw0, aw1, ga);
+                if (wb > 0) {
+                    sample(fb, (row + b0) * 3, (row + b1) * 3, bw0, bw1, sb);
+                    sample(bg, (row + b0) * 3, (row + b1) * 3, bw0, bw1, gb);
+                } else { sb[0] = sb[1] = sb[2] = 0; gb[0] = gb[1] = gb[2] = 0; }
+                double cr = sa[0] * wa + sb[0] * wb, cg = sa[1] * wa + sb[1] * wb, cb = sa[2] * wa + sb[2] * wb;
+                // The empty band at the same places (interpolated like the samples, so its sharp edges cancel out).
+                double br = ga[0] * wa + gb[0] * wb, bgg = ga[1] * wa + gb[1] * wb, bb = ga[2] * wa + gb[2] * wb;
+                double lr = bg[pc] & 255, lg = bg[pc + 1] & 255, lb = bg[pc + 2] & 255; // the line's empty colour
                 double diff = Math.abs(cr - br) + Math.abs(cg - bgg) + Math.abs(cb - bb);
-                double a = Math.max(0, Math.min(1, (diff - 36) / 36.0));
-                cr = cr * a + (bg[pc] & 255) * (1 - a);
-                cg = cg * a + (bg[pc + 1] & 255) * (1 - a);
-                cb = cb * a + (bg[pc + 2] & 255) * (1 - a);
+                double al = Math.max(0, Math.min(1, (diff - 36) / 36.0));
+                cr = cr * al + lr * (1 - al);
+                cg = cg * al + lg * (1 - al);
+                cb = cb * al + lb * (1 - al);
                 int o = (r * width + x) * 3;
-                col[r * 3] = (int) cr; col[r * 3 + 1] = (int) cg; col[r * 3 + 2] = (int) cb;
-                out[o] = (byte) col[r * 3]; out[o + 1] = (byte) col[r * 3 + 1]; out[o + 2] = (byte) col[r * 3 + 2];
+                out[o] = (byte) Math.round(Math.min(255, cr)); out[o + 1] = (byte) Math.round(Math.min(255, cg)); out[o + 2] = (byte) Math.round(Math.min(255, cb));
             }
         }
         // Short exposures make a dark picture: stretch so the bright end sits near white.
