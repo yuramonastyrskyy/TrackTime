@@ -149,12 +149,23 @@ export class Announcer {
       if (!buf) continue;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(this.ctx.destination);
+      src.connect(this.output());
       src.start(t);
       this.current.push(src);
       t += buf.duration + 0.02;
     }
     return t - this.ctx.currentTime;
+  }
+
+  /**
+   * Where clips play into: a boost (VOICE_BOOST) into a compressor that holds
+   * the peaks down, so the voice is louder than the files alone allow (they
+   * are already near full scale) without clipping. Built once per context.
+   */
+  output() {
+    if (this.out?.context === this.ctx) return this.out;
+    this.out = voiceChain(this.ctx);
+    return this.out;
   }
 
   /**
@@ -232,6 +243,24 @@ export class Announcer {
 }
 
 export const PAUSE = '_';
+
+/** How much louder clips play than their files: 2.5x is about +8 dB. */
+export const VOICE_BOOST = 2.5;
+
+/** Gain then a fast, hard compressor (close to a limiter); returns the input node. */
+export function voiceChain(ctx, boost = VOICE_BOOST) {
+  const gain = ctx.createGain();
+  gain.gain.value = boost;
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -12;
+  comp.knee.value = 6;
+  comp.ratio.value = 12;
+  comp.attack.value = 0.002;
+  comp.release.value = 0.15;
+  gain.connect(comp);
+  comp.connect(ctx.destination);
+  return gain;
+}
 
 /** Clip words said after the lap time: [PAUSE, "plus", "0", "point", "3", PAUSE, "nextblock"]. */
 export function extraWords({ gap = null, decimals = 1, nextBlock = false } = {}) {
