@@ -54,6 +54,7 @@ test('the plan strip', () => {
 
 test('a workout block in a sentence', () => {
   assert.equal(tr('10 laps in the corridor'), '10 кіл у коридорі');
+  assert.equal(tr('10 laps in the middle of the track'), '10 кіл посередині треку');
   assert.equal(tr('. The phone warns when a lap is slower than 24.5 s or faster than 23.5 s.'),
     '. Телефон попереджає, коли коло повільніше за 24.5 с або швидше за 23.5 с.');
   assert.equal(tr('This workout has a problem in block 2: the target must be 15.0–60.0 s in 0.1 s steps.'),

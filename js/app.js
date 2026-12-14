@@ -200,10 +200,10 @@ function renderLink(s) {
 const board = new LapBoard({ onState: renderBoard });
 // Message: colour|time|line, e.g. "g|23.8|b". With a Pacemaker plan the time
 // takes the lap's band colour (else 'a', amber) and a bar on the right shows
-// where the current block rides: red (below red / corridor), blue, yellow (above blue).
+// where the current block rides: red (below red / corridor), purple (middle, workouts only), blue, yellow (above blue).
 const BOARD_BAND = { good: 'g', slow: 'o', veryslow: 'r', fast: 'p' };
 const BOARD_LINE = { red: 'r', corridor: 'r', blue: 'b', above: 'y' };
-const WK_LINE = { corridor: 'r', blue: 'b', above: 'y' };
+const WK_LINE = { corridor: 'r', middle: 'p', blue: 'b', above: 'y' };
 function boardLine() {
   if (wk) {
     const iv = wk.snap ? wk.run.intervals[wk.snap.interval.index] : null;

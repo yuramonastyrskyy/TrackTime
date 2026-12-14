@@ -111,7 +111,7 @@ test('no target or no tolerance means nothing is checked', () => {
 
 test('track positions keep the Ukrainian spoken labels', () => {
   assert.deepEqual(TRACK_POSITIONS.map((p) => p.uk),
-    ['Під бортом', 'Під синьою', 'Коридор']); // Pacemaker's three lines, top to bottom
+    ['Під бортом', 'Під синьою', 'Середина', 'Коридор']); // top to bottom
   assert.equal(new Set(TRACK_POSITIONS.map((p) => p.id)).size, TRACK_POSITIONS.length);
   assert.equal(positionLabel('blue', 'uk'), 'Під синьою');
   assert.equal(positionLabel('above'), 'Above blue');
@@ -145,7 +145,6 @@ test('parseWorkout requires only the fields that apply', () => {
   assert.equal(r.workout.name, 'Sprint');
   assert.equal(r.workout.intervals[0].type, 'steady');
   assert.equal(r.workout.intervals[0].targetMs, null);
-  assert.equal(r.workout.intervals[0].instruction, null);
   assert.deepEqual(r.workout.voice, {});
   assert.equal(parseWorkout({ intervals: [{ durationMs: 60000 }] }).workout.name, 'Workout');
 });
@@ -174,14 +173,14 @@ test('parseWorkout refuses what it cannot use', () => {
   assert.match(parseInterval({ durationMs: 60000, type: 'progressive', fromMs: 23000 }).error, /start and an end/);
 });
 
-test('progressive intervals drop steady-only fields; custom text is kept', () => {
+test('progressive intervals drop steady-only fields; an old custom instruction is dropped', () => {
   const { interval } = parseInterval({
     durationMs: 300000, type: 'progressive', fromMs: 23000, toMs: 20000, targetMs: 24000, toleranceMs: 500,
     instruction: ' Наступне — під синю! ',
   });
   assert.equal(interval.targetMs, null);
   assert.equal(interval.toleranceMs, null);
-  assert.equal(interval.instruction, 'Наступне — під синю!');
+  assert.ok(!('instruction' in interval));
 });
 
 test('voice: intervals inherit the workout, overrides win, mute beats all', () => {

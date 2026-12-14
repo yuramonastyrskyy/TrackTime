@@ -117,7 +117,7 @@ section "Blocks, like Pacemaker's track builder".
   laps, profile chart, Change), the list sheet (No workout / the Pacemaker
   plan / presets; ··· Edit, Rename, Duplicate, Delete with two taps), the
   builder sheet (blocks, rests, repeats, drag by the ⠿ grip, live summary and
-  chart, km/h, per-block "Voice and instruction"), the save choice (This
+  chart, km/h, per-block "Voice"), the save choice (This
   session only / Overwrite / Save as new), Edit last lap (±0.1 or typed),
   the running strip (`renderStrip`) and the summary's intervals
   (`renderIntervals`). `toForm`/`fromForm` turn a workout into the form and
@@ -169,10 +169,11 @@ crossing.
 
 ## Coach clips (done 2026-12-03)
 
-The 11 workout clips the app uses are in `audio/coach/` and in `COACH` in
+The 12 workout clips the app uses are in `audio/coach/` and in `COACH` in
 `sw.js`: `need` («Треба»), `min3`, `min2`, `laps4`, `laps3`, `laps2`, `last`,
 `done`, `next-above` («Наступне вгору!»), `next-blue` («Наступне під синю!»),
-`next-corridor` («Наступне вниз!»). A test checks that every clip in
+`next-corridor` («Наступне вниз!»), `next-middle` («Наступне на середину!»,
+added 2026-12-14). A test checks that every clip in
 `WORKOUT_CLIPS` is recorded and cached.
 
 - Made with the ElevenLabs connector in Claude (this Mac has no API key for
@@ -187,8 +188,10 @@ The 11 workout clips the app uses are in `audio/coach/` and in `COACH` in
   `out/`).
 - «Поточний темп» (`pace`) was dropped from the warning; the commands have no
   dash (owner, 2026-12-03).
-- `calls.txt` still has `next-aboveRed`, `next-middle`, `next-belowBoards`
+- `calls.txt` still has `next-aboveRed`, `next-belowBoards`
   (positions no longer offered); they are not recorded.
+- `next-middle`: the stress came out wrong, so `calls.txt` marks it with an
+  accent («середи́ну»); the owner picked take A of the redo.
 - Ask the owner before generating more: it spends their ElevenLabs credits,
   and the coach's texts are written the way she speaks (surzhyk). Don't
   "correct" spelling in `calls.txt` without the owner's OK, and the clips must

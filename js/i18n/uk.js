@@ -39,6 +39,7 @@ export default {
   'Under blue': 'Під синьою',
   'Anywhere': 'Будь-де',
   'in the corridor': 'у коридорі',
+  'in the middle of the track': 'посередині треку',
   'below the blue line': 'під синьою лінією',
   'above the blue line': 'над синьою лінією',
 
@@ -441,7 +442,7 @@ export default {
   'Voice': 'Голос',
   "Lap times like the coach: 23.7 is «три-сім». Off: the phone's voice.": 'Час кола, як каже тренерка: 23.7 — «три-сім». Вимкнено: голос телефона.',
   'Pace warnings': 'Попередження про темп',
-  '«Поточний темп … Треба …» when a lap is outside the target': '«Поточний темп … Треба …», коли коло поза ціллю',
+  '«Треба чотири-нуль!» when a lap is outside the target': '«Треба чотири-нуль!», коли коло поза ціллю',
   'Next block and countdown': 'Наступний блок і відлік',
   'The next line one lap ahead, minutes and laps left': 'Наступна лінія за коло наперед, скільки лишилось хвилин і кіл',
   'Extras': 'Додатково',
@@ -838,16 +839,11 @@ export default {
   'Fastest lap time': 'Найшвидший час кола',
   'Slowest lap time': 'Найповільніший час кола',
   'Warn when a lap is off by more than (seconds, empty for no warnings)': 'Попереджати, коли коло відхиляється більше ніж на (секунд; порожньо — без попереджень)',
-  'Voice and instruction': 'Голос та інструкція',
   'Say the lap time': 'Казати час кола',
   'Say the next block': 'Казати наступний блок',
   'Countdown at the end': 'Відлік наприкінці',
-  'Instruction (said before this block)': 'Інструкція (звучить перед цим блоком)',
-  'Countdown on': 'Відлік увімкнено',
-  'Custom': 'Своя',
-  'Standard': 'Стандартна',
-  'Nothing is said before a rest': 'Перед відпочинком нічого не звучить',
-  'Standard: «{}»': 'Стандартна: «{}»',
+  'Countdown on ›': 'Відлік увімкнено ›',
+  'Standard ›': 'Стандартний ›',
   '0.1 s less': 'На 0.1 с менше',
   '0.1 s more': 'На 0.1 с більше',
   'Lap time in seconds': 'Час кола в секундах',
@@ -968,5 +964,5 @@ export default {
   '{} → {} s': '{} → {} с',
 };
 
-const WHERE = { 'in the corridor': 'у коридорі', 'below the blue line': 'під синьою лінією', 'above the blue line': 'над синьою лінією' };
+const WHERE = { 'in the corridor': 'у коридорі', 'in the middle of the track': 'посередині треку', 'below the blue line': 'під синьою лінією', 'above the blue line': 'над синьою лінією' };
 function translateWhere(w) { return WHERE[w.trim()] ?? w; }

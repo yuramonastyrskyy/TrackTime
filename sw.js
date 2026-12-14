@@ -9,7 +9,7 @@ const COACH = [...Array(100).keys()].map((n) => String(n).padStart(2, '0'))
   .concat(['start', 'plus', 'minus', 'nextblock'])
   .concat([0, 1, 2, 3, 4, 5, 7, 8, 9].flatMap((d) => [`a${d}`, `b${d}`]))
   // Workouts (js/workoutVoice.js WORKOUT_CLIPS): «Треба», countdown, finish, next-interval commands.
-  .concat(['need', 'min3', 'min2', 'laps4', 'laps3', 'laps2', 'last', 'done', 'next-above', 'next-blue', 'next-corridor'])
+  .concat(['need', 'min3', 'min2', 'laps4', 'laps3', 'laps2', 'last', 'done', 'next-above', 'next-blue', 'next-corridor', 'next-middle'])
   .map((n) => `audio/coach/${n}.m4a`);
 const SHELL = ['./', 'index.html', 'styles.css', 'js/app.js', 'js/i18n.js', 'js/i18n/core.js', 'js/i18n/uk.js', 'js/detector.js', 'js/speech.js', 'js/recorder.js', 'js/glsampler.js', 'js/lapLink.js', 'js/board.js', 'js/plan.js', 'js/session.js', 'js/lists.js', 'js/history.js', 'js/sessionsView.js', 'js/ridersBookView.js', 'js/riderEditor.js', 'js/photofinish.js', 'js/finishView.js', 'js/nativeCamera.js', 'js/riders.js', 'js/ridersView.js', 'js/workout.js', 'js/workoutEngine.js', 'js/workoutVoice.js', 'js/presets.js', 'js/workoutView.js', 'js/rideTypes.js', 'js/backNav.js', 'js/remoteProto.js', 'js/remote.js', 'js/remoteView.js', 'js/vendor/qrcode.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', ...CLIPS, ...COACH];
 

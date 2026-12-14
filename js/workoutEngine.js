@@ -42,7 +42,7 @@
 //   mean of the last 3 laps. If that lands at or after the interval's length,
 //   the next interval's instruction is cued now, one lap ahead. If the notice
 //   was missed (laps varied, or Skip mid-lap), it is cued at the transition,
-//   after the lap. A prediction never delays a transition.
+//   at that crossing. A prediction never delays a transition.
 //
 // Pace and targets (all raw ms; the shorthand is only for showing/saying):
 //   current pace: the latest completed lap. No averaging.
@@ -215,7 +215,7 @@ export function runWorkout(workout, events = [], now = null) {
         const reachedHere = lengthReached(e.t);
         if (reachedHere || skipAt !== null) {
           minuteCues(e.t);
-          cueNext(e.t, false); // the notice was missed: say it now, after the lap
+          cueNext(e.t, false); // the notice was missed: say it now
           done.push({ index, startT: ivStartT, endT: e.t, activeMs: activeAtT, skipped: skipAt !== null && !reachedHere });
           cues.push({ id: `transition:${index + 1}`, type: 'transition', t: e.t, from: index, to: index + 1 < ivs.length ? index + 1 : null });
           if (index + 1 >= ivs.length) {

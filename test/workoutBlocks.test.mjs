@@ -53,7 +53,7 @@ test('a laps build-up moves its hidden target lap by lap', () => {
 test('a rest has no target and no warnings, but its laps are still called', () => {
   const W = work([
     { durationMs: 1 * MIN, position: 'corridor', targetMs: 24000, toleranceMs: 300 },
-    { kind: 'rest', durationMs: 1 * MIN },
+    { kind: 'rest', durationMs: 2 * MIN },
     { durationMs: 1 * MIN, position: 'blue', targetMs: 24000, toleranceMs: 300 },
   ]);
   assert.equal(W.intervals[1].targetMs, null);
@@ -128,6 +128,7 @@ test('km/h on Pacemaker\'s lap lengths', () => {
   assert.equal(kmh(23000, 'corridor').toFixed(1), '39.3');
   assert.equal(kmh(20000, 'corridor').toFixed(1), '45.2');
   assert.equal(kmh(24000, 'blue').toFixed(1), '38.9');
+  assert.equal(kmh(24000, 'middle').toFixed(1), '38.3');
   assert.equal(kmh(22000, 'above').toFixed(1), '43.9');
   assert.equal(kmh(23000, null), null);
 });

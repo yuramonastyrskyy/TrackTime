@@ -11,7 +11,7 @@
 //   { kind: 'ride'|'rest', name, durationMs | laps, type: 'steady'|'progressive',
 //     position, targetMs + toleranceMs (steady hold), rangeMs [lo, hi] (steady
 //     between two times: target = middle, tolerance = half the gap),
-//     fromMs + toMs (progressive, "build up"), countdown, instruction,
+//     fromMs + toMs (progressive, "build up"), countdown,
 //     voice: { feature: bool, … } (overrides) }
 // An interval is either durationMs long (a minimum, see below) or `laps`
 // laps long. A rest has a length only: no target, no position, no warnings.
@@ -28,16 +28,17 @@
 /**
  * Track positions, in the order the editor offers them. ids shared with
  * Pacemaker plans (js/plan.js "where") mean the same line there: 'corridor',
- * 'blue' (below the blue line), 'above' (above the blue line). Add new ones
- * at the end; unknown ids from storage are kept and shown as they came.
+ * 'blue' (below the blue line), 'above' (above the blue line). 'middle' is ours
+ * only (between the red and the blue line; owner, 2026-12-14). Unknown ids from storage are kept and shown as they came.
  */
 export const TRACK_POSITIONS = [
-  // As in Pacemaker, top of the track to the bottom. uk: the label;
+  // Top of the track to the bottom. uk: the label;
   // next: the coach's command for moving there, said as the next interval's
   // instruction (clip audio/coach/next-<id>.m4a); lapM: the lap length on
   // that line, for km/h (Pacemaker's numbers; 250 m on the black line).
   { id: 'above', en: 'Above blue', uk: 'Під бортом', next: 'Наступне вгору!', lapM: 268 },
   { id: 'blue', en: 'Below blue', uk: 'Під синьою', next: 'Наступне під синю!', lapM: 259 },
+  { id: 'middle', en: 'Middle', uk: 'Середина', next: 'Наступне на середину!', lapM: 255 }, // between the red and the blue line
   { id: 'corridor', en: 'Corridor', uk: 'Коридор', next: 'Наступне вниз!', lapM: 251 }, // between the black and the red line
 ];
 
@@ -79,7 +80,6 @@ export const VOICE_FEATURES = [
   'minutesLeft',    // «Три хвилини!», «Дві хвилини!»
   'lapsCountdown',  // «Чотири кола!» … «Останнє!»
   'completion',     // «Закінчили!»
-  'customPhrases',  // the interval's own instruction instead of the standard one
 ];
 
 /** The position entry for an id, or null for an unknown one. */
@@ -248,8 +248,7 @@ export function parseInterval(b, opts = {}) {
     fromMs: null,
     toMs: null,
     countdown: b.countdown === true,
-    instruction: cleanText(b.instruction, 200), // null = the standard instruction
-    voice: parseVoice(b.voice),                 // only the features this interval overrides
+    voice: parseVoice(b.voice), // only the features this interval overrides
   };
   if (kind === 'rest') return { interval }; // a length only
   const type = b.type ?? 'steady';
