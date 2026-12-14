@@ -1,0 +1,79 @@
+# Builds the LED time board firmware (board/time_board/time_board.ino) with
+# arduino-cli, so TrackTime can send it to the board over Bluetooth
+# (Settings > Time board > Board software).
+#   push to main   -> release "board-fw" (time_board.bin + firmware.json)
+#   pull request   -> pre-release "board-fw-preview", used by /preview/
+# Pages (pages.yml) copies the release files into board-fw/ on the site, and
+# runs again when this finishes.
+# Partition scheme: Minimal SPIFFS (1.9MB APP with OTA): two app slots, so the
+# board can take updates. The build fails here if the sketch outgrows a slot.
+name: Board firmware
+on:
+  push:
+    branches: [main]
+    paths: ['board/time_board/**', '.github/workflows/board.yml']
+  pull_request:
+    paths: ['board/time_board/**', '.github/workflows/board.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: board-${{ github.event_name }}
+  cancel-in-progress: true
+env:
+  FQBN: esp32:esp32:esp32:PartitionScheme=min_spiffs
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-esp32-${{ hashFiles('.github/workflows/board.yml') }}
+      - name: ESP32 core and libraries
+        run: |
+          arduino-cli config init --overwrite --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "ESP32 HUB75 LED MATRIX PANEL DMA Display" "Adafruit GFX Library"
+          arduino-cli core list
+      - name: Build
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --output-dir out board/time_board 2>&1 | tee build.log
+          version=$(sed -nE 's/^#define FW_VERSION ([0-9]+).*/\1/p' board/time_board/time_board.ino)
+          [ -n "$version" ] || { echo "::error::FW_VERSION not found"; exit 1; }
+          mkdir -p fw
+          cp out/time_board.ino.bin fw/time_board.bin
+          size=$(stat -c %s fw/time_board.bin)
+          pr="${{ github.event.pull_request.number }}"
+          jq -n --argjson version "$version" --argjson size "$size" --arg sha "$GITHUB_SHA" --arg pr "$pr" \
+            '{version: $version, size: $size, sha: $sha, pr: ($pr | if . == "" then null else tonumber end)}' > fw/firmware.json
+          cat fw/firmware.json
+          echo "### Time board firmware v$version: $size bytes (slot 1966080)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: board-fw
+          path: fw
+          retention-days: 3
+      - name: Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete board-fw --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create board-fw fw/time_board.bin fw/firmware.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Time board firmware (main)" \
+            --notes "Built from main. TrackTime sends it to the board over Bluetooth (Settings > Time board). By USB: Arduino IDE, Partition Scheme 'Minimal SPIFFS (1.9MB APP with OTA)'."
+      - name: Pre-release for the pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete board-fw-preview --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create board-fw-preview fw/time_board.bin fw/firmware.json --repo "$GITHUB_REPOSITORY" --target "${{ github.event.pull_request.head.sha }}" --prerelease --latest=false \
+            --title "Time board firmware preview (PR #${{ github.event.pull_request.number }})" \
+            --notes "Built from the pull request; /preview/ offers it."

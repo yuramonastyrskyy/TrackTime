@@ -1237,3 +1237,8 @@ body.pages-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { d
 .tt .look.one .look-open { padding-right: 14px; }
 .tt .rb-forget { align-self: center; margin: 18px auto 0; display: block; }
 .tt #rvMoreRow .danger-text { margin-left: auto; }
+/* Time board software update */
+#boardFwCard { margin-top: 12px; }
+#boardFwBar { width: 100%; height: 8px; accent-color: var(--tt-blue); }
+#boardFwCard .row:last-child:has(> button:not([hidden])) { gap: 8px; }
+#boardFwCard .row:last-child:not(:has(> button:not([hidden]))) { display: none; }

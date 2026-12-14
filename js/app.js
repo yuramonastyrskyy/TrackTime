@@ -9,7 +9,8 @@ import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF, buildBandLine
 import { PhotoFinishViewer } from './finishView.js';
 import { SessionRecorder, NativeSessionRecorder, store, formatBytes } from './recorder.js';
 import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
-import { LapBoard, boardSupported } from './board.js';
+import { LapBoard, boardSupported, nativeCanUpdate } from './board.js';
+import { updateOffer, looksLikeFirmware } from './boardFw.js';
 import { planFromHash, planToHash, planProgress, boardParts, bandTag, summarize } from './plan.js';
 import {
   newSession, sessionStart, sessionLap, sessionUndo, sessionEdit,
@@ -231,7 +232,87 @@ function renderBoard(s) {
     : s.state === 'connecting' ? `Connecting to ${name}…`
     : s.state === 'lost' ? `Lost ${name}. ${s.detail || 'Reconnecting…'}`
     : s.detail || '';
+  renderFw();
 }
+// Board software: compare the board's version with the one GitHub built from
+// main (board-fw/ on the site, .github/workflows/board.yml) and send it over
+// Bluetooth; or send a .bin picked on the phone.
+const fw = { text: $('boardFwText'), bar: $('boardFwBar'), btn: $('boardFwBtn'), file: $('boardFwFile'), pick: $('boardFwPick') };
+let fwLatest = null;      // { version, size } of the hosted build, once fetched
+let fwJob = null;         // { p: 0..1, cancel } while sending
+let fwMsg = '';           // last outcome, until the board reconnects
+let fwWasOn = false;
+async function fwFetchLatest() {
+  if (fwLatest) return;
+  try {
+    const r = await fetch('board-fw/firmware.json', { cache: 'no-store' });
+    if (r.ok) fwLatest = await r.json();
+  } catch { /* offline: try again at the next connect */ }
+  renderFw();
+}
+function renderFw() {
+  if (!fw.text) return;
+  const on = board.state === 'on';
+  if (on && !fwWasOn) { fwMsg = fwJob ? fwMsg : ''; fwFetchLatest(); }
+  fwWasOn = on;
+  const offer = updateOffer(board.info, fwLatest?.version ?? null);
+  const v = board.info?.fw;
+  const appTooOld = !!native && !nativeCanUpdate();
+  fw.text.textContent = fwJob ? `Sending to the board: ${Math.round(fwJob.p * 100)}%. Keep the phone close to it.`
+    : fwMsg ? fwMsg
+    : !on ? 'Connect the board to see its version.'
+    : offer === 'usb' ? 'This board needs one update by USB cable first: in Arduino IDE set Tools > Partition Scheme > "Minimal SPIFFS (1.9MB APP with OTA)" and upload time_board.ino. After that, updates come from here.'
+    : appTooOld ? `Version ${v}. Install the newest TrackTime app to update the board from it.`
+    : offer === 'update' ? `Version ${v} on the board. Version ${fwLatest.version} is ready.`
+    : offer === 'current' ? `Version ${v}, up to date.`
+    : `Version ${v} on the board. Couldn't check for a newer one.`;
+  fw.bar.hidden = !fwJob;
+  if (fwJob) fw.bar.value = fwJob.p;
+  const can = board.canUpdate() && !appTooOld;
+  fw.btn.hidden = !fwJob && !(can && offer === 'update');
+  fw.btn.textContent = fwJob ? 'Cancel' : `Update to version ${fwLatest?.version}`;
+  fw.file.hidden = !can || !!fwJob;
+}
+async function fwSend(bytes, version) {
+  if (!looksLikeFirmware(bytes)) { fwMsg = "That file isn't time board firmware. Use the .bin from Arduino IDE (Sketch > Export Compiled Binary)."; renderFw(); return; }
+  fwMsg = '';
+  fwJob = { p: 0, cancel: false };
+  let shownPct = -1;
+  renderFw();
+  try {
+    await board.update(bytes, {
+      onProgress: (p) => { fwJob.p = p; const pct = Math.round(p * 100); if (pct !== shownPct) { shownPct = pct; renderFw(); } },
+      isCancelled: () => fwJob.cancel,
+    });
+    fwMsg = version ? `Sent. The board restarts with version ${version} and reconnects by itself.` : 'Sent. The board restarts and reconnects by itself.';
+  } catch (e) {
+    fwMsg = e?.message || String(e);
+  }
+  fwJob = null;
+  renderFw();
+}
+fw.btn?.addEventListener('click', async () => {
+  if (fwJob) { fwJob.cancel = true; return; }
+  if (!fwLatest) return;
+  fwMsg = 'Downloading the new version…'; renderFw();
+  let bytes;
+  try {
+    const r = await fetch(`board-fw/time_board.bin?v=${fwLatest.version}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    bytes = new Uint8Array(await r.arrayBuffer());
+    if (fwLatest.size && bytes.length !== fwLatest.size) throw new Error('incomplete');
+  } catch (e) {
+    fwMsg = `Couldn't download the new version (${e.message}). Check the internet and try again.`; renderFw();
+    return;
+  }
+  fwSend(bytes, fwLatest.version);
+});
+fw.file?.addEventListener('click', () => fw.pick.click());
+fw.pick?.addEventListener('change', async () => {
+  const f = fw.pick.files?.[0];
+  fw.pick.value = '';
+  if (f) fwSend(new Uint8Array(await f.arrayBuffer()), null);
+});
 board.nap(settings.ignoreSec);
 if (boardSupported()) board.restore().then((ok) => { if (ok) board.brightness(settings.boardBrightness ?? 60); });
 /** Wall-clock time (epoch ms) of a frame time from the detector clock. */
