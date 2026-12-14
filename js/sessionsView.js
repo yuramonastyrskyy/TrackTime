@@ -153,7 +153,7 @@ function renderList() {
   if (!out.length) {
     out.push(all.list.length
       ? emptyState('i-list-lg', 'Nothing here', 'No session matches this filter.')
-      : emptyState('i-list-lg', 'No sessions yet', 'Every ride you time is kept here. Tap Record to start one.'));
+      : emptyState('i-list-lg', 'No sessions yet', 'Every ride you time is kept here. Tap TrackTime to start one.'));
   }
   els.sessListPage.replaceChildren(...out);
 }

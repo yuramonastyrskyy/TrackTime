@@ -249,6 +249,7 @@ html.native-cam .tt video { display: none; }
 .tt .sw-any { background: linear-gradient(90deg, var(--tt-red) 0 50%, var(--tt-blue) 50% 100%); }
 .tt .sw-rest { background: transparent; box-shadow: inset 0 0 0 2px var(--tt-text-2); }
 .tt .sw-corridor { background: linear-gradient(to bottom, var(--tt-red) 0 50%, #000 50% 100%); }
+.tt .sw-middle { background: #a06bff; } /* between the red and the blue line */
 .tt .sw-above { background: linear-gradient(to bottom, var(--tt-amber) 0 50%, var(--tt-blue) 50% 100%); }
 .tt .sw-none { background: var(--tt-text-2); }
 /* A block with a line but no target: the line takes the target's place */
@@ -775,11 +776,12 @@ html.native-cam .tt video { display: none; }
 .tt .wk-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--tt-bg); }
 .tt .wk-seg button { min-height: max(48px, calc(40px / var(--tt-ui-scale))); padding: 0 6px; border: 0; border-radius: 11px; background: transparent; color: var(--tt-text-2); font: 700 17px var(--tt-font); }
 .tt .wk-seg button.on { background: var(--tt-surface-3); color: var(--tt-text); }
-.tt .wk-where { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tt .wk-where { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tt .wk-wb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 64px; padding: 8px 4px; border: 1px solid var(--tt-border); border-radius: 14px; background: var(--tt-bg); color: var(--tt-text); font: 700 16px var(--tt-font); text-align: center; }
 .tt .wk-wb i { display: block; width: 70%; max-width: 90px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--top) 0 50%, var(--bot) 50% 100%); }
 .tt .wk-wb.pos-above { --top: var(--tt-amber); --bot: var(--tt-blue); }
 .tt .wk-wb.pos-blue { --top: var(--tt-blue); --bot: var(--tt-red); }
+.tt .wk-wb.pos-middle { --top: #a06bff; --bot: #a06bff; }
 .tt .wk-wb.pos-corridor { --top: var(--tt-red); --bot: var(--tt-red); }
 .tt .wk-wb.on { background: var(--tt-text); color: var(--tt-on-light); border-color: var(--tt-text); font-weight: 800; }
 .tt .wk-wb.on span::before { content: "✓ "; }
@@ -802,6 +804,9 @@ html.native-cam .tt video { display: none; }
 .tt .wk-rep-sub { font-size: 14px; }
 .tt .wk-textbtn { min-height: var(--tt-hit-min); border: 0; background: transparent; color: var(--tt-text-2); font: 700 16px var(--tt-font); }
 .tt .wk-textbtn[hidden] { display: none; }
+.tt .wk-textbtn.danger { color: var(--tt-red-text); }
+.tt .wk-textbtn.danger.armed { min-height: var(--tt-hit-min); border-radius: 12px; background: var(--tt-red-fill); color: #fff; }
+.tt .sheet-foot[hidden] { display: none; }
 
 /* ---------- modes + coach remote ---------- */
 .tt .btn.amber { background: var(--tt-surface-2); color: var(--tt-text); box-shadow: none; } /* name kept; amber is for "needs you" only */
@@ -857,25 +862,54 @@ html.native-cam .tt video { display: none; }
 .tt #rcHost .card { flex: none; }
 .tt .rc-head.st-paused .rc-live { background: rgba(10,22,34,.15); color: var(--tt-on-light); }
 
-/* ---------- Tab bar: Workouts, Sessions, Record, Riders, Settings ---------- */
-.tt .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; zoom: var(--tt-ui-scale);
-  display: grid; grid-template-columns: 1fr 1fr 104px 1fr 1fr; align-items: start;
-  padding: 8px max(8px, var(--tt-safe-right)) var(--tt-safe-bottom) max(8px, var(--tt-safe-left));
-  background: var(--tt-surface-1); border-top: 1px solid var(--tt-border);
-}
-.tt .tabbar[hidden] { display: none; }
-.tt .tabbar > button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: var(--tt-hit-min); padding: 4px 0; border: 0; background: none; color: var(--tt-text-2); font: 700 13px var(--tt-font); }
-.tt .tabbar > button svg { width: 26px; height: 26px; }
-.tt .tabbar > button.on { color: var(--tt-text); }
-.tt .tabbar > button.on svg { color: var(--tt-timber); }
-.tt .tabbar .tab-rec { margin-top: -34px; gap: 4px; color: var(--tt-text); }
-.tt .tabbar .tab-rec i { display: block; width: 76px; height: 76px; border-radius: 50%; background: var(--tt-red-fill); box-shadow: 0 0 0 5px var(--tt-text), 0 0 0 9px var(--tt-surface-1); }
-.tt .tabbar .tab-rec:active i { transform: scale(.95); }
-.tt.tabs-on .intro.page { padding-bottom: calc(var(--tt-safe-bottom) + 120px); }
+/* ---------- Hub: TrackTime in the middle, Workouts, Sessions, Riders, Settings around it ---------- */
 .tt .intro.tabpage > * { flex: none; }
+.tt .hub-head { align-items: center; }
+.tt .hub-head .logo { width: 52px; height: 52px; }
+.tt .intro.hub > .hub-mid { flex: 1 0 400px; }
+/* The square of tiles takes the room left under the title, so it fits a short screen too. */
+.tt .hub-mid { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+/* No Next ride card under it any more (the ride type is picked after TrackTime), so the square takes the height. */
+.tt .hub-grid { width: min(100cqw, 100cqh, 500px); }
+.tt .hub-grid { position: relative; aspect-ratio: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.tt .hub-tile {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; min-width: 0;
+  padding: 20px; border: 1px solid var(--tt-border); border-radius: 26px; background: var(--tt-surface-1); color: var(--tt-text); text-align: left;
+}
+.tt .hub-tile:nth-child(2n) { align-items: flex-end; text-align: right; }
+.tt .hub-tile:nth-child(n+3) { justify-content: flex-end; }
+.tt .hub-tile:active { background: var(--tt-surface-2); }
+.tt .hub-ic { width: 50px; height: 50px; border-radius: 15px; background: var(--tt-surface-2); display: grid; place-items: center; color: var(--tt-timber); flex: none; }
+.tt .hub-ic svg { width: 28px; height: 28px; }
+.tt .hub-tile b { margin-top: 4px; font-size: 22px; font-weight: 800; }
+.tt .hub-tile small { font-size: 16px; color: var(--tt-text-2); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Only the colour changes: the general .warn box (padding, background) would make the tile taller and move the rows. */
+.tt .hub-tile small.warn { display: block; padding: 0; border-radius: 0; background: none; color: var(--tt-amber); }
+/* The velodrome: the logo's blue and red lines as the track, the white bar as the finish line. */
+.tt .hub-go { position: absolute; left: 50%; top: 50%; width: 60.5%; aspect-ratio: 212 / 144; transform: translate(-50%, -50%); padding: 0; border: 0; background: transparent; display: block; }
+.tt .hub-go svg { display: block; width: 100%; height: 100%; }
+.tt .hub-go:active { transform: translate(-50%, -50%) scale(.96); }
+/* Ride type: what the TrackTime button opens. Group ride and Rocket big, the rest in a list; .last = the type ridden last. */
+.tt .rt-big { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.tt .rt-list { display: flex; flex-direction: column; gap: 10px; }
+.tt .rt-card { display: flex; align-items: center; gap: 14px; min-height: var(--tt-hit-main); padding: 14px 16px; border: 1px solid var(--tt-border); border-radius: var(--tt-r-lg); background: var(--tt-surface-1); color: var(--tt-text); text-align: left; font: inherit; }
+.tt .rt-card.big { flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px; border-radius: 24px; }
+.tt .rt-card:active { background: var(--tt-surface-2); }
+.tt .rt-card.last { border-color: var(--tt-text-2); }
+.tt .rt-ic { width: 46px; height: 46px; border-radius: 14px; background: var(--tt-surface-2); display: grid; place-items: center; color: var(--tt-timber); flex: none; }
+.tt .rt-card.big .rt-ic { width: 54px; height: 54px; }
+.tt .rt-ic.blue { color: var(--tt-blue); }
+.tt .rt-ic.red { color: var(--tt-red); }
+.tt .rt-ic svg { width: 26px; height: 26px; }
+.tt .rt-card.big .rt-ic svg { width: 30px; height: 30px; }
+.tt .rt-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tt .rt-card b { font-size: 19px; font-weight: 800; }
+.tt .rt-card.big b { margin-top: 4px; font-size: 22px; }
+.tt .rt-card small { font-size: 15px; line-height: 1.35; color: var(--tt-text-2); }
+/* "‹ TrackTime" on the hub's pages; on a rider's own page its back arrow goes to the list instead. */
+.tt #ridersPage:has(#rbBack:not([hidden])) .hub-back { display: none; }
 
-/* Workouts tab: one radio picks what Record rides, ⋯ holds Edit / Rename / Duplicate / Delete */
+/* Workouts page: one radio picks what Record rides, ⋯ holds Edit / Rename / Duplicate / Delete */
 .tt .home-item { position: relative; }
 .tt .home-item.has-more .home-card { padding-right: 60px; }
 .tt .home-top .wk-radio { align-self: center; }
@@ -889,13 +923,8 @@ html.native-cam .tt video { display: none; }
 .tt .home-rename { flex-direction: row; align-items: center; gap: 8px; }
 .tt .home-rename .wk-input { flex: 1; min-width: 0; }
 .tt .home-rename-btns { display: flex; gap: 6px; flex: none; }
-/* Record · <workout> on the Workouts tab, in place of the round button */
-.tt .tabbar .home-rec { display: none; }
-.tt .tabbar.at-home .home-rec { position: absolute; left: 16px; right: 16px; bottom: calc(100% + 12px); display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 10px; min-height: var(--tt-hit-main); padding: 0 18px; border: 0; border-radius: 16px; background: var(--tt-red-fill); color: #fff; font: 800 19px var(--tt-font); box-shadow: 0 6px 24px rgba(0,0,0,.45); }
-.tt .tabbar .home-rec span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tt .tabbar .home-rec svg { flex: none; width: 16px; height: 16px; color: #fff; }
-.tt .tabbar.at-home .tab-rec { visibility: hidden; }
-.tt.tab-home .intro.page { padding-bottom: calc(var(--tt-safe-bottom) + 190px); }
+.tt .home-empty { margin: 8px 4px; }
+.tt .home-list .wk-menu .btn:disabled { opacity: .4; }
 
 /* Sessions tab */
 .tt .filter-chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 2px 4px; }
@@ -1030,12 +1059,12 @@ html.native-cam .tt video { display: none; }
 .tt .rb-row > .btn.danger { margin: 0 14px 14px; }
 .tt .note.left { text-align: left; }
 
-/* Settings as the Settings tab's page (non-modal, under the tab bar) */
+/* Settings as a page of its own from the hub (non-modal) */
 .tt dialog.sheet.page { inset: 0; z-index: 31; max-height: none; height: calc(100dvh / var(--tt-ui-scale)); max-width: calc(560px / var(--tt-ui-scale)); border: 0; border-radius: 0; }
 .tt dialog.sheet.page .grab, .tt dialog.sheet.page .sheet-foot { display: none; }
 .tt dialog.sheet.page .sheet-head { border-bottom: 0; padding-top: calc(var(--tt-safe-top) + 8px); }
 .tt dialog.sheet.page .sheet-head h2 { font-size: 32px; }
-.tt dialog.sheet.page .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 130px); }
+.tt dialog.sheet.page .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 32px); }
 .tt dialog.sheet.page.over-cam .sheet-body { padding-bottom: calc(var(--tt-safe-bottom) + 32px); }
 .tt dialog.sheet.page.over-cam::backdrop { background: var(--tt-bg, #0b1520); }
 
@@ -1064,7 +1093,7 @@ html.native-cam .tt video { display: none; }
 .tt .mode-switch { display: none; flex: none; padding: 3px; gap: 2px; border-radius: 999px; background: var(--tt-surface-2); box-shadow: inset 0 0 0 1px var(--tt-surface-3); margin-top: 4px; }
 .tt .brand .mode-switch, .tt .sheet-head .mode-switch { margin-top: 0; }
 .tt .sheet-head .mode-switch { margin-left: auto; }
-body.tabs-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { display: flex; }
+body.pages-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { display: flex; }
 .tt dialog.sheet:not(.page) .mode-switch, .tt dialog.sheet.over-cam .mode-switch { display: none; }
 .tt .mode-switch button { display: grid; place-items: center; width: 46px; height: 38px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--tt-text-2); }
 .tt .mode-switch button svg { width: 20px; height: 20px; }
@@ -1208,3 +1237,54 @@ body.tabs-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { di
 .tt .look.one .look-open { padding-right: 14px; }
 .tt .rb-forget { align-self: center; margin: 18px auto 0; display: block; }
 .tt #rvMoreRow .danger-text { margin-left: auto; }
+/* Time board software update */
+#boardFwCard { margin-top: 12px; }
+#boardFwBar { width: 100%; height: 8px; accent-color: var(--tt-blue); }
+#boardFwCard .row:last-child:has(> button:not([hidden])) { gap: 8px; }
+#boardFwCard .row:last-child:not(:has(> button:not([hidden]))) { display: none; }
+
+/* ---------- main page: time board + speaker strips (js/devicesView.js) ---------- */
+.tt .hub-devices { display: flex; flex-direction: column; gap: 12px; width: min(100%, 500px); margin: 18px auto 8px; }
+.tt .dev-strip { display: grid; grid-template-columns: 40% minmax(0, 1fr); background: var(--tt-surface-1); border: 1px solid var(--tt-border); border-radius: var(--tt-r-lg); overflow: hidden; }
+.tt .dev-strip.on { border-color: rgba(62, 155, 255, .55); }
+.tt .dev-hero { position: relative; display: flex; align-items: center; padding: 10px; border: 0; border-right: 1px solid var(--tt-border); background: #000; color: inherit; }
+.tt .dev-hero canvas { display: block; width: 100%; height: auto; aspect-ratio: 2; border-radius: 4px; }
+.tt .dev-strip.dim .dev-hero canvas { opacity: .45; }
+.tt .dev-over { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-weight: 700; color: var(--tt-text-2); text-align: center; padding: 8px; }
+.tt .dev-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tt .dev-name { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 0; border: 0; background: none; color: var(--tt-text); font: 800 18px/1.2 var(--tt-font); white-space: nowrap; }
+.tt .dev-name svg { width: 16px; height: 16px; color: var(--tt-text-3); }
+.tt .dev-st { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--tt-text-2); margin-top: -4px; min-width: 0; }
+.tt .dev-st span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt .dev-st i { width: 9px; height: 9px; border-radius: 50%; background: var(--tt-text-3); flex: none; }
+.tt .dev-st.on i { background: var(--tt-blue); box-shadow: 0 0 0 3px rgba(62, 155, 255, .25); }
+.tt .dev-st.busy i { background: var(--tt-blue); animation: dev-pulse 1.2s ease-in-out infinite; }
+.tt .dev-st.warn { color: var(--tt-amber); }
+.tt .dev-st.warn i { background: var(--tt-amber); }
+@keyframes dev-pulse { 50% { opacity: .25; } }
+.tt .dev-note { font-size: 13px; line-height: 1.3; color: var(--tt-text-2); }
+.tt .dev-chip { align-self: flex-start; min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--tt-r-pill); background: var(--tt-amber); color: var(--tt-on-light); font: 800 14px var(--tt-font); }
+.tt .dev-prog { display: block; height: 8px; border-radius: 4px; background: var(--tt-surface-2); overflow: hidden; }
+.tt .dev-prog i { display: block; height: 100%; width: 0; background: var(--tt-blue); }
+.tt .dev-sl { display: flex; align-items: center; gap: 8px; color: var(--tt-text-2); min-height: 32px; }
+.tt .dev-sl svg { width: 18px; height: 18px; flex: none; }
+.tt .dev-sl input { flex: 1; min-width: 0; accent-color: var(--tt-blue); }
+.tt .dev-btns { display: flex; gap: 8px; }
+.tt .dev-btns .btn { flex: 1; white-space: nowrap; padding: 0 8px; }
+.tt .dev-btns:not(:has(.btn:not([hidden]))) { display: none; }
+/* speaker: a warm card; the wave moves while the voice is speaking */
+.tt .dev-spk .dev-hero { background: linear-gradient(160deg, #2a1d0f, #15202b); padding: 0; }
+.tt .dev-hero-open { flex: 1; align-self: stretch; display: flex; align-items: center; padding: 10px; border: 0; background: none; }
+.tt .dev-hero-open svg { width: 100%; height: auto; }
+.tt .dev-spk .s { fill: none; stroke: var(--tt-timber); stroke-width: 3; }
+.tt .dev-spk rect.s { fill: #0a1622; }
+.tt .dev-spk .f { fill: var(--tt-timber); }
+.tt .dev-spk .w { fill: var(--tt-timber); opacity: .45; transform-box: fill-box; transform-origin: center; transform: scaleY(.3); transition: transform .3s, opacity .3s; }
+.tt .dev-spk.speaking .w { opacity: 1; animation: dev-wave .5s ease-in-out var(--d) infinite alternate; }
+@keyframes dev-wave { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+.tt .dev-spk.muted .s { stroke: var(--tt-text-3); }
+.tt .dev-spk.muted .f, .tt .dev-spk.muted .w { fill: var(--tt-text-3); }
+.tt .dev-spk.muted .w { transform: scaleY(.12); opacity: 1; }
+.tt .dev-mute { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid var(--tt-border); background: rgba(10, 22, 34, .8); color: var(--tt-text); display: grid; place-items: center; }
+.tt .dev-mute svg { width: 20px; height: 20px; }
+.tt .dev-spk.muted .dev-mute { background: var(--tt-text); color: var(--tt-on-light); }

@@ -4,8 +4,8 @@
 //
 // A phrase is a list of parts { key, text }: key is a coach clip
 // (audio/coach/<name>.m4a, "coach/43" for a lap call), text is the same words
-// for the phone's voice when that clip is missing. A custom instruction has
-// text only.
+// for the phone's voice when that clip is missing. An older
+// position without a command has text only.
 //
 // The queue keeps speech apart from timing: the engine never waits for it,
 // and a failed or missing sound just moves on. It never says a cue twice,
@@ -52,12 +52,20 @@ export const WORKOUT_CLIPS = Object.keys(WORKOUT_WORDS).concat(TRACK_POSITIONS.m
  * name, by the phone's voice.
  */
 export function standardInstruction(interval) {
-  if (interval.kind === 'rest') return null; // a rest has no command; only a custom instruction is said
+  if (interval.kind === 'rest') return null; // a rest has no command
   const pos = positionById(interval.position);
   if (pos?.next) return [{ key: `coach/next-${pos.id}`, text: pos.next }];
   const where = positionLabel(interval.position, 'uk') || interval.name || '';
   return [{ key: null, text: where ? `Наступне ${where}!` : 'Наступне!' }];
 }
+
+/**
+ * True when the next interval's instruction is said at the crossing at `t`:
+ * it takes the place of that lap's call and pace warning (owner, 2026-12-14).
+ * With nothing to say (a rest, the feature off) the lap is called as usual.
+ */
+const nextSaidAt = (t, snap, workout, muted) =>
+  snap.cues.some((c) => c.type === 'nextInterval' && c.t === t && phraseFor(c, snap, workout, muted));
 
 /**
  * The phrase for a cue, or null when nothing is said (feature off, muted,
@@ -69,6 +77,7 @@ export function phraseFor(cue, snap, workout, muted = false) {
     case 'lap': {
       const lap = snap.laps[cue.lap - 1];
       if (!lap || !voice(lap.interval).lapTime) return null;
+      if (nextSaidAt(cue.t, snap, workout, muted)) return null;
       return [callFor(lap.ms)];
     }
     case 'deviation': {
@@ -77,16 +86,16 @@ export function phraseFor(cue, snap, workout, muted = false) {
       // already says it (owner, 2026-12-03).
       const lap = snap.laps[cue.lap - 1];
       if (!lap || !voice(lap.interval).deviation) return null;
+      // Next to «Наступне …» the target would sound like the next interval's.
+      if (nextSaidAt(cue.t, snap, workout, muted)) return null;
       const target = workout.intervals[lap.interval].targetMs;
       return [word('need'), { ...callFor(target), text: `${callFor(target).text}!` }];
     }
     case 'nextInterval': {
       // Said in the interval that ends, so its setting decides; the words
-      // belong to the next interval (its custom instruction, if it has one).
+      // belong to the next interval.
       if (!voice(cue.interval - 1).nextInterval) return null;
-      const next = workout.intervals[cue.interval];
-      if (next.instruction && voice(cue.interval).customPhrases) return [{ key: null, text: next.instruction }];
-      return standardInstruction(next);
+      return standardInstruction(workout.intervals[cue.interval]);
     }
     case 'countdown': {
       const v = voice(cue.interval);

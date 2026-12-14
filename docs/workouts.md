@@ -31,9 +31,11 @@ Nothing here changes video lap detection or the existing stopwatch.
 The builder looks and works like Pacemaker's: a list of blocks, each with a
 length, where and a lap time, plus rests and repeats, dragged to reorder.
 
-- **Where**: only Pacemaker's 3 lines, top to bottom: Above blue («Під
-  бортом»), Below blue («Під синьою»), Corridor («Коридор»). km/h shown in the
-  builder uses Pacemaker's lap lengths: 268 / 259 / 251 m.
+- **Where**: top to bottom: Above blue («Під бортом»), Below blue («Під
+  синьою»), Middle («Середина»), Corridor («Коридор»). Middle is between the
+  red and the blue line (product owner, 2026-12-14); the other three are
+  Pacemaker's. km/h shown in the builder uses the lap lengths 268 / 259 / 255
+  (approximate) / 251 m.
 - **Length**: minutes or laps. A laps block ends at the crossing that
   completes its last lap; its advance notice comes one lap before; its
   countdown counts the laps actually left.
@@ -42,7 +44,7 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   checked like a Hold); two times with the arrow = Build up. A build-up in a
   minutes block moves with time; in a laps block it moves lap by lap.
 - **Rest**: a length only. No target and no warnings, but lap times are still
-  called. Nothing is said before a rest unless it has its own instruction.
+  called. Nothing is said before a rest.
 - **Repeat ×N** (2–20 times, 1–10 blocks, no repeat inside a repeat): ridden
   as the blocks written out round by round. The workout strip shows
   "Repeat · round 2 of 4 · block 1 of 3".
@@ -50,7 +52,14 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
 - **Flow** (product owner, 2026-12-02): the app opens on the workout list
   (saved workouts + Free riding). Tapping a workout opens the full builder;
   **Ride with these numbers** rides it (changes for today only), or Save /
-  Save as new. Then Ride settings, then the camera. Line swatches: Below blue
+  Save as new. Then Ride settings, then the camera. Updated 2026-12-11
+  (product owner: "the workouts page that we access from the main screen
+  should be a place where we can manage workouts, add new ones, edit,
+  delete"; "Workouts can be selected from within the group ride"): the hub's
+  Workouts page manages the list (tap = builder with Save and Delete, no
+  Ride; ⋯ Duplicate, Rename, Move up / down, Delete; New workout) and never
+  changes the pick. Picking (Free riding or a workout) happens on Group
+  ride's step, where ⋯ has Edit only. Line swatches: Below blue
   is blue over red, Above blue is yellow over blue, Corridor red over black.
 - When the last block ends, the workout is done and timing stops by itself.
 - **Pacemaker link plans** (#pm=) run through the workout engine (Hold blocks
@@ -85,11 +94,14 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
 - Ukrainian. A lap call is the two shorthand digits, in the coach's recorded
   clips (`audio/coach/00…99`). Her own pronunciation stays («ноль», not
   «нуль»); the written form in documents does not change the clips.
-- Lap time comes before the next interval's instruction.
+- The next interval's instruction is said instead of that crossing's lap time
+  and pace warning (product owner, 2026-12-14; before, it came after them).
+  Both stay on screen. When nothing is said for the next interval (a rest,
+  the feature off), the lap is called as usual.
 - **Settings**: a workout sets defaults, an interval may override any of
   them, without changing the workout's defaults. Features, each on unless
   switched off: lap time, deviation warnings, upcoming interval, minutes
-  left, laps countdown, completion, custom phrases.
+  left, laps countdown, completion.
 - **Mute** silences audio only and beats every setting. Laps, pace,
   deviation, timers, progression, forecasts, transitions and completion all
   carry on unchanged. Nothing said while muted is replayed after unmuting.
@@ -99,19 +111,17 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
 - Each engine cue becomes a phrase:
   - lap: the lap call («три-два»);
   - deviation: «Треба чотири-нуль!», right after that lap's call;
-  - next interval: the next interval's custom instruction, or the coach's
-    command for its position. Said in the interval that ends, so that
-    interval's "upcoming interval" setting decides; "custom phrases" is the
-    next interval's. Commands (confirmed 2026-12-02):
+  - next interval: the coach's command for its position. Said in the
+    interval that ends, so that interval's "upcoming interval" setting
+    decides. Custom instructions were removed (product owner, 2026-12-14:
+    they had no recordings); one in an older workout is ignored. Commands (confirmed 2026-12-02):
 
     | Position | Command |
     |---|---|
     | Corridor | «Наступне вниз!» |
-    | Above red | «Наступне вгору!» |
     | Middle | «Наступне на середину!» |
     | Below blue | «Наступне під синю!» |
     | Above blue | «Наступне вгору!» |
-    | Below the boards | «Наступне під борт!» |
 
   - countdown (interval marked countdown, the final progressive one):
     «Три хвилини!», «Дві хвилини!» on the clock (one already passed when the
@@ -126,10 +136,10 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   not replayed. A failed sound moves on; timing never waits for speech.
 - Words: all coach clips. The lap calls, plus `audio/coach/need.m4a`, `min3`,
   `min2`, `laps4`, `laps3`, `laps2`, `last`, `done` and `next-<position>`
-  (recorded 2026-12-03; texts in `scripts/coach-voice/calls.txt`, same tags
+  (recorded 2026-12-03, `next-middle` 2026-12-14; texts in `scripts/coach-voice/calls.txt`, same tags
   as the lap calls). If a clip is missing, the whole phrase goes to the
   phone's Ukrainian voice, and without one only the clips that exist are
-  played. A custom instruction is always the phone's voice.
+  played.
 
 ## Warm-up (Розминка), the default preset
 
@@ -165,8 +175,8 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   crossing. The summary marks that interval "skipped".
 - Advance notice: at each crossing the next one is predicted from the mean of
   the last 3 laps; if it lands at or after the length, the next interval's
-  instruction is cued now (after the lap time). Missed (laps varied, Skip
-  mid-lap, or no laps yet): it is cued at the transition, after the lap time.
+  instruction is cued now (said instead of the lap time). Missed (laps varied, Skip
+  mid-lap, or no laps yet): it is cued at the transition, also instead of the lap time.
   Never repeated, and a prediction never delays a transition.
 - Cues (for the voice and screen, phase 7), each with a stable id so nothing
   is said twice: lap, deviation, nextInterval, transition, completed. An undo
@@ -225,7 +235,7 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   back a transition that lap caused.
 - After resume, the first crossing restarts the lap with no lap recorded.
 - Forecasts use the mean of the last 3 laps. If the one-lap-ahead warning is
-  missed, the next instruction is said at the transition, after the lap call.
+  missed, the next instruction is said at the transition, instead of the lap call.
 - The countdown only moves forward: no repeats; if several thresholds pass at
   once, only the latest is said. Minutes on the clock, laps at crossings.
 - Finish takes two taps; the summary includes the unfinished interval, marked

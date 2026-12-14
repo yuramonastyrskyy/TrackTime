@@ -13,8 +13,19 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=83">
+  <link rel="stylesheet" href="styles.css?v=95">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
+  <!-- Ukrainian (js/i18n.js): the page stays hidden until it is translated, so English doesn't flash first. -->
+  <style>.i18n-wait body { visibility: hidden; }</style>
+  <script>
+    try {
+      var lang = localStorage.getItem('tracktime.lang');
+      if (lang === 'uk' || (!lang && /^uk/i.test(navigator.language || ''))) {
+        document.documentElement.classList.add('i18n-wait');
+        setTimeout(function () { document.documentElement.classList.remove('i18n-wait'); }, 3000);
+      }
+    } catch (e) { /* private mode */ }
+  </script>
 </head>
 <body class="tt">
   <!-- Icons, drawn once and reused with <use>. -->
@@ -39,6 +50,11 @@
       <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M16 10.5l6-3.5v10l-6-3.5"/></symbol>
       <symbol id="i-workouts" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+      <symbol id="i-group" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 20c.8-3.6 3-5.5 5.5-5.5s4.7 1.9 5.5 5.5"/><path d="M14.5 14.8c.8-.5 1.6-.8 2.5-.8 2.2 0 3.9 1.6 4.5 4.5"/></symbol>
+      <symbol id="i-rocket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4c3-1.5 5.5-1.5 6-1 .5.5.5 3-1 6l-6.5 6.5-4-4z"/><path d="M8.5 11.5L5 11l-2 2.5 4 1"/><path d="M12.5 15.5l.5 3.5-2.5 2-1-4"/><path d="M6.5 17.5c-1.5.5-2.5 1.5-3 3.5 2-.5 3-1.5 3.5-3"/><circle cx="15.5" cy="8.5" r="1.4"/></symbol>
+      <symbol id="i-flying" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h7M2 12h9M3 16h7"/><path d="M14 6l6 6-6 6"/></symbol>
+      <symbol id="i-standing" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2 4 2 4H6"/></symbol>
+      <symbol id="i-pursuit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h12l-3-3M21 15H9l3 3"/></symbol>
       <symbol id="i-rider" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
       <symbol id="i-fwd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></symbol>
       <symbol id="i-list-lg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="9" width="36" height="33" rx="6"/><path d="M6 19h36M16 4v9M32 4v9"/></symbol>
@@ -53,6 +69,8 @@
       <symbol id="i-oval" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2.5" y="6" width="19" height="12" rx="6"/></symbol>
       <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
       <symbol id="i-skip" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l9-7z"/><rect x="16" y="5" width="3" height="14" rx="1"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></symbol>
+      <symbol id="i-vol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/></symbol>
       <symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></symbol>
       <symbol id="i-edit" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l1-4 9-9 3 3-9 9z"/><path d="M11 6l3 3"/></symbol>
       <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></symbol>
@@ -166,25 +184,85 @@
       <button type="button" data-mode="track" aria-pressed="false" aria-label="Record: this phone times the laps"><svg aria-hidden="true"><use href="#i-dot"/></svg></button>
       <button type="button" data-mode="remote" aria-pressed="false" aria-label="Remote: control the camera phone"><svg aria-hidden="true"><use href="#i-remote"/></svg></button>
     </div>
+    <section id="hub" class="intro page hub" aria-labelledby="hubTitle" hidden>
+      <div class="page-head hub-head">
+        <div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div>
+        <div><h1 id="hubTitle">TrackTime</h1><p class="tagline">This phone times the laps</p></div>
+      </div>
+      <div class="hub-mid">
+        <div class="hub-grid">
+          <button type="button" class="hub-tile" data-go="home"><span class="hub-ic"><svg aria-hidden="true"><use href="#i-workouts"/></svg></span><b>Workouts</b><small id="hubWkSub"></small></button>
+          <button type="button" class="hub-tile" data-go="sessions"><span class="hub-ic"><svg aria-hidden="true"><use href="#i-list"/></svg></span><b>Sessions</b><small id="hubSessSub"></small></button>
+          <button type="button" class="hub-tile" data-go="riders"><span class="hub-ic"><svg aria-hidden="true"><use href="#i-rider"/></svg></span><b>Riders</b><small id="hubRidersSub"></small></button>
+          <button type="button" class="hub-tile" data-go="settings"><span class="hub-ic"><svg aria-hidden="true"><use href="#i-sliders"/></svg></span><b>Settings</b><small id="hubSetSub"></small></button>
+          <button type="button" id="hubGo" class="hub-go" aria-label="TrackTime: set up the camera">
+            <svg viewBox="0 0 212 144" aria-hidden="true"><rect width="212" height="144" rx="72" fill="#0a1622"/><rect x="8" y="8" width="196" height="128" rx="64" fill="#12263a" stroke="#f4f1ea" stroke-width="4"/><rect x="20" y="20" width="172" height="104" rx="52" fill="none" stroke="#3e9bff" stroke-width="5"/><rect x="33" y="33" width="146" height="78" rx="39" fill="none" stroke="#e5484d" stroke-width="5"/><rect x="124" y="100" width="9" height="34" rx="2" fill="#f4f1ea"/><text x="106" y="79" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif" font-size="19" font-weight="800" letter-spacing="0.2" fill="#f4f1ea">TrackTime</text></svg>
+          </button>
+        </div>
+      </div>
+      <div id="hubDevices" class="hub-devices">
+        <div id="devBoard" class="dev-strip dev-board">
+          <button type="button" class="dev-hero" data-dev-open="board" aria-label="Time board settings"><canvas id="devBoardPanel" width="320" height="160" aria-hidden="true"></canvas><span id="devBoardOver" class="dev-over" hidden></span></button>
+          <div class="dev-body">
+            <button type="button" class="dev-name" data-dev-open="board">Time board<svg aria-hidden="true"><use href="#i-fwd"/></svg></button>
+            <span id="devBoardStatus" class="dev-st"><i></i><span id="devBoardStatusText">Off</span></span>
+            <button id="devBoardUpd" class="dev-chip" type="button" hidden>Update</button>
+            <span id="devBoardProg" class="dev-prog" hidden><i></i></span>
+            <small id="devBoardNote" class="dev-note" hidden></small>
+            <label id="devBoardBrightRow" class="dev-sl" hidden><svg aria-hidden="true"><use href="#i-sun"/></svg><input id="devBoardBright" type="range" min="10" max="255" step="5" value="60" aria-label="Time board brightness"></label>
+            <div class="dev-btns"><button id="devBoardTest" class="btn sm ghost" type="button" hidden>Test</button><button id="devBoardConnect" class="btn sm primary" type="button" hidden>Connect</button></div>
+          </div>
+        </div>
+        <div id="devSpk" class="dev-strip dev-spk">
+          <div class="dev-hero">
+            <button type="button" class="dev-hero-open" data-dev-open="voice" aria-label="Voice settings"><svg viewBox="0 0 290 100" aria-hidden="true"><rect class="s" x="14" y="14" width="64" height="72" rx="14"/><circle class="s" cx="46" cy="58" r="17"/><circle class="f" cx="46" cy="58" r="6"/><circle class="s" cx="46" cy="29" r="6"/><rect class="w" x="104" y="45.0" width="7" height="10" rx="3.5" style="--d:0.00s"/><rect class="w" x="116" y="41.0" width="7" height="18" rx="3.5" style="--d:0.18s"/><rect class="w" x="128" y="36.0" width="7" height="28" rx="3.5" style="--d:0.36s"/><rect class="w" x="140" y="30.0" width="7" height="40" rx="3.5" style="--d:0.09s"/><rect class="w" x="152" y="35.0" width="7" height="30" rx="3.5" style="--d:0.27s"/><rect class="w" x="164" y="27.0" width="7" height="46" rx="3.5" style="--d:0.00s"/><rect class="w" x="176" y="32.0" width="7" height="36" rx="3.5" style="--d:0.18s"/><rect class="w" x="188" y="38.0" width="7" height="24" rx="3.5" style="--d:0.36s"/><rect class="w" x="200" y="30.0" width="7" height="40" rx="3.5" style="--d:0.09s"/><rect class="w" x="212" y="24.0" width="7" height="52" rx="3.5" style="--d:0.27s"/><rect class="w" x="224" y="33.0" width="7" height="34" rx="3.5" style="--d:0.00s"/><rect class="w" x="236" y="39.0" width="7" height="22" rx="3.5" style="--d:0.18s"/><rect class="w" x="248" y="35.0" width="7" height="30" rx="3.5" style="--d:0.36s"/><rect class="w" x="260" y="42.0" width="7" height="16" rx="3.5" style="--d:0.09s"/><rect class="w" x="272" y="45.0" width="7" height="10" rx="3.5" style="--d:0.27s"/></svg></button>
+            <button id="devSpkMute" class="dev-mute" type="button" aria-label="Mute"><svg aria-hidden="true"><use id="devSpkMuteIcon" href="#i-speaker"/></svg></button>
+          </div>
+          <div class="dev-body">
+            <button type="button" class="dev-name" data-dev-open="voice">Speaker<svg aria-hidden="true"><use href="#i-fwd"/></svg></button>
+            <span id="devSpkStatus" class="dev-st"><i></i><span id="devSpkStatusText">Phone audio</span></span>
+            <small id="devSpkNote" class="dev-note" hidden></small>
+            <label id="devSpkVolRow" class="dev-sl"><svg aria-hidden="true"><use href="#i-vol"/></svg><input id="devSpkVol" type="range" min="0" max="100" step="5" value="100" aria-label="Voice volume"></label>
+            <div class="dev-btns"><button id="devSpkTest" class="btn sm ghost" type="button">Test voice</button><button id="devSpkPair" class="btn sm primary" type="button" hidden>Pair speaker</button></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="rideType" class="intro page" aria-labelledby="rtTitle" hidden>
+      <button id="rtBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
+      <div class="page-head"><div><h1 id="rtTitle">Ride type</h1><p class="tagline">What are you riding now? Tap one, then set up the camera.</p></div></div>
+      <div class="rt-big">
+        <button type="button" class="rt-card big" id="rtGroup" data-type="group"><span class="rt-ic blue"><svg aria-hidden="true"><use href="#i-group"/></svg></span><b>Group ride</b><small>Free riding or a workout, picked next</small></button>
+        <button type="button" class="rt-card big" id="rtRocket" data-type="rocket"><span class="rt-ic red"><svg aria-hidden="true"><use href="#i-rocket"/></svg></span><b>Rocket</b><small>3 riders: 2 laps to wind up, then one lead lap each</small></button>
+      </div>
+      <h3 class="group-h">More types</h3>
+      <div class="rt-list">
+        <button type="button" class="rt-card" id="rtFlying" data-type="flying"><span class="rt-ic"><svg aria-hidden="true"><use href="#i-flying"/></svg></span><span class="rt-txt"><b>Flying lap</b><small>Wind up, then one timed lap at full speed</small></span></button>
+        <button type="button" class="rt-card" id="rtStanding" data-type="standing"><span class="rt-ic"><svg aria-hidden="true"><use href="#i-standing"/></svg></span><span class="rt-txt"><b>Standing start</b><small>From a standstill, like a 500 m or kilo effort</small></span></button>
+        <button type="button" class="rt-card" id="rtPursuit" data-type="pursuit"><span class="rt-ic"><svg aria-hidden="true"><use href="#i-pursuit"/></svg></span><span class="rt-txt"><b>Pursuit</b><small>Set distance, laps counted down to the finish</small></span></button>
+      </div>
+    </section>
     <section id="home" class="intro page" aria-labelledby="homeTitle" hidden>
+      <button id="homeBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="homeBackLabel">TrackTime</span></button>
       <div class="page-head">
-        <div><h1 id="homeTitle">Workouts</h1><p id="homeTag" class="tagline">Pick what to ride, then Record.</p></div>
+        <div><h1 id="homeTitle">Workouts</h1><p id="homeTag" class="tagline">Pick what to ride, then TrackTime.</p></div>
       </div>
       <div id="homeList" class="home-list"></div>
       <button id="homeNewBtn" class="btn ghost full" type="button"><svg aria-hidden="true"><use href="#i-plus"/></svg>New workout</button>
+      <button id="homeNextBtn" class="btn main primary full" type="button" hidden><svg aria-hidden="true"><use href="#i-fwd"/></svg>Next: ride settings</button>
       <a id="openAppBtn" class="btn ghost full open-app" hidden>Open the plan in the TrackTime app</a>
       <button id="homeModeBtn" class="btn sm ghost" type="button"><svg aria-hidden="true"><use href="#i-remote"/></svg>Use this phone as a remote</button>
       <button id="homeRemoteBack" class="btn main primary full" type="button" hidden>Back to the remote</button>
     </section>
 
     <section id="ride" class="intro page" aria-labelledby="rideTitle" hidden>
-      <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>Workouts</button>
+      <button id="rideBack" class="page-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="rideBackLabel">Ride type</span></button>
       <div><h1 id="rideTitle">Ride settings</h1><p id="rideSub" class="tagline"></p></div>
       <div id="rideGroups" class="ride-groups">
       <h3 class="group-h">Voice</h3>
       <div class="card">
         <label class="row"><span class="lbl"><b>Coach voice</b><small>Lap times like the coach: 23.7 is «три-сім». Off: the phone's voice.</small></span><input id="rideCoach" class="sw" type="checkbox"></label>
-        <label class="row" data-wk><span class="lbl"><b>Pace warnings</b><small>«Поточний темп … Треба …» when a lap is outside the target</small></span><input id="rideWarn" class="sw" type="checkbox"></label>
+        <label class="row" data-wk><span class="lbl"><b>Pace warnings</b><small>«Треба чотири-нуль!» when a lap is outside the target</small></span><input id="rideWarn" class="sw" type="checkbox"></label>
         <label class="row" data-wk><span class="lbl"><b>Next block and countdown</b><small>The next line one lap ahead, minutes and laps left</small></span><input id="rideNext" class="sw" type="checkbox"></label>
       </div>
       <h3 class="group-h">Extras</h3>
@@ -204,6 +282,7 @@
     </section>
 
     <section id="sessPage" class="intro page tabpage" aria-labelledby="sessTitle" hidden>
+      <button id="sessBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
       <div class="page-head"><div><h1 id="sessTitle">Sessions</h1><p class="tagline">Every timing, newest first. Tap one to review it.</p></div></div>
       <div id="sessFilters" class="filter-chips" role="group" aria-label="Show">
         <button type="button" data-f="all" aria-pressed="true">All</button>
@@ -255,6 +334,7 @@
     </section>
 
     <section id="ridersPage" class="intro page tabpage" aria-labelledby="rbTitle" hidden>
+      <button id="rbHubBack" class="page-back hub-back" type="button"><svg aria-hidden="true"><use href="#i-back"/></svg>TrackTime</button>
       <button id="rbBack" class="page-back" type="button" hidden><svg aria-hidden="true"><use href="#i-back"/></svg>Riders</button>
       <div class="page-head"><div><h1 id="rbTitle">Known riders</h1><p id="rbTag" class="tagline">Learnt from jersey, helmet and bike colours</p></div></div>
       <p id="rbNoApp" class="note left" hidden>Riders are recognised by the TrackTime Android app while it times. The riders it has learnt show here.</p>
@@ -266,14 +346,6 @@
       <button id="rbForgetAll" class="btn sm ghost danger-text rb-forget" type="button">Forget all riders</button>
     </section>
 
-    <nav id="tabBar" class="tabbar" aria-label="Main" hidden>
-      <button type="button" data-tab="home"><svg aria-hidden="true"><use href="#i-workouts"/></svg><span>Workouts</span></button>
-      <button type="button" data-tab="sessions"><svg aria-hidden="true"><use href="#i-list"/></svg><span>Sessions</span></button>
-      <button type="button" id="tabRecord" class="tab-rec" aria-label="Record: set up the camera for the picked workout"><i></i></button>
-      <button type="button" id="homeRecord" class="home-rec"><svg aria-hidden="true"><use href="#i-dot"/></svg><span id="homeRecordLabel">Record</span></button>
-      <button type="button" data-tab="riders"><svg aria-hidden="true"><use href="#i-rider"/></svg><span>Riders</span></button>
-      <button type="button" data-tab="settings"><svg aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
-    </nav>
 
 
     <header class="hud compact" id="hud" hidden>
@@ -568,6 +640,17 @@
               </label>
             </div>
             <button id="boardBtn" class="btn ghost full" type="button">Connect time board</button>
+            <div class="card" id="boardFwCard">
+              <div class="row stack">
+                <span class="lbl"><b>Board software</b><small id="boardFwText">Connect the board to see its version.</small></span>
+                <progress id="boardFwBar" max="1" value="0" hidden></progress>
+              </div>
+              <div class="row">
+                <button id="boardFwBtn" class="btn sm" type="button" hidden>Update to version 0</button>
+                <button id="boardFwFile" class="btn sm ghost" type="button" hidden>Use a .bin file</button>
+                <input id="boardFwPick" type="file" accept=".bin,application/octet-stream" hidden>
+              </div>
+            </div>
           </section>
 
 
@@ -578,6 +661,12 @@
                 <span class="lbl"><b>High contrast</b><small>Black background and filled lap colours, for a bright hall.</small></span>
                 <input id="highContrast" class="sw" type="checkbox">
               </label>
+            </div>
+            <h3 id="gLang" class="group-h">Language</h3>
+            <div id="lang" class="card" role="radiogroup" aria-labelledby="gLang">
+              <label class="opt"><input type="radio" name="lang" value="auto"><span>Automatic<small>Follows the phone or Telegram language</small></span></label>
+              <label class="opt"><input type="radio" name="lang" value="en"><span translate="no">English</span></label>
+              <label class="opt"><input type="radio" name="lang" value="uk"><span translate="no">Українська</span></label>
             </div>
           </section>
 
@@ -752,9 +841,10 @@
           </div>
           <p id="wkErr" class="wk-err" role="alert" hidden></p>
         </div>
-        <footer class="sheet-foot stacked">
+        <footer id="wkFoot" class="sheet-foot stacked">
           <button id="wkRideBtn" class="btn main primary full" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg>Ride with these numbers</button>
           <button id="wkSaveNewBtn" class="wk-textbtn" type="button">Save as a new workout</button>
+          <button id="wkDeleteBtn" class="wk-textbtn danger" type="button" hidden>Delete this workout</button>
         </footer>
       </form>
     </dialog>
@@ -793,6 +883,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=83"></script>
+  <script type="module" src="js/app.js?v=95"></script>
 </body>
 </html>

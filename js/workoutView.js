@@ -11,13 +11,14 @@
 // the gold arrow = Build up. Rests have a length only. A repeat holds blocks
 // ridden 2–20 times.
 
+import { shown } from './i18n.js';
 import {
   TRACK_POSITIONS, DEFAULT_TOLERANCE_MS, parseWorkout, unrollWorkout, estimate, kmh, shorthand,
-  formatTenths, positionLabel, positionById, goalMiddleMs, MAX_LAPS, SET_TIMES, SET_MAX_BLOCKS,
+  formatTenths, positionLabel, goalMiddleMs, MAX_LAPS, SET_TIMES, SET_MAX_BLOCKS,
 } from './workout.js';
 import {
   loadBook, saveBook, selectedPreset, getPreset, createPreset, overwritePreset, renamePreset,
-  duplicatePreset, deletePreset, selectPreset, sessionCopy, isChanged,
+  duplicatePreset, deletePreset, selectPreset, movePreset, sessionCopy, isChanged,
 } from './presets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -48,15 +49,15 @@ const secTrim = (ms) => { const t = ms / 1000; return Number.isInteger(t * 10) ?
 const newRide = (from) => ({
   kind: 'ride', len: '10', unit: 'min', where: from?.where ?? 'corridor',
   mode: 'hold', a: from ? (from.mode !== 'hold' && from.b ? from.b : from.a) : '23.0', b: '', tol: sec(DEFAULT_TOLERANCE_MS),
-  instruction: '', voice: {}, countdown: false, name: null,
+  voice: {}, countdown: false, name: null,
 });
-const newRest = () => ({ kind: 'rest', len: '2', unit: 'min', instruction: '', voice: {} });
+const newRest = () => ({ kind: 'rest', len: '2', unit: 'min', voice: {} });
 
 function formBlock(iv) {
   const len = iv.laps ? { len: String(iv.laps), unit: 'laps' } : { len: secTrim(iv.durationMs / 60), unit: 'min' };
   len.len = iv.laps ? String(iv.laps) : String(Math.round((iv.durationMs / 60000) * 10) / 10);
-  if (iv.kind === 'rest') return { kind: 'rest', ...len, instruction: iv.instruction ?? '', voice: { ...iv.voice } };
-  const f = { kind: 'ride', ...len, where: iv.position ?? 'corridor', mode: 'hold', a: '', b: '', tol: '', instruction: iv.instruction ?? '', voice: { ...iv.voice }, countdown: !!iv.countdown, name: iv.name ?? null };
+  if (iv.kind === 'rest') return { kind: 'rest', ...len, voice: { ...iv.voice } };
+  const f = { kind: 'ride', ...len, where: iv.position ?? 'corridor', mode: 'hold', a: '', b: '', tol: '', voice: { ...iv.voice }, countdown: !!iv.countdown, name: iv.name ?? null };
   if (iv.type === 'progressive') Object.assign(f, { mode: 'build', a: secTrim(iv.fromMs), b: secTrim(iv.toMs) });
   else if (iv.rangeMs) Object.assign(f, { mode: 'range', a: secTrim(iv.rangeMs[0]), b: secTrim(iv.rangeMs[1]) });
   else if (iv.targetMs !== null) Object.assign(f, { a: secTrim(iv.targetMs), tol: iv.toleranceMs === null ? '' : secTrim(iv.toleranceMs) });
@@ -84,7 +85,7 @@ function blockToInterval(b) {
   if (n === null || n <= 0) return null;
   const len = b.unit === 'laps' ? { laps: Math.round(n) } : { durationMs: Math.round(n * 600) * 100 };
   if (len.laps === 0) return null;
-  const extra = { instruction: b.instruction?.trim() || null, voice: b.voice ?? {} };
+  const extra = { voice: b.voice ?? {} };
   if (b.kind === 'rest') return { kind: 'rest', ...len, ...extra };
   const a = msOf(b.a), bb = msOf(b.b);
   if (a === null) return null;
@@ -144,7 +145,7 @@ export function fromForm(form) {
   return r;
 }
 
-const WHERE_WORDS = { corridor: 'in the corridor', blue: 'below the blue line', above: 'above the blue line' };
+const WHERE_WORDS = { corridor: 'in the corridor', middle: 'in the middle of the track', blue: 'below the blue line', above: 'above the blue line' };
 /**
  * The block in one plain sentence, as [text, bold] parts:
  * "Ride **10 minutes in the corridor**, every lap **24.0 s**. The phone warns
@@ -194,7 +195,7 @@ export function profileSvg(workout, height = 56) {
   const lens = ivs.map((iv) => (iv.laps ? iv.laps * (goalMiddleMs(iv) ?? 30000) : iv.durationMs));
   const total = lens.reduce((a, b) => a + b, 0) || 1;
   const hOf = (ms) => Math.max(0, Math.min(1, (900000 / ms - 28) / 20)) * (H - 4) + 4;
-  const col = { corridor: '#ff4d6a', blue: '#3d9bff', above: '#ffd21f' };
+  const col = { corridor: '#ff4d6a', middle: '#a06bff', blue: '#3d9bff', above: '#ffd21f' };
   let x = 0, out = '';
   ivs.forEach((iv, i) => {
     const w = (lens[i] / total) * W;
@@ -244,10 +245,14 @@ export function initWorkouts(ctx) {
     pick: $('wkPickBtn'),
     edit: $('wkEdit'), editName: $('wkName'), blocks: $('wkBlocks'), sumMeta: $('wkSumMeta'),
     sumChart: $('wkSumChart'), editErr: $('wkErr'), saveBtn: $('wkSaveBtn'), addRow: $('wkAddRow'), dragHint: $('wkDragHint'),
-    rideBtn: $('wkRideBtn'), saveNewBtn: $('wkSaveNewBtn'),
+    rideBtn: $('wkRideBtn'), saveNewBtn: $('wkSaveNewBtn'), delBtn: $('wkDeleteBtn'), foot: $('wkFoot'),
     lapEdit: $('lapEdit'), lapEditTitle: $('lapEditTitle'), lapEditVal: $('lapEditVal'), lapEditWas: $('lapEditWas'), lapEditSave: $('lapEditSave'), lapEditUndo: $('lapEditUndo'),
     lapEditDown: $('lapEditDown'), lapEditUp: $('lapEditUp'),
   };
+  // The list's job: 'manage' (the hub's Workouts page: add, edit, sort,
+  // delete; picking is Group ride's), 'pick' (Group ride's step: Free riding
+  // or a workout) or 'remote' (a tap opens the builder to send it).
+  const listMode = () => ctx.listMode?.() ?? 'pick';
   const storage = ctx.storage ?? null;
   const memory = new Map();
   const store = storage ?? { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
@@ -286,19 +291,43 @@ export function initWorkouts(ctx) {
   els.pick.addEventListener('click', () => ctx.onHome?.());
 
   // ----- builder -----
-  let form = null, editing = null; // editing: { preset } | { session } | { plan } | {} (new)
+  // editing: { preset } | { session } | { plan } | {} (new); manage: opened from
+  // the Workouts page (no Ride button; Save goes back to the list; Delete).
+  let form = null, editing = null;
   function openBuilder(what) {
     editing = what;
     const src = what.preset ?? what.def ?? null;
     form = src ? toForm(src) : { name: '', voice: {}, steps: [newRide()] };
     els.editName.value = form.name;
     els.editName.placeholder = src ? 'Workout name' : 'Name this workout';
-    els.saveNewBtn.hidden = !what.preset;
+    builderButtons();
+    resetDelete();
     els.editErr.hidden = true;
     renderBlocks();
     renderSummary();
     els.edit.showModal();
   }
+  function builderButtons() {
+    const manage = !!editing.manage;
+    els.rideBtn.hidden = manage;
+    els.saveNewBtn.hidden = !editing.preset;
+    els.delBtn.hidden = !(manage && editing.preset && !book.readOnly);
+    els.foot.hidden = els.rideBtn.hidden && els.saveNewBtn.hidden && els.delBtn.hidden;
+  }
+  const resetDelete = () => { els.delBtn.classList.remove('armed'); els.delBtn.textContent = 'Delete this workout'; };
+  els.delBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    const saved = savedOne();
+    if (!saved) return;
+    const second = ctx.arm(els.delBtn, () => { els.delBtn.classList.add('armed'); els.delBtn.textContent = 'Tap again to delete'; }, resetDelete);
+    if (!second) return;
+    const r = deletePreset(book, saved.id);
+    if (r.error) { ctx.showToast(r.error, 'info'); return; }
+    book = r.book; save(); refreshCurrent();
+    els.edit.close();
+    ctx.showToast(`Deleted: ${saved.name}`);
+    ctx.onChange();
+  });
   els.editName.addEventListener('input', () => { form.name = els.editName.value; });
   els.editName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.editName.blur(); } });
   els.editName.addEventListener('focus', () => setTimeout(() => els.editName.select(), 0));
@@ -341,7 +370,7 @@ export function initWorkouts(ctx) {
       <label class="wk-num big"><input data-f="len" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.len)}" aria-label="Length"></label>
       ${seg('unit', [['min', 'minutes'], ['laps', 'laps']], b.unit, 'Length in')}</div>`;
     if (b.kind === 'ride') {
-      // Left to right from the bottom of the track: Corridor, Below blue, Above blue (Yuriy).
+      // Left to right from the bottom of the track: Corridor, Middle, Below blue, Above blue.
       html += `<span class="wk-lbl">Where</span><div class="wk-where">${[...TRACK_POSITIONS].reverse().map((p) => `<button type="button" class="wk-wb pos-${p.id}${b.where === p.id ? ' on' : ''}" data-act="where" data-v="${p.id}" data-p="${path}" aria-pressed="${b.where === p.id}"><i></i><span>${p.en}</span></button>`).join('')}</div>`;
       const mode = b.mode ?? 'hold';
       html += `<span class="wk-lbl">Lap time</span>${seg('mode', [['hold', 'Hold'], ['range', 'Range'], ['build', 'Build-up']], mode, 'Lap time')}
@@ -353,13 +382,11 @@ export function initWorkouts(ctx) {
     }
     html += `<p class="wk-say" data-say="${path}"></p>`;
     const vOff = (f) => b.voice?.[f] === false;
-    html += `<details class="wk-more"><summary>Voice and instruction<span>${b.countdown ? 'Countdown on' : b.instruction ? 'Custom' : 'Standard'} ›</span></summary>
+    html += `<details class="wk-more"><summary>Voice<span>${b.countdown ? 'Countdown on' : 'Standard'} ›</span></summary>
       <label class="wk-sw-row"><span>Say the lap time</span><input type="checkbox" class="sw" data-v="lapTime" data-p="${path}" ${vOff('lapTime') ? '' : 'checked'}></label>
       ${b.kind === 'ride' ? `<label class="wk-sw-row"><span>Pace warnings</span><input type="checkbox" class="sw" data-v="deviation" data-p="${path}" ${vOff('deviation') ? '' : 'checked'}></label>` : ''}
       <label class="wk-sw-row"><span>Say the next block</span><input type="checkbox" class="sw" data-v="nextInterval" data-p="${path}" ${vOff('nextInterval') ? '' : 'checked'}></label>
-      ${b.kind === 'ride' ? `<label class="wk-sw-row"><span>Countdown at the end</span><input type="checkbox" class="sw" data-f="countdown" data-p="${path}" ${b.countdown ? 'checked' : ''}></label>` : ''}
-      <span class="wk-lbl">Instruction (said before this block)</span>
-      <input class="wk-input" data-f="instruction" data-p="${path}" maxlength="200" value="${esc(b.instruction)}" placeholder="${b.kind === 'rest' ? 'Nothing is said before a rest' : `Standard: «${esc(positionById(b.where)?.next ?? 'Наступне!')}»`}"></details>`;
+      ${b.kind === 'ride' ? `<label class="wk-sw-row"><span>Countdown at the end</span><input type="checkbox" class="sw" data-f="countdown" data-p="${path}" ${b.countdown ? 'checked' : ''}></label>` : ''}</details>`;
     card.innerHTML = html;
     card.querySelector('.wk-say').innerHTML = sayHtml(blockSentence(b));
     const kmhEl = card.querySelector('.wk-kmh');
@@ -586,31 +613,40 @@ export function initWorkouts(ctx) {
       const o = overwritePreset(book, saved.id, w);
       if (o.error) { els.editErr.textContent = o.error; els.editErr.hidden = false; return; }
       book = o.book; save();
-      editing = { preset: getPreset(book, saved.id) };
-      ctx.showToast(`Saved: ${saved.name}`);
-    } else saveNew(w);
+      // What Group ride rides next follows the saved workout.
+      if (current?.source === 'preset' && current.presetId === saved.id) { current = null; refreshCurrent(); }
+      editing = { ...editing, preset: getPreset(book, saved.id) };
+      ctx.showToast(`Saved: ${editing.preset.name}`);
+      if (editing.manage) els.edit.close();
+    } else if (saveNew(w) && editing.manage) els.edit.close();
     ctx.onChange();
   });
   els.saveNewBtn.addEventListener('click', (e) => {
     e.preventDefault();
     const w = formWorkout();
-    if (w) { saveNew(w); ctx.onChange(); }
+    if (w) { if (saveNew(w) && editing.manage) els.edit.close(); ctx.onChange(); }
   });
+  /** Adds the form as a new saved workout; false when it could not. */
   function saveNew(w) {
-    const c = createPreset(book, w);
-    if (c.error) { els.editErr.textContent = c.error; els.editErr.hidden = false; return; }
+    const c = createPreset(book, w, { select: !editing.manage });
+    if (c.error) { els.editErr.textContent = c.error; els.editErr.hidden = false; return false; }
     book = c.book; save();
+    if (editing.manage) refreshCurrent();
     const p = getPreset(book, c.id);
-    editing = { preset: p };
+    editing = { ...editing, preset: p };
     form.name = p.name; els.editName.value = p.name;
-    els.saveNewBtn.hidden = false;
+    builderButtons();
     renderSummary();
     ctx.showToast(`Saved: ${p.name}`);
+    return true;
   }
 
-  // ----- the opening page: Free riding and every workout -----
-  // This phone times: a tap picks what Record rides (one radio), and ⋯ on a
-  // card has Edit, Rename, Duplicate, Delete. Remote mode: a tap opens the
+  // ----- the Workouts page -----
+  // From the hub (manage): every saved workout; a tap opens it in the builder,
+  // ⋯ has Duplicate, Rename, Move up / down and Delete, and New workout adds
+  // one. Nothing here changes what Group ride rides.
+  // Group ride's step (pick): Free riding and every workout, a tap picks what
+  // the ride rides (one radio), ⋯ has Edit. Remote mode: a tap opens the
   // builder, whose main button sends the workout to the camera phone.
   let menuOpen = null, renaming = null;
   const picked = () => (none || !current ? 'free' : current.source === 'preset' ? current.presetId : current.source);
@@ -621,22 +657,42 @@ export function initWorkouts(ctx) {
     none = false; current = null; refreshCurrent();
     ctx.onChange();
   }
+  /** After a change to the list: keep it, and keep the next ride in step. */
+  function changed(r, { keepMenu = false } = {}) {
+    if (r.error) { ctx.showToast(r.error, 'info'); return false; }
+    book = r.book; save();
+    if (!keepMenu) menuOpen = null;
+    refreshCurrent(); ctx.onChange();
+    return true;
+  }
   function rowRadio(on) { const r = h('span', `wk-radio${on ? ' on' : ''}`); r.setAttribute('aria-hidden', 'true'); return r; }
-  function presetMenu(p) {
+  function menuBtn(m, label, fn, { cls = '', off = false } = {}) {
+    const b = h('button', `btn sm ${cls}`, label);
+    b.type = 'button'; b.disabled = off;
+    b.addEventListener('click', () => fn(b));
+    m.append(b);
+  }
+  /** ⋯ on Group ride's step: Edit (Ride with these numbers, or save). */
+  function pickMenu(p) {
     const m = h('div', 'wk-menu');
-    const btn = (label, fn, cls = '') => { const b = h('button', `btn sm ${cls}`, label); b.type = 'button'; b.addEventListener('click', () => fn(b)); m.append(b); };
-    btn('Edit', () => { menuOpen = null; openBuilder({ preset: getPreset(book, p.id) }); });
-    btn('Rename', () => { renaming = p.id; menuOpen = null; renderHome(); $('wkRenameInput')?.focus(); });
-    btn('Duplicate', () => {
-      const r = duplicatePreset(book, p.id); if (r.error) return ctx.showToast(r.error, 'info');
-      book = r.book; save(); menuOpen = null; none = false; current = null; refreshCurrent(); ctx.onChange();
-    });
-    btn('Delete', (b) => {
+    menuBtn(m, 'Edit', () => { menuOpen = null; openBuilder({ preset: getPreset(book, p.id) }); });
+    return m;
+  }
+  /** ⋯ on the Workouts page. */
+  function manageMenu(p) {
+    const m = h('div', 'wk-menu');
+    const i = book.presets.findIndex((x) => x.id === p.id);
+    const ro = !!book.readOnly;
+    menuBtn(m, 'Duplicate', () => changed(duplicatePreset(book, p.id, undefined, { select: false })), { off: ro });
+    menuBtn(m, 'Rename', () => { renaming = p.id; menuOpen = null; renderHome(); $('wkRenameInput')?.focus(); }, { off: ro });
+    // The ⋯ stays open, so a workout can go up or down several places.
+    menuBtn(m, 'Move up', () => changed(movePreset(book, p.id, -1), { keepMenu: true }), { off: ro || i <= 0 });
+    menuBtn(m, 'Move down', () => changed(movePreset(book, p.id, 1), { keepMenu: true }), { off: ro || i >= book.presets.length - 1 });
+    menuBtn(m, 'Delete', (b) => {
       const second = ctx.arm(b, () => { b.classList.add('armed'); b.textContent = 'Tap again to delete'; }, () => { b.classList.remove('armed'); b.textContent = 'Delete'; });
       if (!second) return;
-      const r = deletePreset(book, p.id); if (r.error) return ctx.showToast(r.error, 'info');
-      book = r.book; save(); menuOpen = null; current = null; refreshCurrent(); ctx.onChange();
-    }, 'danger');
+      if (changed(deletePreset(book, p.id))) ctx.showToast(`Deleted: ${p.name}`);
+    }, { cls: 'danger', off: ro });
     return m;
   }
   function renameRow(p) {
@@ -648,7 +704,9 @@ export function initWorkouts(ctx) {
     const done = () => {
       const r = renamePreset(book, p.id, inp.value);
       if (r.error) { ctx.showToast(r.error, 'info'); return; }
-      book = r.book; save(); renaming = null; ctx.onChange();
+      book = r.book; save(); renaming = null;
+      if (current?.source === 'preset' && current.presetId === p.id) { current = null; refreshCurrent(); }
+      ctx.onChange();
     };
     ok.addEventListener('click', done);
     no.addEventListener('click', () => { renaming = null; renderHome(); });
@@ -658,11 +716,13 @@ export function initWorkouts(ctx) {
     row.append(inp, btns);
     return row;
   }
-  /** opts: { onPick, onOpen (remote mode / no pick), menu() -> element of choices } */
+  /** opts: { onPick (pick), onOpen (manage, remote), menu() -> element of choices } */
   function homeCard(key, title, sub, chartOf, { onPick, onOpen, menu } = {}) {
-    const pick = !!ctx.pickOnTap?.();
+    const mode = listMode();
+    const pick = mode === 'pick';
     const on = pick && key === picked();
-    const wrap = h('div', `home-item${menu && pick ? ' has-more' : ''}`);
+    const more = !!menu && mode !== 'remote';
+    const wrap = h('div', `home-item${more ? ' has-more' : ''}`);
     const b = h('button', `home-card${on ? ' picked' : ''}`);
     b.type = 'button';
     const top = h('span', 'home-top');
@@ -670,36 +730,52 @@ export function initWorkouts(ctx) {
     const txt = h('span', 'home-txt');
     txt.append(h('b', null, title), h('small', null, sub));
     top.append(txt);
-    if (!pick) top.append(h('span', 'home-go', '›'));
+    if (!pick && !more) top.append(h('span', 'home-go', '›'));
     b.append(top);
     if (chartOf) { const c = h('span', 'wk-chart'); c.innerHTML = profileSvg(chartOf, 32); b.append(c); }
     if (pick) b.setAttribute('aria-pressed', String(on));
-    b.addEventListener('click', () => { menuOpen = null; (pick ? onPick : (onOpen || onPick))?.(); });
+    b.addEventListener('click', () => { menuOpen = null; renaming = null; (pick ? onPick : (onOpen || onPick))?.(); });
     wrap.append(b);
     const rows = [wrap];
-    if (pick && menu) {
-      const more = h('button', 'wk-dots', '⋯');
-      more.type = 'button';
-      more.setAttribute('aria-label', `More for ${title}`);
-      more.setAttribute('aria-expanded', String(menuOpen === key));
-      more.addEventListener('click', () => { menuOpen = menuOpen === key ? null : key; renaming = null; renderHome(); });
-      wrap.append(more);
+    if (more) {
+      const dots = h('button', 'wk-dots', '⋯');
+      dots.type = 'button';
+      dots.setAttribute('aria-label', `More for ${title}`);
+      dots.setAttribute('aria-expanded', String(menuOpen === key));
+      dots.addEventListener('click', () => { menuOpen = menuOpen === key ? null : key; renaming = null; renderHome(); });
+      wrap.append(dots);
       if (menuOpen === key) rows.push(menu());
     }
     return rows;
   }
+  function planMenu() {
+    const m = h('div', 'wk-menu');
+    if (listMode() === 'pick') menuBtn(m, 'Edit', () => { menuOpen = null; openBuilder({ def: plan, plan: true }); });
+    menuBtn(m, 'Save as a workout', () => {
+      const c = createPreset(book, { ...plan, id: null }, { select: listMode() !== 'manage' });
+      if (c.error) { ctx.showToast(c.error, 'info'); return; }
+      book = c.book; save(); menuOpen = null;
+      if (listMode() !== 'manage') { none = false; current = null; }
+      refreshCurrent();
+      ctx.showToast(`Saved: ${getPreset(book, c.id).name}`); ctx.onChange();
+    }, { off: !!book.readOnly });
+    return m;
+  }
   function renderHome() {
-    const pick = !!ctx.pickOnTap?.();
+    const mode = listMode();
+    const pick = mode === 'pick', manage = mode === 'manage';
     const rows = [];
-    const [free] = homeCard('free', 'Free riding', 'Lap times only', null, {
-      onPick: () => { none = true; current = null; menuOpen = null; ctx.onChange(); },
-      onOpen: () => { none = true; current = null; ctx.onChange(); ctx.onRide?.(); },
-    });
-    free.querySelector('.home-card').id = 'homeFree';
-    rows.push(free);
+    if (!manage) {
+      const [free] = homeCard('free', 'Free riding', 'Lap times only', null, {
+        onPick: () => { none = true; current = null; menuOpen = null; ctx.onChange(); },
+        onOpen: () => { none = true; current = null; ctx.onChange(); ctx.onRide?.(); },
+      });
+      free.querySelector('.home-card').id = 'homeFree';
+      rows.push(free);
+    }
     if (pick && current?.source === 'session') {
       rows.push(...homeCard('session', `${current.def.name} (changed for today)`, workoutMeta(current.def), current.def, {
-        onPick: () => {}, menu: () => { const m = h('div', 'wk-menu'); const b = h('button', 'btn sm', 'Edit'); b.type = 'button'; b.addEventListener('click', () => { menuOpen = null; openBuilder({ def: current.def }); }); m.append(b); return m; },
+        onPick: () => {}, menu: () => { const m = h('div', 'wk-menu'); menuBtn(m, 'Edit', () => { menuOpen = null; openBuilder({ def: current.def }); }); return m; },
       }));
     }
     if (pick && current?.source === 'remote') rows.push(...homeCard('remote', `${current.def.name} (from the coach)`, workoutMeta(current.def), current.def, { onPick: () => {} }));
@@ -707,30 +783,19 @@ export function initWorkouts(ctx) {
       const pickPlan = () => { none = false; current = { def: sessionCopy({ ...plan, id: plan.id ?? 'plan' }), presetId: null, source: 'plan' }; ctx.onChange(); };
       rows.push(...homeCard('plan', plan.name, `From Pacemaker · ${workoutMeta(plan)}`, plan, {
         onPick: pickPlan,
-        onOpen: () => openBuilder({ def: plan, plan: true }),
-        menu: () => {
-          const m = h('div', 'wk-menu');
-          const ed = h('button', 'btn sm', 'Edit'), keep = h('button', 'btn sm', 'Save as a workout');
-          ed.type = 'button'; keep.type = 'button';
-          ed.addEventListener('click', () => { menuOpen = null; openBuilder({ def: plan, plan: true }); });
-          keep.addEventListener('click', () => {
-            const c = createPreset(book, { ...plan, id: null });
-            if (c.error) { ctx.showToast(c.error, 'info'); return; }
-            book = c.book; save(); none = false; current = null; menuOpen = null; refreshCurrent();
-            ctx.showToast(`Saved: ${getPreset(book, c.id).name}`); ctx.onChange();
-          });
-          m.append(ed, keep);
-          return m;
-        },
+        onOpen: () => openBuilder({ def: plan, plan: true, manage }),
+        menu: planMenu,
       }));
     }
-    if (book.presets.length) rows.push(h('h3', 'group-h', 'Saved'));
+    if (book.presets.length) rows.push(h('h3', 'group-h', manage ? 'Your workouts' : 'Saved'));
+    else if (manage) rows.push(h('p', 'wk-hint home-empty', 'No saved workouts yet. Tap New workout to build one.'));
     for (const p of book.presets) {
-      if (pick && renaming === p.id) { rows.push(renameRow(p)); continue; }
+      if (!manage && !pick) { rows.push(...homeCard(p.id, p.name, workoutMeta(p), p, { onOpen: () => openBuilder({ preset: p }) })); continue; }
+      if (renaming === p.id) { rows.push(renameRow(p)); continue; }
       rows.push(...homeCard(p.id, p.name, workoutMeta(p), p, {
         onPick: () => pickPreset(p),
-        onOpen: () => openBuilder({ preset: p }),
-        menu: () => presetMenu(p),
+        onOpen: () => openBuilder({ preset: getPreset(book, p.id), manage: true }),
+        menu: () => (manage ? manageMenu(p) : pickMenu(p)),
       }));
     }
     $('homeList').replaceChildren(...rows);
@@ -792,8 +857,16 @@ export function initWorkouts(ctx) {
     },
     openLapEdit,
     closeAll() { menuOpen = null; renaming = null; if (els.edit.open) els.edit.close(); },
+    /** The Workouts page's own back step (an open ⋯ or rename); false: none. */
+    backInList(dry = false) {
+      if (menuOpen === null && renaming === null) return false;
+      if (!dry) { menuOpen = null; renaming = null; renderHome(); }
+      return true;
+    },
     renderHome,
-    newWorkout: () => openBuilder({}),
+    newWorkout: () => openBuilder({ manage: listMode() === 'manage' }),
+    /** How many workouts are saved (the hub's Workouts line). */
+    savedCount: () => book.presets.length,
     /** Name of what the next Start rides, for the Ride settings page. */
     label: () => (current?.def ? current.def.name + (current.source === 'session' ? ' (changed for today)' : current.source === 'remote' ? ' (from the coach)' : '') : 'Free riding'),
   };
@@ -862,7 +935,8 @@ export function renderStrip(els, snap, run, { muted = false } = {}) {
   const next = snap.next ? run.intervals[snap.next.index] : null;
   setText(els.wkNext, next ? `Next: ${intervalLine(next)}` : 'Last block');
 }
-function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+// shown(): the page may show the text translated (js/i18n.js).
+function setText(el, t) { if (el && el.textContent !== t && el.textContent !== shown(t)) el.textContent = t; }
 
 /** Intervals in the summary, done / skipped / partial / not started, grouped by the workout's steps. */
 export function renderIntervals(container, snap, run) {

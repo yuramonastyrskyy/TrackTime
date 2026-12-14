@@ -11,6 +11,8 @@
 //    The gap to target is said the same way ("плюс" + "ноль-три").
 // "auto" uses the phone voice when it has one, otherwise the clips.
 
+import { plural } from './i18n/core.js';
+
 export class Announcer {
   constructor({ mode = 'auto', lang = 'en-US', clipsBase = 'audio/en/', coachBase = 'audio/coach/' } = {}) {
     this.mode = mode;
@@ -79,7 +81,7 @@ export class Announcer {
 
   sayStart() {
     if (this.mode === 'coach') { this.playClips([this.coachWord('start')]); return; }
-    this.speak('start', ['start']);
+    this.speak(this.lang.startsWith('uk') ? 'старт' : 'start', ['start']);
   }
 
   /**
@@ -90,7 +92,7 @@ export class Announcer {
   sayLap(text, { gap = null, decimals = 1, nextBlock = false } = {}) {
     const opts = { gap, decimals, nextBlock };
     if (this.mode === 'coach') { this.playClips(this.coachKeys(text).concat(this.coachExtras(opts))); return; }
-    this.speak(spokenText(text, opts), wordsFor(text).concat(extraWords(opts)));
+    this.speak(spokenText(text, opts, this.lang), wordsFor(text).concat(extraWords(opts)));
   }
 
   /** Buffer keys for the coach's call, falling back to English digits she hasn't recorded. */
@@ -121,13 +123,32 @@ export class Announcer {
     return out;
   }
 
+  /**
+   * Mute (main page, workout strip): nothing is said until unmuted. volume:
+   * 0..1 on top of the phone's own volume. onSpeaking(on): the voice started
+   * or stopped (the speaker picture's wave).
+   */
+  set muted(on) { this._muted = !!on; if (on) this.stopParts(); }
+  get muted() { return !!this._muted; }
+  set volume(v) { this._volume = Math.max(0, Math.min(1, Number(v))); if (this.out) this.out.gain.value = VOICE_BOOST * this._volume; }
+  get volume() { return this._volume ?? 1; }
+  speaking(secs) {
+    clearTimeout(this.speakTimer);
+    this.onSpeaking?.(true);
+    this.speakTimer = setTimeout(() => this.onSpeaking?.(false), Math.max(300, secs * 1000));
+  }
+
   speak(text, words) {
+    if (this.muted) return;
     if (this.usingPhoneVoice()) {
       try {
         speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
         u.lang = this.lang;
         u.rate = 1.1;
+        u.volume = this.volume;
+        u.onstart = () => this.speaking(10);
+        u.onend = () => this.speaking(0);
         speechSynthesis.speak(u);
         return;
       } catch { /* fall back to clips */ }
@@ -137,7 +158,7 @@ export class Announcer {
 
   /** Plays clips back to back; returns how many seconds that takes. */
   playClips(words) {
-    if (!this.ctx) return 0;
+    if (!this.ctx || this.muted) return 0;
     if (this.current) this.current.forEach((s) => { try { s.stop(); } catch { /* ignored */ } });
     let t = this.ctx.currentTime + 0.03;
     this.current = [];
@@ -147,12 +168,25 @@ export class Announcer {
       if (!buf) continue;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(this.ctx.destination);
+      src.connect(this.output());
       src.start(t);
       this.current.push(src);
       t += buf.duration + 0.02;
     }
-    return t - this.ctx.currentTime;
+    const secs = t - this.ctx.currentTime;
+    if (this.current.length) this.speaking(secs);
+    return secs;
+  }
+
+  /**
+   * Where clips play into: a boost (VOICE_BOOST) into a compressor that holds
+   * the peaks down, so the voice is louder than the files alone allow (they
+   * are already near full scale) without clipping. Built once per context.
+   */
+  output() {
+    if (this.out?.context === this.ctx) return this.out;
+    this.out = voiceChain(this.ctx, VOICE_BOOST * this.volume);
+    return this.out;
   }
 
   /**
@@ -202,11 +236,14 @@ export class Announcer {
       timer = setTimeout(done, 10000);
       try {
         const allClips = parts.every((p) => p.key && this.buffers.has(p.key));
+        if (this.muted) { done(); return; }
         if (!allClips && this.hasUkrainianVoice()) {
           const u = new SpeechSynthesisUtterance(parts.map((p) => p.text).join(' '));
           u.lang = 'uk-UA';
           u.rate = 1.1;
-          u.onend = done;
+          u.volume = this.volume;
+          u.onstart = () => this.speaking(10);
+          u.onend = () => { this.speaking(0); done(); };
           u.onerror = done;
           speechSynthesis.cancel();
           speechSynthesis.speak(u);
@@ -231,6 +268,24 @@ export class Announcer {
 
 export const PAUSE = '_';
 
+/** How much louder clips play than their files: 2.5x is about +8 dB. */
+export const VOICE_BOOST = 2.5;
+
+/** Gain then a fast, hard compressor (close to a limiter); returns the input node. */
+export function voiceChain(ctx, boost = VOICE_BOOST) {
+  const gain = ctx.createGain();
+  gain.gain.value = boost;
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -12;
+  comp.knee.value = 6;
+  comp.ratio.value = 12;
+  comp.attack.value = 0.002;
+  comp.release.value = 0.15;
+  gain.connect(comp);
+  comp.connect(ctx.destination);
+  return gain;
+}
+
 /** Clip words said after the lap time: [PAUSE, "plus", "0", "point", "3", PAUSE, "nextblock"]. */
 export function extraWords({ gap = null, decimals = 1, nextBlock = false } = {}) {
   const out = [];
@@ -243,15 +298,34 @@ export function extraWords({ gap = null, decimals = 1, nextBlock = false } = {})
   return out;
 }
 
-/** What the phone voice says for the same extras: "24.3. plus 0.3. next block". */
-export function spokenText(text, { gap = null, decimals = 1, nextBlock = false } = {}) {
-  let out = text;
+/**
+ * What the phone voice says for the same extras: "24.3. plus 0.3. next block";
+ * in Ukrainian (lang 'uk-UA') "24 і 3. плюс 0 і 3. наступний блок".
+ */
+export function spokenText(text, { gap = null, decimals = 1, nextBlock = false } = {}, lang = 'en-US') {
+  const uk = lang.toLowerCase().startsWith('uk');
+  const time = uk ? ukTime : (x) => x;
+  let out = time(text);
   if (gap !== null && Number.isFinite(gap)) {
     const abs = Math.abs(gap).toFixed(decimals);
-    out += `. ${gap < 0 && Number(abs) !== 0 ? 'minus' : 'plus'} ${abs}`;
+    const minus = gap < 0 && Number(abs) !== 0;
+    out += `. ${uk ? (minus ? 'мінус' : 'плюс') : (minus ? 'minus' : 'plus')} ${time(abs)}`;
   }
-  if (nextBlock) out += '. next block';
+  if (nextBlock) out += uk ? '. наступний блок' : '. next block';
   return out;
+}
+
+/** A lap time as a Ukrainian rider says it: "23.7" -> "23 і 7"; "1:05.2" -> "1 хвилина 5 і 2". */
+function ukTime(text) {
+  let rest = text, out = '';
+  const colon = rest.indexOf(':');
+  if (colon >= 0) {
+    const m = Number(rest.slice(0, colon));
+    out = `${m} ${plural(m, 'хвилина', 'хвилини', 'хвилин')} `;
+    rest = rest.slice(colon + 1);
+  }
+  const [whole, frac] = rest.split('.');
+  return `${out}${Number(whole)}${frac ? ` і ${frac}` : ''}`;
 }
 
 // Coach clips (audio/coach/): whole calls 00..99 and the words, generated in

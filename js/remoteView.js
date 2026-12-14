@@ -1,6 +1,7 @@
 // Coach remote, the coach's phone: connect / remembered phones / live remote.
 // What it shows comes from the tripod phone's state messages (js/remote.js);
 // the workout block and lap colours are worked out here with the same engine.
+import { shown } from './i18n.js';
 import { RemoteClient } from './remote.js';
 import { cleanCode, hostNow } from './remoteProto.js';
 import { unrollWorkout } from './workout.js';
@@ -23,7 +24,8 @@ const SAYS = { start: 'Start', stop: 'Stop', pause: 'Pause', resume: 'Resume', s
 const MODE = { off: 'Camera off', setup: 'Set up', learning: 'Keep the line clear', armed: 'Waiting for first rider', timing: 'Timing' };
 const MAX_LAPS = 40;
 
-function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+// shown(): the page may show the text translated (js/i18n.js).
+function setText(el, t) { if (el && el.textContent !== t && el.textContent !== shown(t)) el.textContent = t; }
 function h(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; }
 const ago = (t) => {
   if (!t) return '';
