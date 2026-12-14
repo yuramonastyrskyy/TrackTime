@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
@@ -21,6 +22,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -45,7 +47,14 @@ import java.util.UUID;
  * service (firmware: board/time_board/time_board.ino) and connects to the
  * first board found. write(text) sends the text to show. When the link drops
  * it reconnects by itself until disconnect(). State changes are pushed to the
- * page as window.__ttBoard({state, name, detail}).
+ * page as window.__ttBoard({state, name, detail, info}).
+ *
+ * Firmware updates (VERSION 2): on connect it asks for a big MTU, subscribes to
+ * the board's update characteristic and reads its version ("fw 3 mtu 517",
+ * the info above; empty for older firmware). updWrite(base64, withResponse)
+ * writes one update packet; the page hears window.__ttBoardUpd({wrote}) when it
+ * went out and __ttBoardUpd({note}) for each notification. The protocol itself
+ * lives in js/boardFw.js.
  *
  * Plain @JavascriptInterface methods, like TrackCameraPlugin. Bump VERSION
  * when this interface changes.
@@ -54,20 +63,24 @@ import java.util.UUID;
 @CapacitorPlugin(name = "TrackBoard", requestCodes = { TrackBoardPlugin.PERM_CODE })
 public class TrackBoardPlugin extends Plugin {
 
-    static final int VERSION = 1;
+    static final int VERSION = 2;
     static final int PERM_CODE = 7102;
     static final UUID SERVICE = UUID.fromString("7a1e0001-5c2b-4d8e-9f00-7472616b7469");
     static final UUID TEXT = UUID.fromString("7a1e0002-5c2b-4d8e-9f00-7472616b7469");
+    static final UUID UPDATE = UUID.fromString("7a1e0003-5c2b-4d8e-9f00-7472616b7469");
+    static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final long SCAN_MS = 15000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private BluetoothLeScanner scanner;
     private BluetoothDevice device;
     private BluetoothGatt gatt;
-    private BluetoothGattCharacteristic ch;
-    private boolean wanted = false, scanning = false, writing = false;
+    private BluetoothGattCharacteristic ch, updCh;
+    private boolean wanted = false, scanning = false, writing = false, writingUpd = false;
     private String next = null;
-    private String state = "off", name = "", detail = "";
+    private byte[] nextUpd = null;
+    private boolean nextUpdResp = false;
+    private String state = "off", name = "", detail = "", info = "";
     private int retry = 0;
 
     @Override
@@ -112,11 +125,23 @@ public class TrackBoardPlugin extends Plugin {
             o.put("state", state);
             o.put("name", name);
             o.put("detail", detail);
+            o.put("info", info);
             json = o.toString();
         } catch (Exception e) { json = "{\"state\":\"" + state + "\"}"; }
-        final String js = "window.__ttBoard && window.__ttBoard(" + json + ")";
+        js("window.__ttBoard && window.__ttBoard(" + json + ")");
+    }
+
+    private void js(String code) {
         WebView wv = getBridge().getWebView();
-        wv.post(() -> wv.evaluateJavascript(js, null));
+        wv.post(() -> wv.evaluateJavascript(code, null));
+    }
+
+    private void toUpd(String key, Object value) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put(key, value);
+            js("window.__ttBoardUpd && window.__ttBoardUpd(" + o + ")");
+        } catch (Exception ignored) { }
     }
 
     // ---------- scan + connect (all on the main thread) ----------
@@ -199,7 +224,13 @@ public class TrackBoardPlugin extends Plugin {
 
     private void closeGatt() {
         ch = null;
+        updCh = null;
+        info = "";
         writing = false;
+        next = null;
+        if (writingUpd || nextUpd != null) toUpd("wrote", false);
+        writingUpd = false;
+        nextUpd = null;
         if (gatt != null) {
             try { gatt.disconnect(); } catch (Exception ignored) { }
             try { gatt.close(); } catch (Exception ignored) { }
@@ -213,7 +244,8 @@ public class TrackBoardPlugin extends Plugin {
             main.post(() -> {
                 if (g != gatt) { g.close(); return; }
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    g.discoverServices();
+                    // Big packets for firmware updates; services after the answer.
+                    if (!g.requestMtu(517)) g.discoverServices();
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     closeGatt();
                     if (!wanted) { setState("off", ""); return; }
@@ -222,6 +254,11 @@ public class TrackBoardPlugin extends Plugin {
                     main.postDelayed(() -> { if (wanted && gatt == null) openGatt(true); }, wait);
                 }
             });
+        }
+
+        @Override
+        public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
+            main.post(() -> { if (g == gatt) g.discoverServices(); });
         }
 
         @Override
@@ -237,18 +274,102 @@ public class TrackBoardPlugin extends Plugin {
                     return;
                 }
                 retry = 0;
+                updCh = svc.getCharacteristic(UPDATE);
+                if (updCh == null || !subscribe(g)) { updCh = null; setState("on", ""); }
+                // else: on once the board's version is read (onDescriptorWrite -> read)
+            });
+        }
+
+        @Override
+        public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
+            main.post(() -> {
+                if (g != gatt || updCh == null) return;
+                if (!g.readCharacteristic(updCh)) setState("on", "");
+            });
+        }
+
+        @Override
+        public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value, int status) {
+            gotInfo(g, value, status);
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return; // the one above
+            gotInfo(g, c.getValue(), status);
+        }
+
+        private void gotInfo(BluetoothGatt g, byte[] value, int status) {
+            final String text = status == BluetoothGatt.GATT_SUCCESS && value != null ? new String(value, StandardCharsets.UTF_8) : "";
+            main.post(() -> {
+                if (g != gatt) return;
+                info = text;
                 setState("on", "");
             });
+        }
+
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value) {
+            note(value);
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return; // the one above
+            note(c.getValue());
+        }
+
+        private void note(byte[] value) {
+            final String text = value == null ? "" : new String(value, StandardCharsets.UTF_8);
+            main.post(() -> toUpd("note", text));
         }
 
         @Override
         public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
             main.post(() -> {
                 writing = false;
+                if (writingUpd) { writingUpd = false; toUpd("wrote", status == BluetoothGatt.GATT_SUCCESS); }
+                if (nextUpd != null) { byte[] d = nextUpd; nextUpd = null; updWrite(d, nextUpdResp); return; }
                 if (next != null) { String n = next; next = null; write(n); }
             });
         }
     };
+
+    /** Turns on the update characteristic's notifications. */
+    @SuppressWarnings("deprecation")
+    private boolean subscribe(BluetoothGatt g) {
+        if (!g.setCharacteristicNotification(updCh, true)) return false;
+        BluetoothGattDescriptor d = updCh.getDescriptor(CCCD);
+        if (d == null) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == 0;
+        }
+        d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+        return g.writeDescriptor(d);
+    }
+
+    /** One firmware update packet; the page waits for {wrote} before the next. */
+    @SuppressWarnings("deprecation")
+    private void updWrite(byte[] data, boolean withResponse) {
+        if (updCh == null || gatt == null) { toUpd("wrote", false); return; }
+        if (writing) { nextUpd = data; nextUpdResp = withResponse; return; }
+        int type = withResponse ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
+        boolean ok;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ok = gatt.writeCharacteristic(updCh, data, type) == 0;
+        } else {
+            updCh.setWriteType(type);
+            updCh.setValue(data);
+            ok = gatt.writeCharacteristic(updCh);
+        }
+        if (ok) { writing = true; writingUpd = true; updTries = 0; return; }
+        // The stack is busy (it has a short queue): try again in a moment, for up to a second.
+        if (++updTries > 100) { updTries = 0; toUpd("wrote", false); return; }
+        main.postDelayed(() -> { if (!writing) updWrite(data, withResponse); else { nextUpd = data; nextUpdResp = withResponse; } }, 10);
+    }
+    private int updTries = 0;
 
     @SuppressWarnings("deprecation")
     private void write(String text) {
@@ -293,8 +414,16 @@ public class TrackBoardPlugin extends Plugin {
                 o.put("state", state);
                 o.put("name", name);
                 o.put("detail", detail);
+                o.put("info", info);
                 return o.toString();
             } catch (Exception e) { return "{\"state\":\"off\"}"; }
+        }
+
+        @JavascriptInterface
+        public void updWrite(String base64, boolean withResponse) {
+            final byte[] d;
+            try { d = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT); } catch (Exception e) { toUpd("wrote", false); return; }
+            main.post(() -> TrackBoardPlugin.this.updWrite(d, withResponse));
         }
 
         @JavascriptInterface
