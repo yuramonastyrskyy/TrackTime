@@ -11,6 +11,7 @@ import { SessionRecorder, NativeSessionRecorder, store, formatBytes } from './re
 import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
 import { LapBoard, boardSupported, nativeCanUpdate } from './board.js';
 import { updateOffer, looksLikeFirmware } from './boardFw.js';
+import { initDevices } from './devicesView.js';
 import { planFromHash, planToHash, planProgress, boardParts, bandTag, summarize } from './plan.js';
 import {
   newSession, sessionStart, sessionLap, sessionUndo, sessionEdit,
@@ -198,6 +199,7 @@ function renderLink(s) {
   els.linkStatusText.textContent = text;
 }
 // ---------- LED time board (Bluetooth) ----------
+let devices = null; // the main page's board + speaker strips (js/devicesView.js), set up below
 const board = new LapBoard({ onState: renderBoard });
 // Message: colour|time|line, e.g. "g|23.8|b". With a Pacemaker plan the time
 // takes the lap's band colour (else 'a', amber) and a bar on the right shows
@@ -233,6 +235,7 @@ function renderBoard(s) {
     : s.state === 'lost' ? `Lost ${name}. ${s.detail || 'Reconnecting…'}`
     : s.detail || '';
   renderFw();
+  devices?.render();
 }
 // Board software: compare the board's version with the one GitHub built from
 // main (board-fw/ on the site, .github/workflows/board.yml) and send it over
@@ -272,6 +275,7 @@ function renderFw() {
   fw.btn.hidden = !fwJob && !(can && offer === 'update');
   fw.btn.textContent = fwJob ? 'Cancel' : `Update to version ${fwLatest?.version}`;
   fw.file.hidden = !can || !!fwJob;
+  devices?.render();
 }
 async function fwSend(bytes, version) {
   if (!looksLikeFirmware(bytes)) { fwMsg = "That file isn't time board firmware. Use the .bin from Arduino IDE (Sketch > Export Compiled Binary)."; renderFw(); return; }
@@ -291,9 +295,10 @@ async function fwSend(bytes, version) {
   fwJob = null;
   renderFw();
 }
-fw.btn?.addEventListener('click', async () => {
-  if (fwJob) { fwJob.cancel = true; return; }
-  if (!fwLatest) return;
+fw.btn?.addEventListener('click', () => { if (fwJob) fwJob.cancel = true; else fwStartLatest(); });
+/** Downloads the firmware built from main and sends it to the board. */
+async function fwStartLatest() {
+  if (fwJob || !fwLatest) return;
   fwMsg = 'Downloading the new version…'; renderFw();
   let bytes;
   try {
@@ -306,7 +311,7 @@ fw.btn?.addEventListener('click', async () => {
     return;
   }
   fwSend(bytes, fwLatest.version);
-});
+}
 fw.file?.addEventListener('click', () => fw.pick.click());
 fw.pick?.addEventListener('change', async () => {
   const f = fw.pick.files?.[0];
@@ -478,7 +483,7 @@ function lapBands() {
 function startWorkout(def) {
   const source = workouts.source();
   wk = {
-    def, source, run: unrollWorkout(rideDef(def)), live: true, paused: false, muted: false, snap: null, stopping: false,
+    def, source, run: unrollWorkout(rideDef(def)), live: true, paused: false, muted: announcer.muted, snap: null, stopping: false,
     taps: [{ type: 'start', t: lastFrameT }], // before any crossing still to come
     voice: new VoiceQueue({ play: (parts) => announcer.playParts(parts), stop: () => announcer.stopParts(), clock: nowDet }),
   };
@@ -528,6 +533,7 @@ function wkSetPaused(on) {
   wkTap(wk.paused ? 'pause' : 'resume');
 }
 function wkSetMuted(on) {
+  announcer.muted = on; // one mute: the workout strip's and the main page's speaker button
   if (!wkLive()) return;
   wk.muted = on;
   if (wk.muted) wk.voice.clear();
@@ -768,7 +774,16 @@ function showTab(name, { quiet = false } = {}) {
   if (name === 'sessions') openSessions();
   if (name === 'riders') renderRidersBook();
 }
+/** Settings > one group, straight from the main page; its back arrow returns there. */
+function openSettingsGroup(sub) {
+  showSettingsPage();
+  if (!els.settings.open) return;
+  showSettingsGroup(sub);
+  settingsDirect = true;
+}
+let settingsDirect = false;
 function showSettingsPage() {
+  settingsDirect = false;
   if (appMode !== 'track' || isActive()) return;
   workouts.closeAll();
   tabPagesOff();
@@ -786,6 +801,7 @@ for (const id of ['sessBack', 'rbHubBack']) $(id).addEventListener('click', () =
 $('homeBack').addEventListener('click', () => (groupStep && appMode === 'track' ? showRideType() : showHub()));
 function recordTap() {
   if (isActive()) return;
+  if (announcer.muted) showToast('The voice is muted. Unmute it with the speaker button on the main page.', 'warn');
   showRideType();
 }
 tb.hubGo.addEventListener('click', recordTap);
@@ -2370,6 +2386,7 @@ function fillSettings() {
 }
 /** Settings: a sheet over the camera, or a page of its own from the hub (page: true). */
 function openSettings({ page = false, back = null } = {}) {
+  settingsDirect = false;
   fillSettings();
   settingsBackTo = back;
   showSettingsGroup(null);
@@ -2386,7 +2403,8 @@ function openSettings({ page = false, back = null } = {}) {
 let settingsBackTo = null; // the page's back arrow returns to 'ride' (Ride settings), 'camera' or 'hub' (TrackTime)
 els.settingsBtn.addEventListener('click', () => openSettings({ back: 'camera' }));
 $('settingsBack').addEventListener('click', () => {
-  if (els.settings.dataset.sub) { showSettingsGroup(null); return; }
+  if (els.settings.dataset.sub && !settingsDirect) { showSettingsGroup(null); return; }
+  settingsDirect = false;
   els.settings.close();
   if (settingsBackTo === 'ride') showRide();
   else if (settingsBackTo === 'hub') showHub();
@@ -2564,12 +2582,38 @@ applyContrast();
 const applyDev = () => document.body.classList.toggle('dev', !!settings.dev);
 $('devMode').addEventListener('change', (e) => { settings.dev = e.target.checked; save(); applyDev(); });
 applyDev();
-els.testVoiceBtn.addEventListener('click', async () => {
+els.testVoiceBtn.addEventListener('click', () => testVoice());
+async function testVoice() {
   await announcer.unlock();
   // A random lap between 14.0 and 25.9 s, so repeated taps play different digits.
   const ms = 14000 + Math.floor(Math.random() * 120) * 100;
   const text = formatLap(ms, voiceDecimals());
+  const muted = announcer.muted;
+  announcer.muted = false; // a test is heard even when muted (it is all queued at once)
   announcer.sayLap(text);
+  announcer._muted = muted;
+}
+// The main page's board and speaker strips.
+devices = initDevices({
+  board, announcer, settings, save, boardSupported,
+  fw: {
+    offer: () => (board.canUpdate() && !(native && !nativeCanUpdate()) ? updateOffer(board.info, fwLatest?.version ?? null) : 'none'),
+    latest: () => fwLatest?.version ?? null,
+    job: () => fwJob,
+    start: () => fwStartLatest(),
+  },
+  openGroup: (sub) => openSettingsGroup(sub),
+  setMuted: (on) => { if (wkLive()) wkSetMuted(on); else announcer.muted = on; },
+  testVoice,
+  connectBoard: () => { if (board.state === 'off') els.boardBtn.click(); },
+  setBrightness: (v, keep) => {
+    board.brightness(v);
+    if (!keep) return;
+    settings.boardBrightness = Math.min(255, Math.max(10, Math.round(v)));
+    els.boardBright.value = settings.boardBrightness;
+    save();
+  },
+  showToast, cameraOn,
 });
 // ---------- camera ⋯ menu: settings, lap times, markers, close ----------
 /** Leaves the after-ride sheet for Set up, so the rings can be dragged. */
