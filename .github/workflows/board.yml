@@ -33,12 +33,17 @@ jobs:
           path: |
             ~/.arduino15
             ~/Arduino/libraries
-          key: arduino-esp32-${{ hashFiles('.github/workflows/board.yml') }}
+          key: arduino-esp32-3x-${{ hashFiles('.github/workflows/board.yml') }}
       - name: ESP32 core and libraries
         run: |
           arduino-cli config init --overwrite --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index
-          arduino-cli core install esp32:esp32
+          # Newest 3.x core: 4.0 dropped the Bluedroid BLE library the sketch uses
+          # (and Arduino IDE users on 3.x build the same code).
+          core=$(arduino-cli core search esp32:esp32 --all --format json \
+            | jq -r '[.. | objects | select(has("version")) | .version | select(test("^3\\.[0-9]+\\.[0-9]+$"))] | unique | sort_by(split(".") | map(tonumber)) | last')
+          echo "core $core"
+          arduino-cli core install "esp32:esp32@$core"
           arduino-cli lib install "ESP32 HUB75 LED MATRIX PANEL DMA Display" "Adafruit GFX Library"
           arduino-cli core list
       - name: Build
