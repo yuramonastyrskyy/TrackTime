@@ -44,6 +44,9 @@ export class LapBoard {
     this.retry = 0;
     this.timer = 0;
     this.wanted = false;       // user asked to be connected
+    this.showing = null;       // the last text written to the board (a test sample too), for the preview
+    this.shownAt = 0;          // when it was written (the board's waiting screen follows NAP_S later)
+    this.testTimer = 0;
     this.info = null;          // { fw, mtu } of the connected board; null = can't update by Bluetooth
     this.upd = null;           // web: the update characteristic
     this.updating = false;
@@ -188,6 +191,7 @@ export class LapBoard {
   show(text) {
     if (String(text) === this.last && this.state === 'on') return; // nothing new
     this.last = String(text);
+    if (this.testTimer) return; // the test puts it back when it ends
     this.write(this.last);
   }
 
@@ -210,8 +214,27 @@ export class LapBoard {
     if (this.level != null) this.write(this.config());
   }
 
+  /** Board Test: sample times in three colours, a second each, then what was there. */
+  test(samples = ['g|23.8|b', 'o|24.6|y', 'p|22.9|r']) {
+    if (this.state !== 'on' || this.updating) return;
+    clearTimeout(this.testTimer);
+    let i = 0;
+    const step = () => {
+      if (this.state !== 'on') return;
+      if (i < samples.length) { this.write(samples[i++]); this.testTimer = setTimeout(step, 1000); }
+      else { this.testTimer = 0; this.write(this.last); }
+    };
+    step();
+  }
+
+  get testing() { return !!this.testTimer; }
+
   async write(text) {
     if (this.updating) return; // the board is busy; resend() follows its restart
+    if (!String(text).startsWith('!') && this.state === 'on') {
+      this.showing = String(text); this.shownAt = Date.now();
+      this.onShow?.();
+    }
     if (this.native) { if (this.state === 'on') this.native.write(text); return; }
     if (!this.char) return;
     if (this.busy) { this.next = text; return; }

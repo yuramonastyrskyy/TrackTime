@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(TrackCameraPlugin.class);
         registerPlugin(TrackBoardPlugin.class);
+        registerPlugin(TrackAudioPlugin.class);
         super.onCreate(savedInstanceState);
         // Back (gesture or button) takes one step back in the web app, like its
         // own "‹" links (js/backNav.js, window.ttBack). Only on the main screen,
