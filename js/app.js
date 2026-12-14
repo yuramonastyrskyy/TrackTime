@@ -2,6 +2,7 @@ import {
   DEFAULT_LINE, DEFAULT_TUNING, buildSampler, readSamplesRGBA, LineDetector, LapCounter, formatLap,
   inRestWindow, RESUME_EARLY_MS, autoIgnoreMs,
 } from './detector.js';
+import { SecondTeam, leadCrossings, secondLaps, SECOND } from './secondTeam.js';
 import { Announcer } from './speech.js';
 import { initI18n, t, shown, onLangChange, langSetting, setLangSetting, speechLang, currentLang, LANGS } from './i18n.js';
 import { GLSampler } from './glsampler.js';
@@ -16,7 +17,7 @@ import {
 } from './session.js';
 import { workoutFromPlan, unrollWorkout } from './workout.js';
 import { runWorkout, crossingEvents, fastTargetMs } from './workoutEngine.js';
-import { VoiceQueue, WORKOUT_CLIPS } from './workoutVoice.js';
+import { VoiceQueue, WORKOUT_CLIPS, secondTeamPhrase } from './workoutVoice.js';
 import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines } from './workoutView.js';
 import { initLists, openRecordings, resetSendBtn, formatDuration, changedSinceSent } from './lists.js';
 import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
@@ -74,7 +75,7 @@ function setText(el, text) { if (el.textContent !== text && el.textContent !== s
 // ---------- settings ----------
 const STORE_KEY = 'tracktime.settings.v1';
 const settings = Object.assign(
-  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
+  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, secondTeam: false, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
   load(),
 );
 function load() {
@@ -92,6 +93,7 @@ function save() {
 initI18n();
 const announcer = new Announcer({ mode: settings.voice, lang: speechLang() });
 const counter = new LapCounter(settings.ignoreSec * 1000);
+const team2 = new SecondTeam(); // the team behind, see "second team"
 let state = 'off';           // off | setup | learning | armed | timing
 let stream = null;
 let detector = null, sampler = null, samples = null;
@@ -420,7 +422,9 @@ function wkTick() {
   renderStatus();
   wk.voice.sync(snap, wk.run, { muted: wk.muted, paused: snap.state === 'paused' });
   if (moved) boardShowLast(); // the riding line may have changed
-  if (snap.state === 'completed' && !wk.stopping) {
+  // The last block is done: the second team still gets its last lap, a few seconds later.
+  const finished = wk.taps.some((x) => x.type === 'finish');
+  if (snap.state === 'completed' && !wk.stopping && (finished || !isActive() || !secondWaiting(nowDet()))) {
     wk.stopping = true;
     if (isActive()) stopTiming(); // the last block is done, or Finish
   }
@@ -511,7 +515,7 @@ if (plan) workouts.setPlan(planWorkout(plan));
 // with "‹ Ride type" and Next. The other types time laps like Free riding for now.
 // (rideType, groupStep, rideWorkout: in "state" above, as the workouts' first onChange reads them.)
 const pg = Object.fromEntries(['home', 'ride', 'homeTag', 'homeModeBtn', 'homeRemoteBack', 'rideRemoteRow', 'rideRemoteText', 'rideRemoteBtn', 'homeNewBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
-  'rideRec', 'rideRecRow', 'rideRecNote', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
+  'rideSecond', 'rideSecondRow', 'rideRec', 'rideRecRow', 'rideRecNote', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
   .map((id) => [id, $(id)]));
 const cameraOn = () => !!(stream || ncam);
 function showHome() {
@@ -552,6 +556,8 @@ function fillRide() {
   pg.rideWarn.checked = settings.rideWarnings !== false;
   pg.rideNext.checked = settings.rideNext !== false;
   for (const r of pg.ride.querySelectorAll('[data-wk]')) r.hidden = !wkOn;
+  pg.rideSecondRow.hidden = !group;
+  pg.rideSecond.checked = !!settings.secondTeam;
   const blocked = recBlocked();
   pg.rideRec.checked = !!settings.rideRecord && !blocked;
   pg.rideRec.disabled = !!blocked;
@@ -599,6 +605,11 @@ pg.rideCoach.addEventListener('change', () => {
 });
 pg.rideWarn.addEventListener('change', () => { settings.rideWarnings = pg.rideWarn.checked; save(); });
 pg.rideNext.addEventListener('change', () => { settings.rideNext = pg.rideNext.checked; save(); });
+pg.rideSecond.addEventListener('change', () => {
+  settings.secondTeam = pg.rideSecond.checked; save();
+  updateIgnore();
+  renderSecond();
+});
 pg.rideRec.addEventListener('change', () => { settings.rideRecord = pg.rideRec.checked; save(); renderStartLabel(); });
 pg.rideRiders.addEventListener('change', () => { settings.riders = pg.rideRiders.checked; save(); });
 pg.rideBoardBtn.addEventListener('click', () => { els.boardBtn.click(); setTimeout(fillRide, 1500); });
@@ -1021,7 +1032,7 @@ let lastSession = null;      // the last finished session, for "Send to Pacemake
 function sessionSettings() {
   return {
     ignoreSec: settings.ignoreSec, ignoreAuto: settings.ignoreAuto !== false, decimals: settings.decimals, voice: settings.voice,
-    countSingles: !!settings.countSingles, restBetweenLaps: settings.restBetweenLaps !== false,
+    countSingles: !!settings.countSingles, secondTeam: secondOn(), restBetweenLaps: settings.restBetweenLaps !== false,
     sayGap: !!settings.sayGap, recorded: !!recorder,
   };
 }
@@ -1361,6 +1372,7 @@ function stopCamera() {
   // The ride ends with the camera: it is kept in Sessions, and the next camera starts clean.
   els.summary.hidden = true;
   counter.reset();
+  team2.reset();
   renderLaps();
   els.hud.hidden = true;
   els.panel.hidden = true;
@@ -1505,6 +1517,7 @@ function detectFrame(t, read) {
   }
   if (state === 'learning' && !detector.learning) setState(counter.startTime === null ? 'armed' : 'timing');
   if (hit !== null) onCrossing(hit);
+  lookForSecond(t);
   takeFinishes(t);
 }
 
@@ -1523,8 +1536,10 @@ function lapTargetMs() {
 }
 function updateIgnore() {
   const baseMs = settings.ignoreSec * 1000;
-  const ms = settings.ignoreAuto === false ? baseMs
+  let ms = settings.ignoreAuto === false ? baseMs
     : autoIgnoreMs({ baseMs, laps: counter.laps, targetMs: lapTargetMs() });
+  // The second team must never be taken for the first one's next lap.
+  if (secondOn()) ms = Math.max(ms, SECOND.maxGapMs);
   if (ms === counter.ignoreMs) return;
   counter.ignoreMs = ms;
   if (state === 'timing') recorder?.log('ignore', { ms });
@@ -1537,6 +1552,7 @@ function updateIgnore() {
 function shouldRest(t) {
   if (settings.restBetweenLaps === false) return false;
   if (state !== 'timing' || detector.learning) return false;
+  if (secondWaiting(t)) return false;
   return inRestWindow(counter, t);
 }
 
@@ -1641,6 +1657,7 @@ function startTiming() {
   if (!vidW()) return false;
   announcer.unlock(); // inside the tap, so phones allow sound
   counter.reset();
+  team2.reset();
   boardShowLast();
   finishes.clear();
   finishSession();
@@ -1696,8 +1713,11 @@ function renderSummary() {
   const snap = wk ? wk.snap ?? wkSnap() : null;
   els.sumTitle.textContent = wk ? `${wk.def.name} ${snap.state === 'completed' ? 'done' : 'stopped'}` : plan ? plan.name : 'Free ride';
   wkEls.sumIntervals.hidden = true; // the full block table is in the session review
-  els.sumSub.hidden = !wk;
-  if (wk) els.sumSub.textContent = blockLines(snap, wk.run).join(' · ');
+  const two = secondTeamLaps();
+  const sub = wk ? blockLines(snap, wk.run) : [];
+  if (two.length) sub.push(`Second team: average ${formatLap(two.reduce((n, l) => n + l.ms, 0) / two.length, dec)}`);
+  els.sumSub.hidden = !sub.length;
+  els.sumSub.textContent = sub.join(' · ');
   els.sumMeta.textContent = `${s.count} ${s.count === 1 ? 'lap' : 'laps'} · ${formatDuration(total)}`;
   setStat(els.sumBest, s.best === null ? '–' : formatLap(s.best, dec), '');
   setStat(els.sumAvg, s.average === null ? '–' : formatLap(s.average, dec), '');
@@ -1764,6 +1784,53 @@ function onCrossing(t) {
   }
   if (wkLive()) wkTick();
   if (r.type !== 'ignored') updateIgnore();
+}
+
+// ---------- second team ----------
+// Setting "Second team": the team behind is timed on its own (js/secondTeam.js)
+// and hears its lap as it crosses. The first team's laps, the board, the
+// laptop stopwatch and Pacemaker know nothing about it.
+function secondOn() { return !!settings.secondTeam && (appMode !== 'track' || usesWorkout(rideType)); }
+function secondWaiting(now) { return secondOn() && team2.waiting(leadCrossings(counter), now); }
+function secondTeamLaps() { return secondLaps(leadCrossings(counter), team2.crossings); }
+function lookForSecond(now) {
+  if (!secondOn() || !detector || state !== 'timing' || (wkLive() && wk.paused)) return;
+  const found = team2.look(detector.passes, leadCrossings(counter), now, detector.t.groupMinCoverMs);
+  if (!found) return;
+  const { lap } = found;
+  recorder?.log('team2', { frameT: Math.round(found.at), detail: `gap ${Math.round(found.gap)}`, ...(lap ? { lap: lap.lap, lapMs: Math.round(lap.ms) } : {}) });
+  saySecond(found);
+  if (session) { saveSecond(); persistSession(); }
+  renderSecond();
+}
+function saySecond({ at, leadAt, lap }) {
+  if (wkLive()) {
+    // The same instructions as the first team, with its own lap time.
+    wk.voice.add(`second:${Math.round(at)}`, at, wk.muted ? null : secondTeamPhrase(leadAt, lap, wkSnap(), wk.run));
+    return;
+  }
+  if (!lap) return;
+  // Free riding: the lap; with a plan and "Say gap to target", its gap to the same target.
+  const lead = counter.laps[lap.lap - 1];
+  const gap = planMode() && settings.sayGap ? currentProgress().results[lap.lap - 1]?.gap ?? null : null;
+  announcer.sayLap(formatLap(lap.ms, voiceDecimals()), {
+    after: true, decimals: voiceDecimals(), gap: gap === null ? null : gap + (lap.ms - lead.ms) / 1000,
+  });
+}
+/** Kept with the session; Undo and Edit can change which laps it has. */
+function saveSecond() {
+  const laps = secondTeamLaps().map((l) => ({ lap: l.lap, ms: Math.round(l.ms), gap: Math.round(l.gap) }));
+  if (laps.length) session.second = { laps }; else delete session.second;
+}
+/** "Second team 24.3 · 3.1 s behind" under the first team's lap. */
+function renderSecond() {
+  const el = $('secondInfo');
+  const gap = secondOn() && isActive() ? team2.gap(leadCrossings(counter)) : null;
+  el.hidden = gap === null;
+  if (gap === null) return;
+  const last = secondTeamLaps().pop();
+  const behind = `${(gap / 1000).toFixed(1)} s behind`;
+  setText(el, last ? `Second team ${formatLap(last.ms, settings.decimals)} · ${behind}` : `Second team · ${behind}`);
 }
 
 // ---------- photo-finish ----------
@@ -2007,6 +2074,8 @@ function renderLaps() {
   if (!laps.length) disarm(els.undoBtn, resetUndo);
   const results = lapBands();
   renderLayout();
+  renderSecond();
+  if (session?.second) saveSecond();
   // A workout fixes the last lap from one button on the right (change it or remove it); Undo stays for the rest.
   wkEls.editLapBtn.hidden = !wkLive() || !laps.length || lastIsRestart();
   els.undoBtn.hidden = !wkEls.editLapBtn.hidden;
@@ -2529,6 +2598,7 @@ els.clearBtn.addEventListener('click', () => {
   els.camMenu.close();
   recorder?.log('clear');
   counter.reset();
+  team2.reset();
   boardShowLast();
   finishes.clear(); finishPending = [];
   // Laps timed so far stay in Settings > Sessions; timing carries on as a new session.

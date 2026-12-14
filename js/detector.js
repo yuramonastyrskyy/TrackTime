@@ -128,6 +128,7 @@ export class LineDetector {
     this.prevTime = null;
     this.pending = null;   // first crossing of a possible team, waiting for the rest
     this.singles = [];     // times of crossings dropped as single riders (for the log)
+    this.passes = [];      // recent passes, teams or not: { time, covered, last } (for js/secondTeam.js)
     this.covered = new Uint8Array(sampler.sampleCount);
     this.rowHits = new Uint16Array(sampler.rowCount);
     this.rowSize = new Uint16Array(sampler.rowCount);
@@ -221,6 +222,7 @@ export class LineDetector {
         if (covered >= t.groupMinCoverMs) hit = r;
         else this.pending = { time: r, covered };
       }
+      this._notePass(h[this.cand], r);
       this.cand++;
     }
     // Drop frames that no future candidate can look back to (keep one frame
@@ -230,6 +232,19 @@ export class LineDetector {
     while (drop + 1 < this.cand && h[drop + 1].time <= oldest - t.apronLookbackMs) drop++;
     if (drop) { h.splice(0, drop); this.cand -= drop; }
     return hit;
+  }
+
+  /** Adds a judged frame to the passes: r starts a new one, coverage counts while the line is not quiet for long. */
+  _notePass(frame, r) {
+    const p = this.passes;
+    if (r !== null) {
+      p.push({ time: r, covered: 0, last: frame.time });
+      if (p.length > 30) p.shift();
+    }
+    const now = p[p.length - 1];
+    if (!now || !frame.cov || frame.time - now.last > this.t.passGapMs) return;
+    now.covered += frame.cov;
+    now.last = frame.time;
   }
 
   _judge(c) {

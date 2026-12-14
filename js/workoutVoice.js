@@ -12,7 +12,7 @@
 // drops one whose lap was undone, drops anything older than STALE_MS, and
 // says nothing while muted or paused; what came in meanwhile is not replayed.
 
-import { shorthand, effectiveVoice, positionLabel, positionById, TRACK_POSITIONS } from './workout.js';
+import { shorthand, effectiveVoice, checkTolerance, positionLabel, positionById, TRACK_POSITIONS } from './workout.js';
 
 /** A cue older than this when its turn comes is not said. */
 export const STALE_MS = 6000;
@@ -114,6 +114,38 @@ export function phraseFor(cue, snap, workout, muted = false) {
 }
 
 /**
+ * What the second team hears as it crosses (js/secondTeam.js), or null. It
+ * rides the same workout, so it hears what the first team heard at its
+ * crossing just ahead (`leadAt`): the next interval's instruction instead of
+ * the lap, laps left, the finish. Only the lap call and the correction are its
+ * own. Minutes left come on the clock, for both teams at once: not repeated.
+ *   lap: { lap, ms } of the second team, or null when it finished none (its
+ *   first crossing, a missed one, a pause): the instructions are still said.
+ */
+export function secondTeamPhrase(leadAt, lap, snap, workout, muted = false) {
+  const parts = [];
+  for (const cue of snap.cues) {
+    if (cue.t !== leadAt || cue.type === 'deviation' || cue.unit === 'min') continue;
+    parts.push(...((cue.type === 'lap' ? ownLap(cue, lap, snap, workout, muted) : phraseFor(cue, snap, workout, muted)) ?? []));
+  }
+  return parts.length ? parts : null;
+}
+/** The second team's lap call and correction, against the block of the first team's lap. */
+function ownLap(cue, lap, snap, workout, muted) {
+  if (!lap || nextSaidAt(cue.t, snap, workout, muted)) return null;
+  const { interval } = snap.laps[cue.lap - 1];
+  const voice = effectiveVoice(workout, interval, muted);
+  const iv = workout.intervals[interval];
+  const parts = voice.lapTime ? [callFor(lap.ms)] : [];
+  const check = iv.kind !== 'rest' && iv.type === 'steady' ? checkTolerance(lap.ms, iv.targetMs, iv.toleranceMs) : null;
+  if (voice.deviation && check && !check.ok) {
+    const call = callFor(iv.targetMs);
+    parts.push(word('need'), { ...call, text: `${call.text}!` });
+  }
+  return parts;
+}
+
+/**
  * Says cues one at a time, in order.
  *   play(parts): starts saying a phrase, resolves when it has finished (a
  *     rejection or a throw counts as finished).
@@ -143,7 +175,7 @@ export class VoiceQueue {
    */
   sync(snap, workout, { muted = false, paused = false } = {}) {
     const ids = new Set(snap.cues.map((c) => c.id));
-    this.queue = this.queue.filter((q) => ids.has(q.id));
+    this.queue = this.queue.filter((q) => q.extra || ids.has(q.id));
     const quiet = muted || paused;
     if (quiet) this.clear();
     const now = this.clock();
@@ -154,6 +186,14 @@ export class VoiceQueue {
       const parts = phraseFor(cue, snap, workout, muted);
       if (parts) this.queue.push({ id: cue.id, t: cue.t, parts });
     }
+    this.pump();
+  }
+
+  /** Queues a phrase that is not an engine cue (what the second team hears), once per id. */
+  add(id, t, parts) {
+    if (this.seen.has(id) || !parts) return;
+    this.seen.add(id);
+    this.queue.push({ id, t, parts, extra: true });
     this.pump();
   }
 
