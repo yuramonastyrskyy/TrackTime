@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toForm, fromForm, blockSentence } from '../js/workoutView.js';
 
-const ride = (o) => ({ kind: 'ride', len: '10', unit: 'min', where: 'corridor', mode: 'hold', a: '24.0', b: '', tol: '0.5', instruction: '', voice: {}, countdown: false, name: null, ...o });
+const ride = (o) => ({ kind: 'ride', len: '10', unit: 'min', where: 'corridor', mode: 'hold', a: '24.0', b: '', tol: '0.5', voice: {}, countdown: false, name: null, ...o });
 const words = (parts) => parts.map(([t]) => t).join('');
 
 test('Hold, Range and Build-up survive a round trip through the form', () => {

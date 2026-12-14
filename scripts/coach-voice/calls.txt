@@ -137,7 +137,7 @@ done = [loud][fast][screaming] Закінчили!
 # Наступний інтервал, за місцем на треку
 next-corridor = [loud][fast][screaming] Наступне вниз!
 next-aboveRed = [loud][fast][screaming] Наступне вгору!
-next-middle = [loud][fast][screaming] Наступне на середину!
+next-middle = [loud][fast][screaming] Наступне на середи́ну!
 next-blue = [loud][fast][screaming] Наступне під синю!
 next-above = [loud][fast][screaming] Наступне вгору!
 next-belowBoards = [loud][fast][screaming] Наступне під борт!

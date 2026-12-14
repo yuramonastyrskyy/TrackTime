@@ -29,9 +29,10 @@ test('the coach example: «Три-вісім.» then the warning for 23.2', () =
   assert.deepEqual(dev.map((p) => p.key), ['coach/need', 'coach/40']);
 });
 
-test('the next instruction: standard, custom, and after the lap time', () => {
+test('the next instruction: by position, and instead of the lap time', () => {
   assert.deepEqual(standardInstruction(W.intervals[1]), [{ key: 'coach/next-blue', text: 'Наступне під синю!' }]);
   assert.equal(text(standardInstruction({ position: 'corridor' })), 'Наступне вниз!');
+  assert.deepEqual(standardInstruction({ position: 'middle' }), [{ key: 'coach/next-middle', text: 'Наступне на середину!' }]);
   assert.equal(text(standardInstruction({ position: 'above' })), 'Наступне вгору!');
   assert.equal(standardInstruction({ kind: 'rest' }), null); // nothing before a rest
   // Without a command: the label or the name, by the phone's voice.
@@ -39,13 +40,34 @@ test('the next instruction: standard, custom, and after the lap time', () => {
   assert.equal(text(standardInstruction({ position: null, name: 'Спринт' })), 'Наступне Спринт!');
   assert.equal(text(standardInstruction({ position: null, name: null })), 'Наступне!');
   const ts = every(24 * S, 43 * S, 9 * MIN + 55 * S);
-  let snap = runWorkout(W, [ev('start', 0), ...cross(0, ...ts)]);
+  const snap = runWorkout(W, [ev('start', 0), ...cross(0, ...ts)]);
+  assert.equal(snap.cues.at(-1).type, 'nextInterval');
+  // The lap before is called; the last one only gives the command, though it has a lap cue too.
   assert.deepEqual(said(snap, W).slice(-2), ['чотири-нуль', 'Наступне під синю!']);
-  const custom = parseWorkout({ ...W, intervals: [W.intervals[0], { ...W.intervals[1], instruction: 'Наступне — під синю!' }, W.intervals[2]] }).workout;
-  snap = runWorkout(custom, [ev('start', 0), ...cross(0, ...ts)]);
-  assert.equal(said(snap, custom).at(-1), 'Наступне — під синю!');
-  const noCustom = parseWorkout({ ...custom, intervals: custom.intervals.map((iv, i) => (i === 1 ? { ...iv, voice: { customPhrases: false } } : iv)) }).workout;
-  assert.equal(said(runWorkout(noCustom, [ev('start', 0), ...cross(0, ...ts)]), noCustom).at(-1), 'Наступне під синю!');
+  const last = snap.cues.filter((c) => c.type === 'lap').at(-1);
+  assert.equal(last.t, snap.cues.at(-1).t);
+  assert.equal(phraseFor(last, snap, W), null);
+  // A custom instruction saved in an older workout is ignored.
+  const old = parseWorkout({ ...W, intervals: W.intervals.map((iv) => ({ ...iv, instruction: 'Своє' })) }).workout;
+  assert.equal(said(runWorkout(old, [ev('start', 0), ...cross(0, ...ts)]), old).at(-1), 'Наступне під синю!');
+});
+
+test('the next instruction replaces that lap\'s call and warning, early or at the change', () => {
+  const iv = (o) => ({ laps: 2, type: 'steady', targetMs: 24000, toleranceMs: 300, position: 'corridor', ...o });
+  const two = (second, voice = {}) => parseWorkout({ voice, intervals: [iv(), second] }).workout;
+  const ride = (w, ...more) => said(runWorkout(w, [ev('start', 0), ...cross(0, 26 * S, ...more)]), w);
+  const blue = iv({ position: 'blue' });
+  // Lap 1 is slow (26.0), one lap before the change: only the command.
+  assert.deepEqual(ride(two(blue)), ['Наступне під синю!']);
+  // The laps after it are called again, with their warnings.
+  assert.deepEqual(ride(two(blue), 52 * S), ['Наступне під синю!', 'шість-нуль', 'Треба чотири-нуль!']);
+  // Nothing said for the next one: the lap is called.
+  assert.deepEqual(ride(two(blue, { nextInterval: false })), ['шість-нуль', 'Треба чотири-нуль!']);
+  assert.deepEqual(ride(two({ kind: 'rest', laps: 2 })), ['шість-нуль', 'Треба чотири-нуль!']);
+  // Notice missed (Skip mid-lap): said at the change, instead of that lap.
+  const w = parseWorkout({ intervals: [iv({ laps: 5 }), blue] }).workout;
+  const snap = runWorkout(w, [ev('start', 0), ...cross(0), ev('skip', 10 * S), ...cross(26 * S)]);
+  assert.deepEqual(said(snap, w), ['Наступне під синю!']);
 });
 
 test('voice settings: features off say nothing, interval overrides win', () => {

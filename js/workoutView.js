@@ -14,7 +14,7 @@
 import { shown } from './i18n.js';
 import {
   TRACK_POSITIONS, DEFAULT_TOLERANCE_MS, parseWorkout, unrollWorkout, estimate, kmh, shorthand,
-  formatTenths, positionLabel, positionById, goalMiddleMs, MAX_LAPS, SET_TIMES, SET_MAX_BLOCKS,
+  formatTenths, positionLabel, goalMiddleMs, MAX_LAPS, SET_TIMES, SET_MAX_BLOCKS,
 } from './workout.js';
 import {
   loadBook, saveBook, selectedPreset, getPreset, createPreset, overwritePreset, renamePreset,
@@ -49,15 +49,15 @@ const secTrim = (ms) => { const t = ms / 1000; return Number.isInteger(t * 10) ?
 const newRide = (from) => ({
   kind: 'ride', len: '10', unit: 'min', where: from?.where ?? 'corridor',
   mode: 'hold', a: from ? (from.mode !== 'hold' && from.b ? from.b : from.a) : '23.0', b: '', tol: sec(DEFAULT_TOLERANCE_MS),
-  instruction: '', voice: {}, countdown: false, name: null,
+  voice: {}, countdown: false, name: null,
 });
-const newRest = () => ({ kind: 'rest', len: '2', unit: 'min', instruction: '', voice: {} });
+const newRest = () => ({ kind: 'rest', len: '2', unit: 'min', voice: {} });
 
 function formBlock(iv) {
   const len = iv.laps ? { len: String(iv.laps), unit: 'laps' } : { len: secTrim(iv.durationMs / 60), unit: 'min' };
   len.len = iv.laps ? String(iv.laps) : String(Math.round((iv.durationMs / 60000) * 10) / 10);
-  if (iv.kind === 'rest') return { kind: 'rest', ...len, instruction: iv.instruction ?? '', voice: { ...iv.voice } };
-  const f = { kind: 'ride', ...len, where: iv.position ?? 'corridor', mode: 'hold', a: '', b: '', tol: '', instruction: iv.instruction ?? '', voice: { ...iv.voice }, countdown: !!iv.countdown, name: iv.name ?? null };
+  if (iv.kind === 'rest') return { kind: 'rest', ...len, voice: { ...iv.voice } };
+  const f = { kind: 'ride', ...len, where: iv.position ?? 'corridor', mode: 'hold', a: '', b: '', tol: '', voice: { ...iv.voice }, countdown: !!iv.countdown, name: iv.name ?? null };
   if (iv.type === 'progressive') Object.assign(f, { mode: 'build', a: secTrim(iv.fromMs), b: secTrim(iv.toMs) });
   else if (iv.rangeMs) Object.assign(f, { mode: 'range', a: secTrim(iv.rangeMs[0]), b: secTrim(iv.rangeMs[1]) });
   else if (iv.targetMs !== null) Object.assign(f, { a: secTrim(iv.targetMs), tol: iv.toleranceMs === null ? '' : secTrim(iv.toleranceMs) });
@@ -85,7 +85,7 @@ function blockToInterval(b) {
   if (n === null || n <= 0) return null;
   const len = b.unit === 'laps' ? { laps: Math.round(n) } : { durationMs: Math.round(n * 600) * 100 };
   if (len.laps === 0) return null;
-  const extra = { instruction: b.instruction?.trim() || null, voice: b.voice ?? {} };
+  const extra = { voice: b.voice ?? {} };
   if (b.kind === 'rest') return { kind: 'rest', ...len, ...extra };
   const a = msOf(b.a), bb = msOf(b.b);
   if (a === null) return null;
@@ -145,7 +145,7 @@ export function fromForm(form) {
   return r;
 }
 
-const WHERE_WORDS = { corridor: 'in the corridor', blue: 'below the blue line', above: 'above the blue line' };
+const WHERE_WORDS = { corridor: 'in the corridor', middle: 'in the middle of the track', blue: 'below the blue line', above: 'above the blue line' };
 /**
  * The block in one plain sentence, as [text, bold] parts:
  * "Ride **10 minutes in the corridor**, every lap **24.0 s**. The phone warns
@@ -195,7 +195,7 @@ export function profileSvg(workout, height = 56) {
   const lens = ivs.map((iv) => (iv.laps ? iv.laps * (goalMiddleMs(iv) ?? 30000) : iv.durationMs));
   const total = lens.reduce((a, b) => a + b, 0) || 1;
   const hOf = (ms) => Math.max(0, Math.min(1, (900000 / ms - 28) / 20)) * (H - 4) + 4;
-  const col = { corridor: '#ff4d6a', blue: '#3d9bff', above: '#ffd21f' };
+  const col = { corridor: '#ff4d6a', middle: '#a06bff', blue: '#3d9bff', above: '#ffd21f' };
   let x = 0, out = '';
   ivs.forEach((iv, i) => {
     const w = (lens[i] / total) * W;
@@ -370,7 +370,7 @@ export function initWorkouts(ctx) {
       <label class="wk-num big"><input data-f="len" data-p="${path}" inputmode="decimal" enterkeyhint="done" value="${esc(b.len)}" aria-label="Length"></label>
       ${seg('unit', [['min', 'minutes'], ['laps', 'laps']], b.unit, 'Length in')}</div>`;
     if (b.kind === 'ride') {
-      // Left to right from the bottom of the track: Corridor, Below blue, Above blue (Yuriy).
+      // Left to right from the bottom of the track: Corridor, Middle, Below blue, Above blue.
       html += `<span class="wk-lbl">Where</span><div class="wk-where">${[...TRACK_POSITIONS].reverse().map((p) => `<button type="button" class="wk-wb pos-${p.id}${b.where === p.id ? ' on' : ''}" data-act="where" data-v="${p.id}" data-p="${path}" aria-pressed="${b.where === p.id}"><i></i><span>${p.en}</span></button>`).join('')}</div>`;
       const mode = b.mode ?? 'hold';
       html += `<span class="wk-lbl">Lap time</span>${seg('mode', [['hold', 'Hold'], ['range', 'Range'], ['build', 'Build-up']], mode, 'Lap time')}
@@ -382,13 +382,11 @@ export function initWorkouts(ctx) {
     }
     html += `<p class="wk-say" data-say="${path}"></p>`;
     const vOff = (f) => b.voice?.[f] === false;
-    html += `<details class="wk-more"><summary>Voice and instruction<span>${b.countdown ? 'Countdown on' : b.instruction ? 'Custom' : 'Standard'} ›</span></summary>
+    html += `<details class="wk-more"><summary>Voice<span>${b.countdown ? 'Countdown on' : 'Standard'} ›</span></summary>
       <label class="wk-sw-row"><span>Say the lap time</span><input type="checkbox" class="sw" data-v="lapTime" data-p="${path}" ${vOff('lapTime') ? '' : 'checked'}></label>
       ${b.kind === 'ride' ? `<label class="wk-sw-row"><span>Pace warnings</span><input type="checkbox" class="sw" data-v="deviation" data-p="${path}" ${vOff('deviation') ? '' : 'checked'}></label>` : ''}
       <label class="wk-sw-row"><span>Say the next block</span><input type="checkbox" class="sw" data-v="nextInterval" data-p="${path}" ${vOff('nextInterval') ? '' : 'checked'}></label>
-      ${b.kind === 'ride' ? `<label class="wk-sw-row"><span>Countdown at the end</span><input type="checkbox" class="sw" data-f="countdown" data-p="${path}" ${b.countdown ? 'checked' : ''}></label>` : ''}
-      <span class="wk-lbl">Instruction (said before this block)</span>
-      <input class="wk-input" data-f="instruction" data-p="${path}" maxlength="200" value="${esc(b.instruction)}" placeholder="${b.kind === 'rest' ? 'Nothing is said before a rest' : `Standard: «${esc(positionById(b.where)?.next ?? 'Наступне!')}»`}"></details>`;
+      ${b.kind === 'ride' ? `<label class="wk-sw-row"><span>Countdown at the end</span><input type="checkbox" class="sw" data-f="countdown" data-p="${path}" ${b.countdown ? 'checked' : ''}></label>` : ''}</details>`;
     card.innerHTML = html;
     card.querySelector('.wk-say').innerHTML = sayHtml(blockSentence(b));
     const kmhEl = card.querySelector('.wk-kmh');
