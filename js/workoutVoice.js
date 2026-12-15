@@ -172,8 +172,9 @@ export class VoiceQueue {
   /**
    * Takes the engine's latest snapshot. New cues are queued (or dropped when
    * muted, paused or stale); queued cues that no longer exist are dropped.
+   * Cues at or after `holdFrom` wait for a later sync.
    */
-  sync(snap, workout, { muted = false, paused = false } = {}) {
+  sync(snap, workout, { muted = false, paused = false, holdFrom = Infinity } = {}) {
     const ids = new Set(snap.cues.map((c) => c.id));
     this.queue = this.queue.filter((q) => q.extra || ids.has(q.id));
     const quiet = muted || paused;
@@ -181,6 +182,7 @@ export class VoiceQueue {
     const now = this.clock();
     for (const cue of snap.cues) {
       if (this.seen.has(cue.id)) continue;
+      if (cue.t >= holdFrom) continue; // not sure yet (a quick lap being checked): taken on a later sync
       this.seen.add(cue.id);
       if (quiet || now - cue.t > this.staleMs) continue;
       const parts = phraseFor(cue, snap, workout, muted);

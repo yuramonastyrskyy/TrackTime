@@ -14,13 +14,13 @@ const $ = (id) => document.getElementById(id);
 const IDS = ['remotePage', 'rcBack', 'rcHead', 'rcTitle', 'rcLive', 'rcLiveText', 'rcConnect', 'rcCode', 'rcName', 'rcPairBtn', 'rcPairNote', 'rcPairBack',
   'rcPick', 'rcHosts', 'rcAddBtn', 'rcMain', 'rcLost', 'rcLostTitle', 'rcLostSub', 'rcCam', 'rcCamName', 'rcCamInfo', 'rcCamSub', 'rcDim',
   'rcBoard', 'rcLast', 'rcTag', 'rcInfo', 'rcStrip', 'rcLaps', 'rcSummary', 'rcSumTitle', 'rcSumMeta', 'rcSumBest', 'rcSumAvg', 'rcSumThirdK', 'rcSumThird',
-  'rcSumIntervals', 'rcWkCard', 'rcWkName', 'rcWkChange', 'rcWkMeta', 'rcWkChart', 'rcWkLine', 'rcSwitches', 'rcRecRow', 'rcRec', 'rcVoice', 'rcHint',
+  'rcSumIntervals', 'rcWkCard', 'rcWkName', 'rcWkChange', 'rcWkMeta', 'rcWkChart', 'rcWkLine', 'rcSwitches', 'rcRecRow', 'rcRec', 'rcVoice', 'rcTeamsRow', 'rcTeams', 'rcHint',
   'rcSendBtn', 'rcSendLabel', 'rcSentLink', 'rcStartBtn', 'rcStartLabel', 'rcCtl', 'rcPause', 'rcPauseIcon', 'rcPauseLabel', 'rcSkip', 'rcSkipLabel',
   'rcMuteBtn', 'rcMuteIcon', 'rcMuteLabel', 'rcFinish', 'rcFinishLabel', 'rcStopBtn', 'rcStopLabel', 'rcOther'];
 // renderStrip (js/workoutView.js) takes the strip's elements by their app names.
 const STRIP = { wkHead: 'rcHeadB', wkMute: 'rcMute', wkSwatch: 'rcSwatch', wkWhere: 'rcWhere', wkTarget: 'rcTarget', wkTargetV: 'rcTargetV', wkTargetS: 'rcTargetS',
   wkLeft: 'rcLeft', wkLeftSub: 'rcLeftSub', wkTotal: 'rcTotal', wkNext: 'rcNext', wkProg: 'rcProg' };
-const SAYS = { start: 'Start', stop: 'Stop', pause: 'Pause', resume: 'Resume', skip: 'Skip', mute: 'Mute', workout: 'Workout', voice: 'Voice', record: 'Record', send: 'Send' };
+const SAYS = { start: 'Start', stop: 'Stop', pause: 'Pause', resume: 'Resume', skip: 'Skip', mute: 'Mute', workout: 'Workout', voice: 'Voice', record: 'Record', send: 'Send', teams: 'Teams' };
 const MODE = { off: 'Camera off', setup: 'Set up', learning: 'Keep the line clear', armed: 'Waiting for first rider', timing: 'Timing' };
 const MAX_LAPS = 40;
 
@@ -107,6 +107,13 @@ export function initRemote(ctx) {
   e.rcWkChange.addEventListener('click', () => ctx.pickWorkout());
   e.rcRec.addEventListener('change', () => { client.send('record', { on: e.rcRec.checked }); });
   e.rcVoice.addEventListener('change', () => { client.send('voice', { coach: e.rcVoice.checked }); });
+  e.rcTeams.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-teams]');
+    if (!b) return;
+    const n = Number(b.dataset.teams);
+    for (const x of e.rcTeams.querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b)); // shown at once, the tripod confirms
+    client.send('teams', { n });
+  });
   e.rcStartBtn.addEventListener('click', () => {
     const st = client.state()?.st;
     client.send('start', { record: !!(st?.recWanted && st.canRecord) });
@@ -247,6 +254,10 @@ export function initRemote(ctx) {
     e.rcSwitches.hidden = !ready || summary;
     if (!client.waiting('record')) e.rcRec.checked = !!st.recWanted;
     if (!client.waiting('voice')) e.rcVoice.checked = !!st.voiceCoach;
+    e.rcTeamsRow.hidden = !Number.isFinite(st.teams); // an older tripod app does not say
+    if (!client.waiting('teams') && Number.isFinite(st.teams)) {
+      for (const x of e.rcTeams.querySelectorAll('button')) x.setAttribute('aria-pressed', String(Number(x.dataset.teams) === st.teams));
+    }
     e.rcRecRow.hidden = !st.canRecord;
     e.rcHint.hidden = !(ready && st.mode !== 'setup');
     setText(e.rcHint, st.mode === 'off' ? 'Next on the tripod phone: Turn on camera and drag the two rings onto the line. Set up needs hands at the phone; everything after that can be done from here.' : '');

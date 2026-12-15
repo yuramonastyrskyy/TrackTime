@@ -2,7 +2,7 @@ import {
   DEFAULT_LINE, DEFAULT_TUNING, buildSampler, readSamplesRGBA, LineDetector, LapCounter, formatLap,
   restEnd, RESUME_EARLY_MS, autoIgnoreMs,
 } from './detector.js';
-import { SecondTeam, leadCrossings, secondLaps, SECOND } from './secondTeam.js';
+import { SecondTeam, leadCrossings, secondLaps, SECOND, teamsBehind, teamsSpanMs } from './secondTeam.js';
 import { Announcer } from './speech.js';
 import { initI18n, t, shown, onLangChange, langSetting, setLangSetting, speechLang, currentLang, LANGS } from './i18n.js';
 import { GLSampler } from './glsampler.js';
@@ -77,7 +77,7 @@ function setText(el, text) { if (el.textContent !== text && el.textContent !== s
 // ---------- settings ----------
 const STORE_KEY = 'tracktime.settings.v1';
 const settings = Object.assign(
-  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, secondTeam: false, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
+  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, secondTeam: false, teams: 2, quickLap: true, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
   load(),
 );
 function load() {
@@ -532,11 +532,12 @@ function wkTick() {
   renderStrip(wkEls, snap, wk.run, { muted: wk.muted });
   renderWkCtl();
   renderStatus();
-  wk.voice.sync(snap, wk.run, { muted: wk.muted, paused: snap.state === 'paused' });
+  // A quick lap is said once the team check is done (it may be taken back).
+  wk.voice.sync(snap, wk.run, { muted: wk.muted, paused: snap.state === 'paused', holdFrom: detector?.quickChecking ?? Infinity });
   if (moved) boardShowLast(); // the riding line may have changed
   // The last block is done: the second team still gets its last lap, a few seconds later.
   const finished = wk.taps.some((x) => x.type === 'finish');
-  if (snap.state === 'completed' && !wk.stopping && (finished || !isActive() || !secondWaiting(nowDet()))) {
+  if (snap.state === 'completed' && !wk.stopping && (finished || !isActive() || !(secondOn() && secondWaiting(nowDet())))) {
     wk.stopping = true;
     if (isActive()) stopTiming(); // the last block is done, or Finish
   }
@@ -628,7 +629,7 @@ if (plan) workouts.setPlan(planWorkout(plan));
 // with "‹ Ride type" and Next. The other types time laps like Free riding for now.
 // (rideType, groupStep, rideWorkout: in "state" above, as the workouts' first onChange reads them.)
 const pg = Object.fromEntries(['home', 'ride', 'homeTag', 'homeModeBtn', 'homeRemoteBack', 'rideRemoteRow', 'rideRemoteText', 'rideRemoteBtn', 'homeNewBtn', 'rideBack', 'rideSub', 'rideCoach', 'rideWarn', 'rideNext',
-  'rideSecond', 'rideSecondRow', 'rideRec', 'rideRecRow', 'rideRecNote', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
+  'rideSecond', 'rideSecondRow', 'rideTeams', 'rideTeamsRow', 'rideRec', 'rideRecRow', 'rideRecNote', 'rideRiders', 'rideRidersRow', 'rideBoardRow', 'rideBoardText', 'rideBoardBtn', 'rideMoreBtn', 'rideGoBtn', 'rideGoLabel']
   .map((id) => [id, $(id)]));
 const cameraOn = () => !!(stream || ncam);
 function showHome() {
@@ -669,7 +670,9 @@ function fillRide() {
   pg.rideWarn.checked = settings.rideWarnings !== false;
   pg.rideNext.checked = settings.rideNext !== false;
   for (const r of pg.ride.querySelectorAll('[data-wk]')) r.hidden = !wkOn;
-  pg.rideSecondRow.hidden = !group;
+  pg.rideTeamsRow.hidden = !group;
+  for (const b of pg.rideTeams.querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.teams) === teamCount()));
+  pg.rideSecondRow.hidden = !group || teamCount() < 2;
   pg.rideSecond.checked = !!settings.secondTeam;
   const blocked = recBlocked();
   pg.rideRec.checked = !!settings.rideRecord && !blocked;
@@ -718,6 +721,11 @@ pg.rideCoach.addEventListener('change', () => {
 });
 pg.rideWarn.addEventListener('change', () => { settings.rideWarnings = pg.rideWarn.checked; save(); });
 pg.rideNext.addEventListener('change', () => { settings.rideNext = pg.rideNext.checked; save(); });
+pg.rideTeams.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-teams]');
+  if (!b) return;
+  setTeams(Number(b.dataset.teams));
+});
 pg.rideSecond.addEventListener('change', () => {
   settings.secondTeam = pg.rideSecond.checked; save();
   updateIgnore();
@@ -978,7 +986,7 @@ function startHost() {
     let lastSig = '';
     setInterval(() => { // the state goes out at once when something the coach sees changed
       const sig = [state, cameraOn(), lapsKey(counter.laps), counter.startTime, wk?.taps.length, wk?.paused, wk?.muted, wk?.live, settings.voice,
-        settings.rideRecord, !!recorder, JSON.stringify(workouts.current())?.length, workouts.label(), lastSession?.sentAt].join('|');
+        settings.rideRecord, settings.teams, !!recorder, JSON.stringify(workouts.current())?.length, workouts.label(), lastSession?.sentAt].join('|');
       if (sig !== lastSig) { lastSig = sig; host.push(); }
     }, 250);
   }
@@ -991,7 +999,7 @@ function remoteState() {
   return {
     mode: cameraOn() ? state : 'off', active, now: Math.round(nowDet()),
     fps: cameraOn() ? rates.app : 0, battery: batteryPct, decimals: settings.decimals,
-    voiceCoach: settings.voice === 'coach', recWanted: !!settings.rideRecord, canRecord: !recBlocked(), rec: !!recorder,
+    voiceCoach: settings.voice === 'coach', teams: teamSetting(), recWanted: !!settings.rideRecord, canRecord: !recBlocked(), rec: !!recorder,
     board: !!els.boardStatus?.classList.contains('ok'),
     pick: active ? null : { def: workouts.current(), label: workouts.label() },
     wk: wk ? { def: wk.def, taps: wk.taps.map((x) => ({ type: x.type, t: Math.round(x.t) })), paused: wk.paused, muted: wk.muted, live: wk.live } : null,
@@ -1043,6 +1051,10 @@ async function remoteCommand(cmd) {
       settings.voice = a.coach ? 'coach' : 'auto';
       announcer.mode = settings.voice; save();
       if (!pg.ride.hidden) fillRide();
+      return { ok: true };
+    case 'teams':
+      if (!Number.isFinite(a.n) || a.n < 1 || a.n > 4) return no('Teams: 1 to 4.');
+      setTeams(a.n);
       return { ok: true };
     case 'record':
       settings.rideRecord = !!a.on; save(); renderStartLabel();
@@ -1155,7 +1167,7 @@ let lastSession = null;      // the last finished session, for "Send to Pacemake
 function sessionSettings() {
   return {
     ignoreSec: settings.ignoreSec, ignoreAuto: settings.ignoreAuto !== false, decimals: settings.decimals, voice: settings.voice,
-    countSingles: !!settings.countSingles, secondTeam: secondOn(), restBetweenLaps: settings.restBetweenLaps !== false,
+    countSingles: !!settings.countSingles, secondTeam: secondOn(), teams: teamCount(), quickLap: quickOn(), restBetweenLaps: settings.restBetweenLaps !== false,
     sayGap: !!settings.sayGap, recorded: !!recorder,
   };
 }
@@ -1628,6 +1640,7 @@ function detectFrame(t, read) {
   }
   read();
   stripBuf?.push(t, stripCol);
+  updateQuick(); // the target moves with the workout's blocks
   const relearnsBefore = detector.relearns, singlesBefore = detector.singles.length;
   const hit = detector.push(samples, t);
   lastFrameT = t;
@@ -1635,8 +1648,10 @@ function detectFrame(t, read) {
     recorder?.log('relearn', { frameT: t, detail: 'line looked covered for 4 s; re-learned the empty line' });
   }
   if (detector.singles.length !== singlesBefore) {
-    recorder?.log('single', { frameT: detector.singles[detector.singles.length - 1], detail: 'one rider or passer-by, not a team: ignored' });
+    const at = detector.singles[detector.singles.length - 1];
+    recorder?.log('single', { frameT: at, detail: 'one rider or passer-by, not a team: ignored' });
     if (detector.singles.length > 50) detector.singles.splice(0, 25);
+    if (detector.retracted[detector.retracted.length - 1] === at) retractQuick(at);
   }
   if (recorder && detector && !detector.learning) {
     sec.frames++;
@@ -1668,10 +1683,37 @@ function updateIgnore() {
     : autoIgnoreMs({ baseMs, laps: counter.laps, targetMs: lapTargetMs() });
   // The second team must never be taken for the first one's next lap.
   if (secondOn()) ms = Math.max(ms, SECOND.maxGapMs);
+  updateQuick();
   if (ms === counter.ignoreMs) return;
   counter.ignoreMs = ms;
   if (state === 'timing') recorder?.log('ignore', { ignoreMs: ms, detail: `ignore next ${(ms / 1000).toFixed(1)} s` });
   board.nap(Math.floor(ms / 1000)); // whole seconds, rounded down: the radio wakes a little early
+}
+
+// Quick lap time ("Quick lap time in workouts", on by default): in a workout
+// lap with a target, from QUICK_EARLY_MS before its fast end the next
+// crossing counts at its first wheel, without waiting ~0.5 s for the team
+// check (LineDetector.quickFrom). The check still runs: when it was one
+// rider, the lap is taken back (retractQuick) and the team's crossing counts
+// instead, so the laps are the same as without it, only on the board sooner.
+const QUICK_EARLY_MS = 2000;
+function quickOn() { return settings.quickLap !== false && !settings.countSingles; }
+function updateQuick() {
+  if (!detector) return;
+  const target = quickOn() && wkLive() && !wk.paused && !counter.restartPending && counter.lastTime !== null ? lapTargetMs() : null;
+  const from = target ? counter.lastTime + target - QUICK_EARLY_MS : Infinity;
+  if (from === detector.quickFrom) return;
+  detector.quickFrom = from;
+  if (state === 'timing' && from !== Infinity) recorder?.log('quick', { frameT: Math.round(from), detail: `first wheel counts from ${((from - counter.lastTime) / 1000).toFixed(1)} s` });
+}
+/** The quick crossing at `at` was one rider: take its lap back, the team's crossing counts instead. */
+function retractQuick(at) {
+  const last = counter.laps[counter.laps.length - 1];
+  if (!last || last.at !== at) return; // not a counted lap (ignored, or undone already)
+  recorder?.log('retract', { frameT: Math.round(at), lap: last.lap, lapMs: Math.round(last.ms), detail: 'quick lap was one rider: taken back' });
+  if (boardLap?.lap === last.lap) boardLap = null;
+  undoLastLap({ quiet: true });
+  board.show('a|--', true); // not the lap before: the right time follows in a moment
 }
 
 // The spare time after a lap: inside the ignore window (see inRestWindow),
@@ -1684,7 +1726,7 @@ function updateIgnore() {
 // (ncam.spare), so it never slows the camera while riders cross.
 function spareUntil(t) {
   if (!isActive() || !detector) return -1;
-  if (state !== 'timing' || detector.learning || secondWaiting(t)) return 0;
+  if (state !== 'timing' || detector.learning || detector.quickChecking !== null || teamsWaiting(t)) return 0;
   return restEnd(counter, t);
 }
 /** "Rest between laps": skip detection in the spare time (until: spareUntil). */
@@ -1885,6 +1927,7 @@ function onCrossing(t) {
     const ms = Math.round(recorder.now() - (lastFrameT - t));
     const fields = { ms, frameT: Math.round(t) };
     if (r.type === 'lap') Object.assign(fields, { lap: r.lap, lapMs: Math.round(r.ms) });
+    if (detector?.quickChecking === t) fields.detail = 'quick: first wheel, team check still running';
     if (r.type === 'ignored') fields.sinceMs = Math.round(r.since);
     recorder.log(r.type, fields);
   }
@@ -1929,12 +1972,42 @@ function onCrossing(t) {
 // Setting "Second team": the team behind is timed on its own (js/secondTeam.js)
 // and hears its lap as it crosses. The first team's laps, the board, the
 // laptop stopwatch and Pacemaker know nothing about it.
-function secondOn() { return !!settings.secondTeam && (appMode !== 'track' || usesWorkout(rideType)); }
-function secondWaiting(now) { return secondOn() && team2.waiting(leadCrossings(counter), now); }
+function groupRide() { return appMode !== 'track' || usesWorkout(rideType); }
+function secondOn() { return !!settings.secondTeam && teamCount() > 1; }
+/** Teams riding one behind the other (Ride settings "Teams"; group rides only, else 1). */
+function teamCount() { return groupRide() ? teamSetting() : 1; }
+/** The Teams setting, 1-4 (also what the coach remote shows). */
+function teamSetting() { return Math.min(4, Math.max(1, Math.round(settings.teams) || 2)); }
+/** Teams set here or from the coach remote. */
+function setTeams(n) {
+  settings.teams = Math.min(4, Math.max(1, Math.round(n) || 2)); save();
+  if (!pg.ride.hidden) fillRide();
+  updateIgnore();
+  renderSecond();
+}
+/** The teams behind the latest counted crossing, at their first wheels (js/secondTeam.js teamsBehind). */
+function teamsSeen() {
+  const lead = counter.lastTime;
+  return lead === null || !detector ? [] : teamsBehind(detector.passes, lead, teamCount() - 1);
+}
+/**
+ * True while a team behind can still cross after the first one: the spare
+ * time (heavy work, Rest between laps) starts once all have passed.
+ */
+function teamsWaiting(now) {
+  const n = teamCount();
+  const lead = counter.lastTime;
+  if (n < 2 || lead === null || now < lead || now - lead > teamsSpanMs(n)) return false;
+  return teamsSeen().length < n - 1;
+}
+function secondWaiting(now) { return teamsWaiting(now) && teamsSeen().length === 0; }
 function secondTeamLaps() { return secondLaps(leadCrossings(counter), team2.crossings); }
 function lookForSecond(now) {
   if (!secondOn() || !detector || state !== 'timing' || (wkLive() && wk.paused)) return;
-  const found = team2.look(detector.passes, leadCrossings(counter), now, detector.t.groupMinCoverMs);
+  if (detector.quickChecking !== null) return; // the lap in front may yet be taken back
+  // The second team: the first wheel after the first team has passed (no team check).
+  const at = teamsSeen()[0];
+  const found = at === undefined ? null : team2.take(at, leadCrossings(counter));
   if (!found) return;
   const { lap } = found;
   recorder?.log('team2', { frameT: Math.round(found.at), detail: `gap ${Math.round(found.gap)}`, ...(lap ? { lap: lap.lap, lapMs: Math.round(lap.ms) } : {}) });
@@ -2176,7 +2249,7 @@ els.undoBtn.addEventListener('click', () => {
   undoLastLap();
 });
 /** Takes back the last crossing (Undo, or Remove this lap on Fix last). */
-function undoLastLap() {
+function undoLastLap({ quiet = false } = {}) {
   const undone = counter.undoLast();
   if (undone?.restart) {
     // The crossing after a pause: it is waited for again.
@@ -2193,9 +2266,9 @@ function undoLastLap() {
   renderPlan();
   wkTick();
   updateIgnore();
-  recorder?.log('undo', { lap: undone?.lap, detail: undone ? 'lap' : 'start' });
+  if (!quiet) recorder?.log('undo', { lap: undone?.lap, detail: undone ? 'lap' : 'start' });
   if (counter.startTime === null && (state === 'timing')) setState('armed');
-  boardShowLast();
+  if (!quiet) boardShowLast();
   renderLaps();
   if (!els.summary.hidden) renderSummary();
 }
@@ -2488,6 +2561,7 @@ function fillSettings() {
   els.recordSound.checked = !!settings.recordSound;
   $('devMode').checked = !!settings.dev;
   els.countSingles.checked = !!settings.countSingles;
+  $('quickLap').checked = settings.quickLap !== false;
   els.stopwatchCode.value = settings.stopwatchCode;
   els.boardBright.value = settings.boardBrightness ?? 60;
   renderBoard({ state: board.state, name: board.device?.name || '', detail: '', text: board.last });
@@ -3146,10 +3220,12 @@ async function startNativeWithFallback(cam) {
     return cam.start({ fps: nativeFps() });
   }
 }
+$('quickLap').addEventListener('change', (e) => { settings.quickLap = e.target.checked; save(); updateQuick(); });
 els.countSingles.addEventListener('change', () => {
   settings.countSingles = els.countSingles.checked;
   save();
   if (detector) detector.t = detectorTuning();
+  updateQuick();
 });
 
 els.recBtn.addEventListener('click', async () => {
