@@ -46,3 +46,8 @@ test('file name stamp and sizes', () => {
   assert.equal(formatBytes(250e6), '250 MB');
   assert.equal(formatBytes(1.2e9), '1.2 GB');
 });
+
+test('CSV: a lap time on its way to the board shows the team check and the Bluetooth trip', () => {
+  const csv = logToCsv({ events: [{ ms: 75199, type: 'board', lap: 1, detectMs: 520, linkMs: 41 }] }, []).trim().split('\n');
+  assert.equal(csv[1], '75.199,,,board,1,,,"team check 520 ms, Bluetooth 41 ms"');
+});

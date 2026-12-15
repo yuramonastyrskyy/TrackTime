@@ -202,7 +202,7 @@ function renderLink(s) {
 }
 // ---------- LED time board (Bluetooth) ----------
 let devices = null; // the main page's board + speaker strips (js/devicesView.js), set up below
-const board = new LapBoard({ onState: renderBoard, onSent: boardSent });
+const board = new LapBoard({ onState: renderBoard, onSent: boardSent, onLink: boardLinkSaid });
 // How long the latest lap time took to get to the board: the detector's wait
 // (the team check, from the crossing frame to the frame that confirmed it)
 // and the Bluetooth round trip of its write. Shown under Time board and kept
@@ -215,6 +215,11 @@ function boardSent({ text, ms }) {
   boardSlowLink = Math.max(boardSlowLink, ms);
   recorder?.log('board', { lap: boardLap.lap, detectMs: boardLap.detectMs, linkMs: ms });
   board.emit();
+}
+// The board's link interval when the lap time arrived (firmware 4): a slow
+// one means the radio nap was still on and held the time back.
+function boardLinkSaid({ ms, napping }) {
+  recorder?.log('boardLink', { lap: boardLap?.lap, intervalMs: ms, ...(napping ? { napping: true } : {}) });
 }
 function boardDelayText() {
   if (!boardLap) return '';
@@ -237,13 +242,13 @@ function boardLine() {
   if (!p || p.done || !p.block || p.block.kind !== 'ride') return '';
   return BOARD_LINE[p.block.where] || '';
 }
-function boardShowLast() {
+function boardShowLast(force = false) {
   const laps = counter.laps;
   const last = laps[laps.length - 1];
   const r = last ? lapBands()[laps.length - 1] : null;
   const c = (r && !r.break ? BOARD_BAND[r.band] : null) || 'a';
   const line = boardLine();
-  board.show(`${c}|${last ? formatLap(last.ms, 1) : '--'}${line ? `|${line}` : ''}`);
+  board.show(`${c}|${last ? formatLap(last.ms, 1) : '--'}${line ? `|${line}` : ''}`, force);
 }
 function renderBoard(s) {
   if (!els.boardBtn) return;
@@ -1659,7 +1664,7 @@ function updateIgnore() {
   if (secondOn()) ms = Math.max(ms, SECOND.maxGapMs);
   if (ms === counter.ignoreMs) return;
   counter.ignoreMs = ms;
-  if (state === 'timing') recorder?.log('ignore', { ms });
+  if (state === 'timing') recorder?.log('ignore', { ignoreMs: ms, detail: `ignore next ${(ms / 1000).toFixed(1)} s` });
   board.nap(Math.floor(ms / 1000)); // whole seconds, rounded down: the radio wakes a little early
 }
 
@@ -1879,10 +1884,10 @@ function onCrossing(t) {
   if (r.type === 'start' || r.type === 'lap') {
     const at = frameEpoch(t);
     lapLink.sendCrossing(at, r.type === 'start' ? 0 : r.lap);
-    const shownBefore = board.last;
-    boardShowLast();
-    // The same text as before is not sent again (nothing to time then).
-    if (r.type === 'lap') boardLap = board.last === shownBefore ? null : { lap: r.lap, text: board.last, detectMs: Math.round(lastFrameT - t), linkMs: null };
+    // Sent even when it reads the same as the last lap (24.3 twice): the board
+    // has gone to its waiting screen since, so the time must go out again.
+    boardShowLast(true);
+    if (r.type === 'lap') boardLap = { lap: r.lap, text: board.last, detectMs: Math.round(lastFrameT - t), linkMs: null };
     if (session) {
       if (r.type === 'start') sessionStart(session, at); else sessionLap(session, r.lap, r.ms, at);
       persistSession();

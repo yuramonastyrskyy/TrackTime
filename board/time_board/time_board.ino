@@ -35,7 +35,7 @@
 #include <Update.h>
 
 // Firmware version: bump with every change (TrackTime compares it).
-#define FW_VERSION 3
+#define FW_VERSION 4
 
 // ---- wiring (same as the tests) ----
 const int CLK_PIN = 16;  // RX2  (33 if you wired D33)
@@ -71,11 +71,15 @@ const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|
 // Quiet radio: fewer radio bursts = less noise on the panel wires.
 // After a lap time arrives the next one can't come for NAP_S seconds (TrackTime
 // ignores the line for 14 s by default), so the board asks the phone for a slow
-// link (one check-in every ~0.5 s) right after a time, and switches back to the
-// normal fast link WAKE_EARLY_S before the window ends, so the next time shows
-// without delay. Switching takes a few seconds, hence the early wake. If the
-// link is still slow after that, the board keeps asking every 2 s (gapEvent
+// link (one check-in every ~0.25-0.3 s) right after a time, and switches back
+// to the normal fast link half way through the window (or WAKE_EARLY_S before
+// its end, if that is sooner): 7 s after the time at 14 s. Switching takes a
+// second or two, so the link is fast well before the next time can come. If the
+// link is still slow after that, the board keeps asking every second (gapEvent
 // tracks the interval the phone actually set; the Serial Monitor prints it).
+// With each lap time the board tells TrackTime the interval the link had when
+// the time arrived ("link 15", or "link 300 nap"), so its log shows whether the
+// nap held a time back.
 // While waiting for TrackTime: "find me" once a second.
 // Set QUIET_RADIO false to go back to the fast default schedule.
 const bool QUIET_RADIO = true;
@@ -229,7 +233,7 @@ volatile bool linkChanged = false;
 uint32_t fastAskMs = 0;            // when the fast link was last asked for
 
 // Connection interval in units of 1.25 ms, link timeout in units of 10 ms.
-void slowLink() { bleServer->updateConnParams(peer, 400, 480, 0, 600); }   // 0.5-0.6 s
+void slowLink() { bleServer->updateConnParams(peer, 200, 240, 0, 600); }   // 0.25-0.3 s
 void fastLink() { bleServer->updateConnParams(peer, 12, 24, 0, 400); fastAskMs = millis(); }   // 15-30 ms
 
 // The phone reports every change of the link's interval here.
@@ -240,19 +244,35 @@ void gapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
   }
 }
 
+// How long the slow link lasts after a time: half the window, or until
+// WAKE_EARLY_S before its end if that is sooner.
+uint32_t napMs() {
+  uint32_t half = NAP_S * 500, early = NAP_S > WAKE_EARLY_S ? (NAP_S - WAKE_EARLY_S) * 1000 : 0;
+  return half < early ? half : early;
+}
+
+volatile bool sayLink = false;     // tell TrackTime the link's interval (a lap time just arrived)
+uint16_t linkAtText = 0;
+bool napAtText = false;
+
 void napStep() {
+  if (sayLink && !otaActive && updChar && connected) {
+    sayLink = false;
+    updChar->setValue((String("link ") + linkAtText + (napAtText ? " nap" : "")).c_str());
+    updChar->notify();
+  }
   if (linkChanged) { linkChanged = false; Serial.printf("link interval %u ms%s\n", linkMs, napping ? " (napping)" : ""); }
   if (!QUIET_RADIO || !connected || !bleServer || otaActive) return;
   if (napWanted) {
     napWanted = false;
     if (!napping) { napping = true; slowLink(); }
   }
-  if (napping && millis() - lastTextMs > (NAP_S - WAKE_EARLY_S) * 1000) {
+  if (napping && millis() - lastTextMs > napMs()) {
     napping = false; fastLink();
   }
   // Awake but the link is still slow (the phone ignored or lost the request):
   // ask again, so the next lap time is not held back by up to half a second.
-  if (!napping && linkMs > 50 && millis() - fastAskMs > 2000) {
+  if (!napping && linkMs > 50 && millis() - fastAskMs > 1000) {
     Serial.printf("link still %u ms: asking for the fast link again\n", linkMs);
     fastLink();
   }
@@ -383,7 +403,10 @@ class TextCb : public BLECharacteristicCallbacks {
     pending[sizeof(pending) - 1] = 0;
     dirty = true;
     lastTextMs = millis();
-    if (strpbrk(pending, "0123456789")) napWanted = true;   // a real lap time, not "--"
+    if (strpbrk(pending, "0123456789")) {   // a real lap time, not "--"
+      napWanted = true;
+      linkAtText = linkMs; napAtText = napping; sayLink = true;
+    }
     portEXIT_CRITICAL(&mux);
   }
 };

@@ -30,9 +30,11 @@ export function dataPacket(offset, bytes) { const p = new Uint8Array(5 + bytes.l
 export const endPacket = () => Uint8Array.of(69);
 export const abortPacket = () => Uint8Array.of(65);
 
-/** The board's notification -> { kind: 'ok'|'need'|'done'|'err', offset?, why? }. */
+/** The board's notification -> { kind: 'ok'|'need'|'done'|'err'|'link', offset?, why? }. */
 export function parseReply(text) {
   const s = String(text || '').trim();
+  // "link 15" / "link 300 nap": sent with each lap time (firmware 4), not an update answer.
+  if (/^link\s+\d+/.test(s)) return { kind: 'link' };
   const need = /^need\s+(\d+)/.exec(s);
   if (need) return { kind: 'need', offset: Number(need[1]) };
   if (s === 'ok' || s === 'done') return { kind: s };
@@ -76,6 +78,7 @@ export async function sendFirmware(io, bytes, { mtu = 23, onProgress, timeoutMs 
   let need = null;
   const unlisten = io.listen((text) => {
     const r = parseReply(text);
+    if (r.kind === 'link') return;
     if (r.kind === 'need') need = r.offset; // handled in the send loop
     replies.push(r);
     wake?.();
