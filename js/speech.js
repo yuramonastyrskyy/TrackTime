@@ -87,12 +87,13 @@ export class Announcer {
   /**
    * text is what is shown, e.g. "17.4" or "1:05.2".
    * Optional extras: gap (seconds to target, said as "plus 0.3" / "minus 0.2"
-   * after a short pause) and nextBlock (adds "next block").
+   * after a short pause) and nextBlock (adds "next block"). after: wait for
+   * what is being said instead of cutting it off (the second team's lap).
    */
-  sayLap(text, { gap = null, decimals = 1, nextBlock = false } = {}) {
+  sayLap(text, { gap = null, decimals = 1, nextBlock = false, after = false } = {}) {
     const opts = { gap, decimals, nextBlock };
-    if (this.mode === 'coach') { this.playClips(this.coachKeys(text).concat(this.coachExtras(opts))); return; }
-    this.speak(spokenText(text, opts, this.lang), wordsFor(text).concat(extraWords(opts)));
+    if (this.mode === 'coach') { this.playClips(this.coachKeys(text).concat(this.coachExtras(opts)), after); return; }
+    this.speak(spokenText(text, opts, this.lang), wordsFor(text).concat(extraWords(opts)), after);
   }
 
   /** Buffer keys for the coach's call, falling back to English digits she hasn't recorded. */
@@ -138,11 +139,11 @@ export class Announcer {
     this.speakTimer = setTimeout(() => this.onSpeaking?.(false), Math.max(300, secs * 1000));
   }
 
-  speak(text, words) {
+  speak(text, words, after = false) {
     if (this.muted) return;
     if (this.usingPhoneVoice()) {
       try {
-        speechSynthesis.cancel();
+        if (!after) speechSynthesis.cancel(); // otherwise it queues by itself
         const u = new SpeechSynthesisUtterance(text);
         u.lang = this.lang;
         u.rate = 1.1;
@@ -153,15 +154,18 @@ export class Announcer {
         return;
       } catch { /* fall back to clips */ }
     }
-    this.playClips(words);
+    this.playClips(words, after);
   }
 
-  /** Plays clips back to back; returns how many seconds that takes. */
-  playClips(words) {
+  /** Plays clips back to back (after: once the ones playing end); returns how many seconds until they end. */
+  playClips(words, after = false) {
     if (!this.ctx || this.muted) return 0;
-    if (this.current) this.current.forEach((s) => { try { s.stop(); } catch { /* ignored */ } });
     let t = this.ctx.currentTime + 0.03;
-    this.current = [];
+    if (after && this.current?.length) t = Math.max(t, (this.clipsEnd ?? 0) + 0.15);
+    else {
+      if (this.current) this.current.forEach((s) => { try { s.stop(); } catch { /* ignored */ } });
+      this.current = [];
+    }
     for (const w of words) {
       if (w === PAUSE) { t += 0.25; continue; }
       const buf = this.buffers.get(w);
@@ -173,6 +177,7 @@ export class Announcer {
       this.current.push(src);
       t += buf.duration + 0.02;
     }
+    this.clipsEnd = t;
     const secs = t - this.ctx.currentTime;
     if (this.current.length) this.speaking(secs);
     return secs;

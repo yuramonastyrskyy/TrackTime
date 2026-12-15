@@ -141,6 +141,47 @@ length, where and a lap time, plus rests and repeats, dragged to reorder.
   phone's Ukrainian voice, and without one only the clips that exist are
   played.
 
+## Second team (`js/secondTeam.js`, product owner, 2026-12-14)
+
+Switch **Second team** in Ride settings (Group ride, off by default): the team
+a few seconds behind gets its own laps and pace calls.
+
+Confirmed by the owner:
+
+- It **repeats the first team's workout** and hears the same instructions at
+  its own crossing: «Наступне …» (instead of the lap time, as for the first
+  team), «Два кола!», «Останнє!», «Закінчили!» (2026-12-14). Only the lap time
+  and the correction are its own.
+- It hears **its own lap time**, and in a workout the correction too
+  («Три-два. Треба чотири-нуль!»), against the same target and tolerance as
+  the first team.
+- The **gap is measured**, never entered, and followed from lap to lap.
+- It is told apart **by the moment**: the call comes as it crosses the line.
+  No extra word or sound.
+
+How it follows from that:
+
+- It is looked for 1.5–8 s behind the first team. Only a team counts (the
+  same 0.36 s of coverage), unless Count single riders is on. Once the gap is
+  known, it is expected within ±1.5 s of it; after two laps without it the
+  gap is measured again.
+- Its first crossing only starts its clock. A missed crossing or a pause gives
+  no lap, never a double one.
+- Its lap is checked against the block of the first team's lap just ahead of
+  it. The instructions are repeated even when it has no lap of its own.
+  Minutes left are said on the clock, once for both teams.
+- Its call waits for the first team's to end. With a gap under about 4 s and
+  a correction for the first team, it comes a little late.
+- The last block ends at the first team's crossing; timing then stays on until
+  the second team has crossed too (a few seconds at most). Finish stops at once.
+- The voice settings and Mute are the same for both teams.
+- The first team's laps, blocks, time board, laptop stopwatch, coach remote
+  and Pacemaker are unchanged. Its laps are kept in the session
+  (`session.second`) and shown on the timing screen, after Stop and in the
+  session review.
+- While it is looked for, "Rest between laps" waits, so the phone works a
+  little more.
+
 ## Warm-up (Розминка), the default preset
 
 | Interval | Length | Position | Type | Target | Tolerance |

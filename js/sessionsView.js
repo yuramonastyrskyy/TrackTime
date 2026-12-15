@@ -364,6 +364,8 @@ function lapRow(s, k, lap, pics, rec, bestMs = null) {
   const band = lap ? lapBand(lap.ms, lap.tgt, lap.tol) : null;
   b.append(h('span', `d ${band ? BAND_CLS[band] : ''}`, deltaText(lap) || ''));
   const who = h('span', 'who');
+  const two = s.second?.laps?.find((l) => l.lap === k);
+  if (two) who.append(h('span', null, `Second team ${formatLap(two.ms, dec)}`));
   const lead = leaderOf(s, k);
   if (lead) {
     if (lead.thumb) who.append(picture(lead.thumb, ''));

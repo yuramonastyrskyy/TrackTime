@@ -28,6 +28,8 @@ test('exact texts, patterns and counts', () => {
   assert.equal(tr('24.0 s'), '24.0 с');
   assert.equal(tr('Next: Rest · 2 min'), 'Далі: Відпочинок · 2 хв');
   assert.equal(tr('▲ Slow 24.6'), '▲ Повільно 24.6');
+  assert.equal(tr('Second team 24.3 · 3.1 s behind'), 'Друга команда 24.3 · позаду на 3.1 с');
+  assert.equal(tr('Second team · 3.1 s behind'), 'Друга команда · позаду на 3.1 с');
   assert.equal(tr('Lap 4: 24.1'), 'Коло 4: 24.1');
 });
 

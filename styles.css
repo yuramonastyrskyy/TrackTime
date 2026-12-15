@@ -203,6 +203,8 @@ html.native-cam .tt video { display: none; }
 .tt .tag.b-best { background: var(--tt-best); color: var(--tt-on-light); box-shadow: none; }
 .tt.hc .tag.b-veryslow { background: var(--tt-veryslow); color: #000; }
 .tt .lapinfo { font-size: var(--tt-fs-body); color: var(--tt-text-2); font-variant-numeric: tabular-nums; }
+.tt .lapinfo.second { margin-top: 4px; font-weight: 700; color: var(--tt-text); }
+.tt .lapinfo.second[hidden] { display: none; }
 
 /* ---------- toast: over the picture, never over the time ---------- */
 .tt .toast {
