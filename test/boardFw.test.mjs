@@ -52,6 +52,7 @@ test('packets', () => {
   assert.deepEqual([...dataPacket(300, Uint8Array.of(9, 8))], [68, 44, 1, 0, 0, 9, 8]);
   assert.deepEqual(parseReply('need 512'), { kind: 'need', offset: 512 });
   assert.deepEqual(parseReply('done'), { kind: 'done' });
+  assert.deepEqual(parseReply('link 300 nap'), { kind: 'link' }); // a lap time's link report, not an update answer
   assert.equal(parseReply('err check Magic').why, 'check Magic');
 });
 

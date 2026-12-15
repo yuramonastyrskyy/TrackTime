@@ -16,3 +16,10 @@ test('board: the same text is not sent twice, unless forced (a new lap with the 
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(sent, ['g|24.3', 'g|24.3']);
 });
+
+test('board: firmware 4 says the link interval with each lap time', () => {
+  const got = [];
+  const b = new LapBoard({ onLink: (r) => got.push(r) });
+  b.updListeners.forEach((f) => { f('link 15'); f('link 300 nap'); f('ok'); });
+  assert.deepEqual(got, [{ ms: 15, napping: false }, { ms: 300, napping: true }]);
+});

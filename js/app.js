@@ -202,7 +202,7 @@ function renderLink(s) {
 }
 // ---------- LED time board (Bluetooth) ----------
 let devices = null; // the main page's board + speaker strips (js/devicesView.js), set up below
-const board = new LapBoard({ onState: renderBoard, onSent: boardSent });
+const board = new LapBoard({ onState: renderBoard, onSent: boardSent, onLink: boardLinkSaid });
 // How long the latest lap time took to get to the board: the detector's wait
 // (the team check, from the crossing frame to the frame that confirmed it)
 // and the Bluetooth round trip of its write. Shown under Time board and kept
@@ -215,6 +215,11 @@ function boardSent({ text, ms }) {
   boardSlowLink = Math.max(boardSlowLink, ms);
   recorder?.log('board', { lap: boardLap.lap, detectMs: boardLap.detectMs, linkMs: ms });
   board.emit();
+}
+// The board's link interval when the lap time arrived (firmware 4): a slow
+// one means the radio nap was still on and held the time back.
+function boardLinkSaid({ ms, napping }) {
+  recorder?.log('boardLink', { lap: boardLap?.lap, intervalMs: ms, ...(napping ? { napping: true } : {}) });
 }
 function boardDelayText() {
   if (!boardLap) return '';

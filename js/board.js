@@ -36,9 +36,10 @@ export const nativeCanUpdate = (n = nativeBoard()) => { try { return !!n && n.ve
 export const boardSupported = () => !!(nativeBoard() || (typeof navigator !== 'undefined' && navigator.bluetooth));
 
 export class LapBoard {
-  constructor({ onState, onSent } = {}) {
+  constructor({ onState, onSent, onLink } = {}) {
     this.onState = onState;
     this.onSent = onSent;
+    this.onLink = onLink;
     this.device = null;
     this.char = null;
     this.state = 'off';        // off | connecting | on | lost
@@ -56,6 +57,12 @@ export class LapBoard {
     this.upd = null;           // web: the update characteristic
     this.updating = false;
     this.updListeners = new Set();
+    // Firmware 4 says, with each lap time, how often the link checked in when
+    // the time arrived: "link 15", or "link 300 nap" (the radio was napping).
+    this.updListeners.add((t) => {
+      const m = /^link\s+(\d+)(\s+nap)?/.exec(String(t).trim());
+      if (m) this.onLink?.({ ms: Number(m[1]), napping: !!m[2] });
+    });
     this.native = nativeBoard();
     if (this.native) {
       // The app pushes its state here; a fresh 'on' gets the current text.
