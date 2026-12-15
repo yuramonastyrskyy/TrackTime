@@ -1,0 +1,42 @@
+# Publishes android/rider-models/ as release "rider-models" (the files + manifest.json with
+# sha256 and size) so the Android app can download the rider-ID models instead of carrying them
+# in the APK. Runs when the models change.
+name: Rider models
+on:
+  push:
+    branches: [main]
+    paths: ['android/rider-models/**', '.github/workflows/rider-models.yml']
+  pull_request:
+    paths: ['android/rider-models/**', '.github/workflows/rider-models.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    # Pull requests from forks get a read-only token and skip this.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Manifest
+        working-directory: android/rider-models
+        run: |
+          {
+            echo '{"files":['
+            first=1
+            for f in *.onnx; do
+              [ $first = 1 ] || echo ','
+              first=0
+              printf '{"name":"%s","size":%s,"sha256":"%s"}' "$f" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
+            done
+            echo ']}'
+          } > manifest.json
+          cat manifest.json
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: android/rider-models
+        run: |
+          gh release view rider-models >/dev/null 2>&1 || gh release create rider-models --title "Rider ID models" \
+            --notes "Downloaded by the TrackTime app (Settings > Riders). Published by rider-models.yml."
+          gh release upload rider-models *.onnx manifest.json --clobber
