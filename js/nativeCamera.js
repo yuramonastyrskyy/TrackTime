@@ -14,6 +14,8 @@
 export const NATIVE_MIN = 1;
 /** App interface version with rider identification. */
 export const RIDERS_MIN = 2;
+/** App interface version that downloads the rider models itself (modelsInfo / modelsDownload). */
+export const MODELS_MIN = 8;
 /** App interface version with the stitched photo-finish (band*) and shutter(). */
 export const BAND_MIN = 7;
 
