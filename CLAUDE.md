@@ -22,6 +22,7 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 - Back (Android gesture/button, browser Back, Telegram's back arrow): app.js section "back" `backStep()` takes one step the way the screen's own back goes (sheet, "‹" links, camera like ✕; never while timing/recording); `js/backNav.js` wires it (browser: one extra history entry; Telegram: BackButton; Android app: `MainActivity` asks `window.ttBack()`, false leaves the app). A new page's back link goes into `BACK_LINKS`.
 - Photo-finish: `js/photofinish.js` (one column per frame; `buildBandLine` for the app) · `js/finishView.js` viewer · `FinishBand.java` stitched picture in the app (`android/tools/FinishBandReplay.java` runs it on a video)
 - `js/secondTeam.js` the team behind (Ride settings "Second team"): measures its gap, its own laps, from `LineDetector.passes` (Node-tested, no browser APIs); app.js section "second team"; rules in `docs/workouts.md`.
+- Quick lap time (workouts with a target): `LineDetector.quickFrom` counts a pass at its first wheel, the team check still runs and a lone rider lands in `retracted` (app.js `retractQuick` undoes the lap); teams behind at their first wheels: `teamsBehind` in `js/secondTeam.js` (Ride settings "Teams").
 - `js/detector.js` line sampling + lap logic · `js/glsampler.js` GPU pixel reads · `js/speech.js` voice/clips
 - `js/recorder.js` Record + time (video parts, IndexedDB, log/CSV) and session storage
 - `js/plan.js` Pacemaker plans · `js/session.js` sessions + sending · `js/lapLink.js` link to the laptop stopwatch

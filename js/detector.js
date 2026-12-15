@@ -129,6 +129,13 @@ export class LineDetector {
     this.pending = null;   // first crossing of a possible team, waiting for the rest
     this.singles = [];     // times of crossings dropped as single riders (for the log)
     this.passes = [];      // recent passes, teams or not: { time, covered, last } (for js/secondTeam.js)
+    // Quick crossings: from this frame time on, a new pass counts at its first
+    // wheel, without waiting for the team check (the app sets it when a team
+    // is due: a workout's target lap is near). The check still runs; when it
+    // finds a lone rider, the crossing goes into `retracted` and the app takes
+    // the lap back. So the laps end up the same as without it, only sooner.
+    this.quickFrom = Infinity;
+    this.retracted = [];   // quick crossings that turned out to be one rider (times)
     this.covered = new Uint8Array(sampler.sampleCount);
     this.rowHits = new Uint16Array(sampler.rowCount);
     this.rowSize = new Uint16Array(sampler.rowCount);
@@ -143,6 +150,9 @@ export class LineDetector {
   }
 
   get learning() { return this.bg === null; }
+
+  /** Time of a quick crossing still being checked (riders may yet turn out to be one), or null. */
+  get quickChecking() { return this.pending?.quick ? this.pending.time : null; }
 
   push(samples, time) {
     const t = this.t;
@@ -175,19 +185,26 @@ export class LineDetector {
     }
     const track = this.trackRows ? trackCov / this.trackRows : 0;
     const apron = this.apronRows ? apronCov / this.apronRows : 0;
-    this.level = { track, apron };
-
-    const busy = track >= t.trackTrigger || apron >= t.apronClear;
-    if (!busy) {
+    if (!(track >= t.trackTrigger || apron >= t.apronClear)) {
       // Slowly adapt the empty-line image where nothing is covering it.
       const a = t.bgAlpha;
       for (let i = 0; i < n; i++) if (!this.covered[i]) bg[i] += a * (samples[i] - offset - bg[i]);
-      this.busySince = null;
-    } else if (this.busySince === null) {
-      this.busySince = time;
     }
     this.recent.push(Uint8Array.from(samples));
     if (this.recent.length > t.stuckFrames) this.recent.shift();
+    return this.step(track, apron, time);
+  }
+
+  /**
+   * The judging part of push(), from one frame's covered shares of the track
+   * and apron strips. Tools replay saved shares through it (no pixels needed).
+   */
+  step(track, apron, time) {
+    const t = this.t;
+    this.level = { track, apron };
+    const busy = track >= t.trackTrigger || apron >= t.apronClear;
+    if (!busy) this.busySince = null;
+    else if (this.busySince === null) this.busySince = time;
 
     // Riders pass in well under a second. If the line has looked covered for
     // several seconds, the camera moved or the exposure jumped: the old image
@@ -209,9 +226,14 @@ export class LineDetector {
     // for about half a second. A lone rider, or someone walking past the
     // camera, covers it for well under 0.3 s. Wait until it is clearly a team.
     if (this.pending) {
-      this.pending.covered += cov;
-      if (this.pending.covered >= t.groupMinCoverMs) { hit = this.pending.time; this.pending = null; }
-      else if (time - this.pending.time > t.groupWindowMs) { this.singles.push(this.pending.time); this.pending = null; }
+      const p = this.pending;
+      p.covered += cov;
+      if (p.covered >= t.groupMinCoverMs) { if (!p.quick) hit = p.time; this.pending = null; }
+      else if (time - p.time > t.groupWindowMs) {
+        this.singles.push(p.time);
+        if (p.quick) { this.retracted.push(p.time); if (this.retracted.length > 50) this.retracted.splice(0, 25); }
+        this.pending = null;
+      }
     }
 
     while (this.cand < h.length && time - h[this.cand].time >= t.lookaheadMs) {
@@ -220,7 +242,12 @@ export class LineDetector {
         let covered = 0;
         for (let i = this.cand; i < h.length; i++) covered += h[i].cov;
         if (covered >= t.groupMinCoverMs) hit = r;
-        else this.pending = { time: r, covered };
+        else {
+          // Not a team yet: wait for the rest (a quick crossing is counted now, and checked the same way).
+          const quick = r >= this.quickFrom;
+          this.pending = { time: r, covered, quick };
+          if (quick) hit = r;
+        }
       }
       this._notePass(h[this.cand], r);
       this.cand++;
@@ -295,7 +322,7 @@ export class LineDetector {
   }
 
   _rebuildBackground() {
-    const frames = this.recent, n = frames[0].length, m = frames.length;
+    const frames = this.recent, n = frames.length ? frames[0].length : 0, m = frames.length;
     const col = new Uint8Array(m);
     for (let i = 0; i < n; i++) {
       for (let k = 0; k < m; k++) col[k] = frames[k][i];

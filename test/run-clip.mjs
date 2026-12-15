@@ -7,7 +7,9 @@
 // or to --fps N to mimic a phone that could only process N frames a second live.
 // --rest skips frames inside the ignore window, like the app's "Rest between laps".
 // --auto adjusts the ignore time to the pace after each lap, like the app's
-// "Adjust to the pace" (free riding); --target S adds a workout target of S s.
+// "Adjust to the pace" (free riding); --target S adds a workout target of S s,
+// and with it the quick lap time (a lap counts at its first wheel from 2 s
+// before the target; a lone rider is taken back, shown as "taken back").
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { buildSampler, readSamplesGray, LineDetector, LapCounter, formatLap, inRestWindow, autoIgnoreMs } from '../js/detector.js';
@@ -26,17 +28,19 @@ export async function runClip(file, ignoreMs = 14000, line = undefined, size = [
     buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
     while (buf.length >= W * H) {
       const t = (frame++ * 1000) / fps;
-      if (rest && !det.learning && inRestWindow(laps, t)) {
+      if (rest && !det.learning && det.quickChecking === null && inRestWindow(laps, t)) {
         if (!resting) { resting = true; det.skipGap(); }
         skipped++;
         buf = buf.subarray(W * H);
         continue;
       }
       resting = false;
-      const singles = det.singles.length;
+      if (auto?.targetMs) det.quickFrom = laps.lastTime === null ? Infinity : laps.lastTime + auto.targetMs - 2000;
+      const singles = det.singles.length, retracted = det.retracted.length;
       const hit = det.push(readSamplesGray(sampler, buf.subarray(0, W * H), samples), t);
       buf = buf.subarray(W * H);
       if (det.singles.length !== singles) events.push({ type: 'single', at: det.singles[det.singles.length - 1] });
+      if (det.retracted.length !== retracted && laps.laps.at(-1)?.at === det.retracted.at(-1)) events.push({ type: 'retract', ...laps.undoLast() });
       if (hit !== null) {
         const r = laps.crossing(hit);
         if (auto && r.type !== 'ignored') {
@@ -84,6 +88,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (e.type === 'start') console.log(`${at}  start`);
     else if (e.type === 'lap') console.log(`${at}  lap ${e.lap}: ${formatLap(e.ms, 2)}${e.ignoreMs ? `  (ignore next ${(e.ignoreMs / 1000).toFixed(1)} s)` : ''}`);
     else if (e.type === 'single') console.log(`${at}  single rider, not a team (ignored)`);
+    else if (e.type === 'retract') console.log(`${at}  lap ${e.lap} taken back (quick lap was one rider)`);
     else console.log(`${at}  ignored (${(e.since / 1000).toFixed(2)} s after)`);
   }
   if (rest) console.log(`rest: skipped ${events.skipped} of ${events.frames} frames (${Math.round((100 * events.skipped) / events.frames)}%)`);

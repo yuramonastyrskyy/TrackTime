@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=102">
+  <link rel="stylesheet" href="styles.css?v=103">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
   <!-- Ukrainian (js/i18n.js): the page stays hidden until it is translated, so English doesn't flash first. -->
   <style>.i18n-wait body { visibility: hidden; }</style>
@@ -267,6 +267,7 @@
       </div>
       <h3 class="group-h">Extras</h3>
       <div class="card">
+        <div class="row" id="rideTeamsRow"><span class="lbl"><b id="rideTeamsLbl">Teams</b><small>Teams riding one behind the other. Timing waits for all of them before the phone rests.</small></span><span id="rideTeams" class="seg four" role="group" aria-labelledby="rideTeamsLbl"><button type="button" data-teams="1" aria-pressed="false">1</button><button type="button" data-teams="2" aria-pressed="true">2</button><button type="button" data-teams="3" aria-pressed="false">3</button><button type="button" data-teams="4" aria-pressed="false">4</button></span></div>
         <label class="row" id="rideSecondRow"><span class="lbl"><b>Second team</b><small>Finds the team a few seconds behind, measures the gap and calls its lap time too</small></span><input id="rideSecond" class="sw" type="checkbox"></label>
         <label class="row" id="rideRecRow"><span class="lbl"><b>Record video</b><small id="rideRecNote">Films the ride while timing; Start becomes Start + record</small></span><input id="rideRec" class="sw" type="checkbox"></label>
         <label class="row" id="rideRidersRow"><span class="lbl"><b>Who led each lap</b><small>Recognises riders by their colours (app)</small></span><input id="rideRiders" class="sw" type="checkbox"></label>
@@ -528,6 +529,10 @@
               <label class="row">
                 <span class="lbl"><b>Count single riders</b><small>Off: only a team starts a lap, so lone riders and people walking past are ignored.</small></span>
                 <input id="countSingles" class="sw" type="checkbox">
+              </label>
+              <label class="row">
+                <span class="lbl"><b>Quick lap time in workouts</b><small>From 2 s before the target, the lap counts at the first wheel, without the ~0.5 s team check. If it was one rider, the lap is taken back a moment later.</small></span>
+                <input id="quickLap" class="sw" type="checkbox" checked>
               </label>
               <label class="row">
                 <span class="lbl"><b>Rest between laps</b><small>Pauses detection until 1.5 s before the ignore window ends. Keeps the phone cooler.</small></span>
@@ -889,6 +894,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=102"></script>
+  <script type="module" src="js/app.js?v=103"></script>
 </body>
 </html>

@@ -423,6 +423,8 @@ html.native-cam .tt video { display: none; }
 .tt .stepper input { width: 64px; height: 48px; text-align: center; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; background: transparent; border: 0; -moz-appearance: textfield; }
 .tt .stepper input::-webkit-inner-spin-button, .tt .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .tt .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: var(--tt-surface-2); flex: none; }
+.tt .seg.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tt .seg.four button { min-width: 44px; padding: 0; }
 .tt .seg button { min-height: 44px; min-width: 76px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--tt-text-2); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .tt .seg button[aria-pressed="true"] { background: var(--tt-text); color: var(--tt-on-light); }
 .tt .opt { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 16px; border-top: 1px solid var(--tt-border); cursor: pointer; }
