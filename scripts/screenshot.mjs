@@ -8,6 +8,7 @@
 //   --hash '#pm=…'  open with this hash (a Pacemaker plan link) or '?x=1' query
 //   --size 390x844  viewport (default iPhone-ish portrait); 844x390 for landscape
 //   --still f.y4m   camera picture (default: a drawn track with a finish line)
+//   --lang uk       phone language (en default); --eval 'js'  run this in the page before the shot
 //   --wait 800      ms to wait after the last tap
 //   --scale 1       deviceScaleFactor (use 2 for pictures people will look at)
 //
@@ -26,6 +27,8 @@ const clicks = opt('click', '').split(',').filter(Boolean);
 const hash = opt('hash', '');
 const [vw, vh] = opt('size', '390x844').split('x').map(Number);
 const still = opt('still', '');
+const evalJs = opt('eval', '');
+const lang = opt('lang', 'en');
 const wait = Number(opt('wait', '800'));
 const scale = Number(opt('scale', '1'));
 const out = path.resolve(args[0] || 'screenshot.png');
@@ -70,7 +73,7 @@ const browser = await chromium.launch({
 });
 const errors = [];
 try {
-  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: scale, hasTouch: true, isMobile: true, permissions: ['camera', 'microphone'] });
+  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: scale, hasTouch: true, isMobile: true, locale: lang, permissions: ['camera', 'microphone'] });
   const page = await ctx.newPage();
   // Outside scripts (Telegram) are blocked so the run works offline; only this app's failures count.
   await page.route((u) => !u.href.startsWith(base), (r) => r.abort());
@@ -92,6 +95,7 @@ try {
     }
     await page.waitForTimeout(id === 'cameraBtn' ? 1500 : 300);
   }
+  if (evalJs) await page.evaluate(evalJs);
   await page.waitForTimeout(wait);
   await page.screenshot({ path: out });
   console.log(`saved ${out}`);
