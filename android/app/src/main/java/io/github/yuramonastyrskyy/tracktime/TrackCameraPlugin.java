@@ -95,12 +95,28 @@ import java.util.concurrent.Executors;
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
 public class TrackCameraPlugin extends Plugin {
 
-    static final int VERSION = 8; // 8: rider models downloaded in the app (models*), not bundled; 7: stitched photo-finish (band*), shutter(); 6: Record + time (rec*, saveFile, snap*); 2: rider identification (riders*); 3: info().highSpeed; 4: rider colour features v2 (fv); 5: start({slowmo}), info().mode
+    static final int VERSION = 9; // 9: heavy work waits for the spare time after a lap (spare(), info().work*); 8: rider models downloaded in the app (models*), not bundled; 7: stitched photo-finish (band*), shutter(); 6: Record + time (rec*, saveFile, snap*); 2: rider identification (riders*); 3: info().highSpeed; 4: rider colour features v2 (fv); 5: start({slowmo}), info().mode
     static final int PERM_CODE = 7101;
     private static final int MAX_QUEUE = 360; // 3 s at 120 fps if the page stops pulling
 
     private final Object lock = new Object();
-    private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor();
+    // The frame thread does only light work (line samples, the photo-finish band,
+    // plain copies for rider identification), so it may go first on the CPU.
+    private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY); } catch (Throwable ignored) { }
+        r.run();
+    }, "tt-frames"));
+    // The heavy work (rider identification, stitched photo-finish) runs one job at
+    // a time, at a lower priority, in the spare time after each lap: QuietWork.
+    // Not THREAD_PRIORITY_BACKGROUND (10): Android would also keep that thread to
+    // the small cores, and the rider models would no longer fit in the spare time.
+    private static final int HEAVY_PRIORITY = 5;
+    private final QuietWork work = new QuietWork(r -> new Thread(() -> {
+        try { android.os.Process.setThreadPriority(HEAVY_PRIORITY); } catch (Throwable ignored) { }
+        r.run();
+    }, "tt-heavy"));
+    /** A photo-finish picture runs at the latest this long after it was asked for, quiet or not. */
+    private static final double PHOTO_MAX_WAIT_MS = 30000;
 
     private PreviewView previewView;
     private ProcessCameraProvider provider;
@@ -157,7 +173,6 @@ public class TrackCameraPlugin extends Plugin {
     private int[] bandY = new int[0], bandU = new int[0], bandV = new int[0];
     private int bandFor = -1, bandIW = 0, bandIH = 0, bandRot = -1, bandYS = 0, bandUS = 0, bandVS = 0;
     private int bandVersion = 0;
-    private final ExecutorService bandExecutor = Executors.newSingleThreadExecutor();
     private final java.util.Map<Integer, String> bandDone = new java.util.HashMap<>();
     private int bandNextId = 1;
     // Shutter for photo-finish (ns, 0 = as metered): used while locked, 60 fps mode only.
@@ -296,6 +311,7 @@ public class TrackCameraPlugin extends Plugin {
         camera = provider.bindToLifecycle(getActivity(), backSel, preview, analysis);
         running = true;
         locked = false;
+        work.reset(); // the page says again what timing needs
         applyLock(); // the nudge, if any, as compensation
         synchronized (lock) {
             frameCount = 0; dropped = 0; queueOverflow = 0; lastTsNs = 0;
@@ -454,6 +470,7 @@ public class TrackCameraPlugin extends Plugin {
             camera = null;
             stopSlowmo();
             running = false;
+            work.flush(); // no camera to slow down: finish what is left
             locked = false;
             if (previewView != null) previewView.setVisibility(View.GONE);
             getBridge().getWebView().setBackgroundColor(Color.parseColor("#0a1622"));
@@ -506,6 +523,7 @@ public class TrackCameraPlugin extends Plugin {
             queueTimes.clear(); queueData.clear();
             fpsWindowStart = 0; fpsWindowFrames = 0; fpsNow = 0;
         }
+        work.reset();
         hs = new HighSpeedCamera(getContext(), c, slowmoSink);
         hs.setDisplayRotation(displayDegrees());
         SurfaceHolder holder = hsView.getHolder();
@@ -668,13 +686,18 @@ public class TrackCameraPlugin extends Plugin {
             }
             FinishBand fb = band;
             if (fb != null) bandFrame(image, rot, ts, fb);
-            if (ridersOn) riderFrame(imageSource(image, rot), ts);
+            if (ridersOn) riderFrame(new CpuSource(image, rot), ts);
             if (snapWanted) {
-                // Setup photo for a recording: this frame, upright, half size.
+                // Setup photo for a recording: this frame (a plain copy), upright and
+                // half size, made into a JPEG by the worker.
                 snapWanted = false;
-                int[] size = new int[2];
-                byte[] rgb = toRgbHalf(image, rot, size);
-                snapJpeg = jpeg(rgb, size[0], size[1]);
+                YuvFrame f = new YuvFrame();
+                new CpuSource(image, rot).copyTo(f, ts / 1e6);
+                work.add(new QuietWork.Job(() -> {
+                    int[] size = new int[2];
+                    byte[] rgb = f.rgbHalf(size, null);
+                    snapJpeg = jpeg(rgb, size[0], size[1]);
+                }, null, true, false, 0));
             }
             deliver(ts, out);
         } catch (Exception e) {
@@ -720,35 +743,46 @@ public class TrackCameraPlugin extends Plugin {
         fb.commit(ts / 1e6);
     }
 
-    /** Builds a stitched picture on the band worker; bandTake(id) gets it. */
+    /**
+     * Asks for a stitched picture; bandTake(id) gets it. Its frames are held now
+     * (FinishBand.pin), the stitching waits for the spare time after the lap
+     * (QuietWork), so it never runs while the team behind crosses.
+     */
     private int bandBuild(double from, double to) {
         FinishBand fb = band;
         int id;
         synchronized (bandDone) { id = bandNextId++; }
         if (fb == null) { synchronized (bandDone) { bandDone.put(id, "{\"ok\":false,\"why\":\"no band\"}"); } return id; }
-        bandExecutor.execute(() -> {
-            String res;
-            try {
-                String[] why = new String[1];
-                FinishBand.Picture p = fb.stitch(from, to, why);
-                if (p == null) {
-                    res = new JSONObject().put("ok", false).put("why", why[0]).toString();
-                } else {
-                    JSONArray fr = new JSONArray();
-                    for (double t : p.frames) fr.put(Math.round(t * 100) / 100.0);
-                    res = new JSONObject().put("ok", true).put("width", p.width).put("height", p.height)
-                        .put("t0", p.t0).put("stepMs", p.stepMs).put("speed", p.speed).put("gain", p.gain)
-                        .put("frames", fr).put("jpeg", Base64.encodeToString(jpeg(p.rgb, p.width, p.height), Base64.NO_WRAP)).toString();
-                }
-            } catch (Throwable e) {
-                res = "{\"ok\":false,\"why\":\"" + e.getClass().getSimpleName() + "\"}";
-            }
-            synchronized (bandDone) {
-                bandDone.put(id, res);
-                while (bandDone.size() > 8) bandDone.remove(bandDone.keySet().iterator().next());
-            }
-        });
+        FinishBand.Pin pin = fb.pin(from, to);
+        work.add(new QuietWork.Job(() -> stitchPicture(fb, pin, id), () -> fb.unpin(pin), true, false, PHOTO_MAX_WAIT_MS));
         return id;
+    }
+
+    /** Worker: the stitched picture as JSON for bandTake. */
+    private void stitchPicture(FinishBand fb, FinishBand.Pin pin, int id) {
+        String res;
+        try {
+            String[] why = new String[1];
+            FinishBand.Picture p = fb.stitch(pin, why);
+            fb.unpin(pin); // before the JPEG: the frames are no longer needed
+            if (p == null) {
+                res = new JSONObject().put("ok", false).put("why", why[0]).toString();
+            } else {
+                JSONArray fr = new JSONArray();
+                for (double t : p.frames) fr.put(Math.round(t * 100) / 100.0);
+                res = new JSONObject().put("ok", true).put("width", p.width).put("height", p.height)
+                    .put("t0", p.t0).put("stepMs", p.stepMs).put("speed", p.speed).put("gain", p.gain)
+                    .put("frames", fr).put("jpeg", Base64.encodeToString(jpeg(p.rgb, p.width, p.height), Base64.NO_WRAP)).toString();
+            }
+        } catch (Throwable e) {
+            res = "{\"ok\":false,\"why\":\"" + e.getClass().getSimpleName() + "\"}";
+        } finally {
+            fb.unpin(pin);
+        }
+        synchronized (bandDone) {
+            bandDone.put(id, res);
+            while (bandDone.size() > 8) bandDone.remove(bandDone.keySet().iterator().next());
+        }
     }
 
     /** Slow-motion frames (GPU, RGBA) into the band ring. */
@@ -763,27 +797,54 @@ public class TrackCameraPlugin extends Plugin {
         fb.commit(ts / 1e6);
     }
 
-    /** Rider identification's view of a CPU (YUV) frame. */
-    private HighSpeedCamera.Source imageSource(ImageProxy image, int rot) {
-        return new HighSpeedCamera.Source() {
-            @Override public float[] luma(float[] uv) {
-                ImageProxy.PlaneProxy yp = image.getPlanes()[0];
-                ByteBuffer yb = yp.getBuffer();
-                int iw = image.getWidth(), ih = image.getHeight();
-                float[] out = new float[uv.length / 2];
-                for (int i = 0; i < out.length; i++) {
-                    int[] s = sensorPixel(uv[i * 2], uv[i * 2 + 1], iw, ih, rot);
-                    int p = s[1] * yp.getRowStride() + s[0] * yp.getPixelStride();
-                    out[i] = p < yb.limit() ? (yb.get(p) & 255) : 0;
-                }
-                return out;
+    /**
+     * Rider identification's view of a CPU (YUV) frame. copyTo() is the cheap
+     * part the frame thread does while riders cross; rgbHalf() is the slow one
+     * (kept for the setup photo and for completeness).
+     */
+    private static final class CpuSource implements HighSpeedCamera.Source {
+        private final ImageProxy image;
+        private final int rot;
+        CpuSource(ImageProxy image, int rot) { this.image = image; this.rot = rot; }
+
+        @Override public float[] luma(float[] uv) {
+            ImageProxy.PlaneProxy yp = image.getPlanes()[0];
+            ByteBuffer yb = yp.getBuffer();
+            int iw = image.getWidth(), ih = image.getHeight();
+            float[] out = new float[uv.length / 2];
+            for (int i = 0; i < out.length; i++) {
+                int[] s = sensorPixel(uv[i * 2], uv[i * 2 + 1], iw, ih, rot);
+                int p = s[1] * yp.getRowStride() + s[0] * yp.getPixelStride();
+                out[i] = p < yb.limit() ? (yb.get(p) & 255) : 0;
             }
-            @Override public byte[] rgbHalf(int[] size) { return toRgbHalf(image, rot, size); }
-        };
+            return out;
+        }
+
+        @Override public byte[] rgbHalf(int[] size) {
+            YuvFrame f = new YuvFrame();
+            copyTo(f, 0);
+            return f.rgbHalf(size, null);
+        }
+
+        /** Memory a copy of this frame takes. */
+        long bytes() {
+            ImageProxy.PlaneProxy[] pl = image.getPlanes();
+            return (long) pl[0].getBuffer().limit() + pl[1].getBuffer().limit() + pl[2].getBuffer().limit();
+        }
+
+        /** The planes as they are into f (a memory copy, well under a millisecond). */
+        void copyTo(YuvFrame f, double t) {
+            ImageProxy.PlaneProxy[] pl = image.getPlanes();
+            f.copy(pl[0].getBuffer(), pl[0].getRowStride(), pl[0].getPixelStride(),
+                pl[1].getBuffer(), pl[1].getRowStride(), pl[1].getPixelStride(),
+                pl[2].getBuffer(), pl[2].getRowStride(), pl[2].getPixelStride(),
+                image.getWidth(), image.getHeight(), rot, t);
+        }
     }
 
     /** A frame's samples into the page's queue, with the rate and gap counts. */
     private void deliver(long ts, byte[] out) {
+        work.frame(ts / 1e6);
         synchronized (lock) {
             if (lastTsNs != 0 && fpsRange != null) {
                 double frameNs = 1e9 / fpsRange.getUpper();
@@ -841,29 +902,39 @@ public class TrackCameraPlugin extends Plugin {
     protected void handleOnDestroy() {
         analysisExecutor.shutdown();
         riderExecutor.shutdown();
-        bandExecutor.shutdown();
+        work.close();
     }
 
     // ---------- rider identification ----------
-    // While timing, frames with something on the finish line are turned into
-    // small RGB pictures (half size, display orientation). The last second of
-    // them is kept; when the page reports a lap (ridersLap), those from just
-    // before it and everything for the next 8 s go to RiderEngine on a worker
-    // thread, which describes the riders near the line. The page pulls the
-    // descriptions (ridersPull) and decides who is who (js/riders.js).
+    // While timing, a gate of 48 points along the finish line looks at every
+    // riderEvery-th frame. Frames with something on the line are kept as plain
+    // copies of the camera's planes (YuvFrame: a memory copy, so the frame thread
+    // keeps up while a team crosses). The last second of them is kept; when the
+    // page reports a lap (ridersLap), those from just before it and everything
+    // for the next 8 s become jobs for RiderEngine, which turns each into a small
+    // RGB picture (half size, display orientation) and describes the riders near
+    // the line. The jobs wait for the spare time after the lap (QuietWork: the
+    // team, and the team behind, have passed), and stop before detection starts
+    // again. The page pulls the descriptions (ridersPull) and decides who is who
+    // (js/riders.js).
 
     private static final int RIDER_GATE_POINTS = 48;
     private static final int RIDER_GATE_DIFF = 30;      // luma change that counts
     private static final float RIDER_GATE_SHARE = 0.04f;
     private static final double RIDER_BEFORE_MS = 500, RIDER_AFTER_MS = 8000, RIDER_RECENT_MS = 1000;
-    private static final int RIDER_MAX_WORK = 150;      // ~100 MB at most; older frames are dropped
+    /** Memory for kept frames (about 50 at 720p); when it is used up, the newest are skipped. */
+    private static final long RIDER_RAW_BUDGET = 96L << 20;
 
     private static final class RiderFrame {
-        final byte[] rgb; final int w, h; final double t;
-        RiderFrame(byte[] rgb, int w, int h, double t) { this.rgb = rgb; this.w = w; this.h = h; this.t = t; }
+        final YuvFrame raw;   // the camera's planes (CPU frames), made RGB by the worker
+        final byte[] rgb;     // or RGB already (slow-motion frames come so from the GPU)
+        final int w, h;
+        final double t;
+        RiderFrame(YuvFrame raw, double t) { this.raw = raw; this.rgb = null; this.w = 0; this.h = 0; this.t = t; }
+        RiderFrame(byte[] rgb, int w, int h, double t) { this.raw = null; this.rgb = rgb; this.w = w; this.h = h; this.t = t; }
     }
 
-    private final ExecutorService riderExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService riderExecutor = Executors.newSingleThreadExecutor(); // loads the models
     private final Object riderLock = new Object();
     private volatile boolean ridersOn = false;
     private volatile RiderEngine riderEngine = null;
@@ -876,12 +947,15 @@ public class TrackCameraPlugin extends Plugin {
     private double busySince = -1;
     private long quietFrames = 0;
     private final ArrayDeque<RiderFrame> riderRecent = new ArrayDeque<>();
-    private final ArrayDeque<RiderFrame> riderWork = new ArrayDeque<>();
     private double riderKeepUntil = -1;
     private final ArrayList<String> riderResults = new ArrayList<>();
-    private long riderBusyFrames = 0, riderDone = 0, riderDropped = 0, riderMs = 0;
-    private boolean riderWorking = false;
-    private byte[] yCopy = new byte[0], uCopy = new byte[0], vCopy = new byte[0];
+    private long riderBusyFrames = 0, riderDone = 0, riderDropped = 0, riderMs = 0, riderRgbMs = 0;
+    private int riderQueued = 0;                  // frames waiting to be described (or being described)
+    // Kept frame copies: free ones are reused; their memory is let go after Stop.
+    private final ArrayDeque<YuvFrame> rawFree = new ArrayDeque<>();
+    private long rawBytes = 0;
+    private int rawMade = 0;
+    private byte[] workRgb = null;                // worker: the picture being described
 
     /** Frame thread (analysis or slow-motion): every riderEvery-th frame while rider identification is on. */
     private void riderFrame(HighSpeedCamera.Source src, long tsNs) {
@@ -901,25 +975,24 @@ public class TrackCameraPlugin extends Plugin {
             synchronized (riderLock) { wantBg = riderBgWanted || gateBg == null; }
             if (wantBg) {
                 // The empty track (Start timing): background for the gate and the colour mask.
-                int[] size = new int[2];
-                byte[] rgb = src.rgbHalf(size);
-                synchronized (riderLock) { gateBg = luma; riderBgWanted = false; busySince = -1; }
-                RiderEngine e = riderEngine;
-                if (e != null) riderExecutor.execute(() -> e.setBackground(rgb, size[0], size[1]));
+                RiderFrame f = keep(src, t, false);
+                synchronized (riderLock) {
+                    gateBg = luma; riderBgWanted = false; busySince = -1;
+                    if (f != null) work.add(backgroundJob(f, true));
+                }
                 return;
             }
             int hit = 0;
             for (int i = 0; i < RIDER_GATE_POINTS; i++) if (Math.abs(luma[i] - gateBg[i]) > RIDER_GATE_DIFF) hit++;
             boolean busy = hit >= RIDER_GATE_SHARE * RIDER_GATE_POINTS;
+            work.line(busy, t);
             if (!busy) {
                 for (int i = 0; i < RIDER_GATE_POINTS; i++) gateBg[i] += 0.05f * (luma[i] - gateBg[i]);
                 busySince = -1;
                 // Now and then the empty track refreshes the colour background (light drifts).
                 if (++quietFrames % 120 == 0) {
-                    int[] size = new int[2];
-                    byte[] rgb = src.rgbHalf(size);
-                    RiderEngine e = riderEngine;
-                    if (e != null) riderExecutor.execute(() -> e.learnBackground(rgb, size[0], size[1], 0.2f));
+                    RiderFrame f = keep(src, t, false);
+                    if (f != null) synchronized (riderLock) { work.add(backgroundJob(f, false)); }
                 }
                 return;
             }
@@ -929,18 +1002,61 @@ public class TrackCameraPlugin extends Plugin {
                 return;
             }
             riderBusyFrames++;
-            int[] size = new int[2];
-            RiderFrame f = new RiderFrame(src.rgbHalf(size), size[0], size[1], t);
+            RiderFrame f = keep(src, t, true);
+            if (f == null) return;
             synchronized (riderLock) {
                 if (t <= riderKeepUntil) queueRiderWork(f);
                 else {
                     riderRecent.add(f);
-                    while (!riderRecent.isEmpty() && riderRecent.peekFirst().t < t - RIDER_RECENT_MS) riderRecent.pollFirst();
+                    while (!riderRecent.isEmpty() && riderRecent.peekFirst().t < t - RIDER_RECENT_MS) rawGive(riderRecent.pollFirst());
                 }
             }
         } catch (Exception e) {
             riderError = "frame: " + e;
         }
+    }
+
+    /**
+     * Frame thread: this frame kept for later, a plain copy of its planes (CPU
+     * frames) or its RGB (slow-motion frames), or null when the memory for kept
+     * frames is used up. busy: a frame with riders, which may take the place of
+     * the oldest one not tied to a lap.
+     */
+    private RiderFrame keep(HighSpeedCamera.Source src, double t, boolean busy) {
+        if (!(src instanceof CpuSource)) {
+            int[] size = new int[2];
+            byte[] rgb = src.rgbHalf(size);
+            return new RiderFrame(rgb, size[0], size[1], t);
+        }
+        CpuSource c = (CpuSource) src;
+        YuvFrame y;
+        synchronized (riderLock) {
+            y = rawTake(c.bytes());
+            if (y == null && busy && t > riderKeepUntil && !riderRecent.isEmpty() && riderRecent.peekFirst().raw != null) {
+                y = riderRecent.pollFirst().raw;
+            }
+            if (y == null) { riderDropped++; return null; }
+        }
+        c.copyTo(y, t);
+        return new RiderFrame(y, t);
+    }
+
+    /** Under riderLock. A frame copy to fill: a free one, a new one while memory allows, else null. */
+    private YuvFrame rawTake(long bytes) {
+        YuvFrame f = rawFree.pollFirst();
+        if (f != null) return f;
+        if (rawBytes + bytes > RIDER_RAW_BUDGET) return null;
+        rawBytes += bytes;
+        rawMade++;
+        return new YuvFrame();
+    }
+
+    /** Under riderLock. A kept frame is done with: its copy is reused while timing, let go after. */
+    private void rawGive(RiderFrame f) {
+        if (f == null || f.raw == null) return;
+        if (ridersOn) { rawFree.add(f.raw); return; }
+        rawBytes = Math.max(0, rawBytes - f.raw.bytes());
+        rawMade = Math.max(0, rawMade - 1);
     }
 
     /** Display-normalised point to a sensor pixel (as in buildIndex). */
@@ -955,88 +1071,64 @@ public class TrackCameraPlugin extends Plugin {
         return new int[] { Math.max(0, Math.min(iw - 1, (int) (sx * iw))), Math.max(0, Math.min(ih - 1, (int) (sy * ih))) };
     }
 
-    /** YUV frame to half-size RGB in display orientation (2x2 luma average, full-range BT.601). */
-    private byte[] toRgbHalf(ImageProxy image, int rot, int[] size) {
-        ImageProxy.PlaneProxy[] pl = image.getPlanes();
-        int iw = image.getWidth(), ih = image.getHeight();
-        yCopy = copyPlane(pl[0].getBuffer(), yCopy);
-        uCopy = copyPlane(pl[1].getBuffer(), uCopy);
-        vCopy = copyPlane(pl[2].getBuffer(), vCopy);
-        int ys = pl[0].getRowStride(), yps = pl[0].getPixelStride();
-        int us = pl[1].getRowStride(), ups = pl[1].getPixelStride(), vs = pl[2].getRowStride(), vps = pl[2].getPixelStride();
-        boolean turned = rot == 90 || rot == 270;
-        int W = turned ? ih : iw, H = turned ? iw : ih; // display size, full
-        int dw = W / 2, dh = H / 2;
-        byte[] out = new byte[dw * dh * 3];
-        int ylen = yCopy.length, ulen = uCopy.length, vlen = vCopy.length;
-        for (int dy = 0; dy < dh; dy++) {
-            for (int dx = 0; dx < dw; dx++) {
-                int X = dx * 2, Y = dy * 2; // display pixel (top-left of the 2x2)
-                int sx, sy;
-                switch (rot) {
-                    case 90: sx = Y; sy = ih - 2 - X; break;
-                    case 180: sx = iw - 2 - X; sy = ih - 2 - Y; break;
-                    case 270: sx = iw - 2 - Y; sy = X; break;
-                    default: sx = X; sy = Y;
-                }
-                sx = Math.max(0, Math.min(iw - 2, sx)); sy = Math.max(0, Math.min(ih - 2, sy));
-                int p = sy * ys + sx * yps;
-                int yv = 0;
-                if (p + ys + yps < ylen) yv = ((yCopy[p] & 255) + (yCopy[p + yps] & 255) + (yCopy[p + ys] & 255) + (yCopy[p + ys + yps] & 255)) >> 2;
-                int up = (sy >> 1) * us + (sx >> 1) * ups, vp = (sy >> 1) * vs + (sx >> 1) * vps;
-                int U = (up < ulen ? uCopy[up] & 255 : 128) - 128, V = (vp < vlen ? vCopy[vp] & 255 : 128) - 128;
-                int r = yv + Math.round(1.402f * V), g = yv - Math.round(0.344136f * U + 0.714136f * V), b = yv + Math.round(1.772f * U);
-                int o = (dy * dw + dx) * 3;
-                out[o] = (byte) (r < 0 ? 0 : (r > 255 ? 255 : r));
-                out[o + 1] = (byte) (g < 0 ? 0 : (g > 255 ? 255 : g));
-                out[o + 2] = (byte) (b < 0 ? 0 : (b > 255 ? 255 : b));
-            }
-        }
-        size[0] = dw; size[1] = dh;
-        return out;
-    }
-
-    private static byte[] copyPlane(ByteBuffer b, byte[] into) {
-        ByteBuffer d = b.duplicate();
-        d.position(0);
-        int n = d.remaining();
-        if (into.length < n) into = new byte[n];
-        d.get(into, 0, n);
-        return into;
-    }
-
-    /** Under riderLock. */
+    /** Under riderLock: frame f will be described (in the spare time after the lap). */
     private void queueRiderWork(RiderFrame f) {
-        riderWork.add(f);
-        while (riderWork.size() > RIDER_MAX_WORK) { riderWork.pollFirst(); riderDropped++; }
-        if (!riderWorking) {
-            riderWorking = true;
-            riderExecutor.execute(this::drainRiderWork);
+        riderQueued++;
+        work.add(new QuietWork.Job(() -> describe(f), () -> { synchronized (riderLock) { riderQueued--; rawGive(f); } },
+            false, false, Double.POSITIVE_INFINITY));
+    }
+
+    /** Under riderLock: an empty-track frame for the colour background (set: at Start; else learnt in a little). */
+    private QuietWork.Job backgroundJob(RiderFrame f, boolean set) {
+        // A newer learning frame right behind replaces an unrun one: the latest empty track is what counts.
+        return new QuietWork.Job(() -> background(f, set), () -> { synchronized (riderLock) { rawGive(f); } },
+            false, !set, Double.POSITIVE_INFINITY);
+    }
+
+    /** Worker: f as the half-size RGB picture (size gets [w, h]); valid until the next call. */
+    private byte[] rgbOf(RiderFrame f, int[] size) {
+        if (f.raw == null) { size[0] = f.w; size[1] = f.h; return f.rgb; }
+        long t0 = SystemClock.elapsedRealtime();
+        workRgb = f.raw.rgbHalf(size, workRgb);
+        synchronized (riderLock) { riderRgbMs += SystemClock.elapsedRealtime() - t0; }
+        return workRgb;
+    }
+
+    /** Worker: describes one kept frame. */
+    private void describe(RiderFrame f) {
+        try {
+            RiderEngine e = riderEngine;
+            if (e == null) return;
+            int[] size = new int[2];
+            byte[] rgb = rgbOf(f, size);
+            long t0 = SystemClock.elapsedRealtime();
+            String r = e.process(rgb, size[0], size[1], f.t);
+            synchronized (riderLock) {
+                if (r != null) riderResults.add(r);
+                riderDone++;
+                riderMs += SystemClock.elapsedRealtime() - t0;
+                while (riderResults.size() > 400) riderResults.remove(0);
+            }
+        } catch (Throwable err) {
+            riderError = "process: " + err;
+        } finally {
+            synchronized (riderLock) { riderQueued--; rawGive(f); }
         }
     }
 
-    /** Worker thread: describes the queued frames one by one. */
-    private void drainRiderWork() {
-        while (true) {
-            RiderFrame f;
-            synchronized (riderLock) {
-                f = riderWork.pollFirst();
-                if (f == null) { riderWorking = false; return; }
-            }
+    /** Worker: an empty-track frame into the colour background. */
+    private void background(RiderFrame f, boolean set) {
+        try {
             RiderEngine e = riderEngine;
-            if (e == null) continue;
-            long t0 = SystemClock.elapsedRealtime();
-            try {
-                String r = e.process(f.rgb, f.w, f.h, f.t);
-                synchronized (riderLock) {
-                    if (r != null) riderResults.add(r);
-                    riderDone++;
-                    riderMs += SystemClock.elapsedRealtime() - t0;
-                    while (riderResults.size() > 400) riderResults.remove(0);
-                }
-            } catch (Throwable err) {
-                riderError = "process: " + err;
-            }
+            if (e == null) return;
+            int[] size = new int[2];
+            byte[] rgb = rgbOf(f, size);
+            if (set) e.setBackground(rgb, size[0], size[1]);
+            else e.learnBackground(rgb, size[0], size[1], 0.2f);
+        } catch (Throwable err) {
+            riderError = "background: " + err;
+        } finally {
+            synchronized (riderLock) { rawGive(f); }
         }
     }
 
@@ -1217,6 +1309,10 @@ public class TrackCameraPlugin extends Plugin {
                     o.put("epochOffsetMs", epochOffsetMs());
                     o.put("points", points.length / 2);
                 }
+                // The heavy work (outside the frame lock): when it may run, what waits.
+                o.put("work", work.mode());
+                o.put("workQueued", work.queuedPhotos() + work.queuedRiders());
+                o.put("workRunning", work.runningPhoto() || work.runningRider());
                 return o.toString();
             } catch (Exception e) {
                 return "{\"version\":" + VERSION + ",\"error\":\"" + e.getClass().getSimpleName() + "\"}";
@@ -1285,9 +1381,11 @@ public class TrackCameraPlugin extends Plugin {
             for (int i = 0; i < p.length; i++) p[i] = Float.parseFloat(parts[2 + i]);
             int fps;
             synchronized (lock) { fps = fpsRange != null ? fpsRange.getUpper() : fpsWanted; }
-            // About 4.5 s of frames: a picture is 3 s, asked for just after it ends.
+            // About 4.5 s of frames: a picture is 3 s, asked for just after it ends;
+            // its frames are then held (pinned) until it is stitched.
             FinishBand fb = new FinishBand(rows, cols, (int) Math.ceil(Math.max(30, fps) * 4.5));
             synchronized (lock) { bandPts = p; band = fb; bandVersion++; pointsVersion++; }
+            work.unflush(); // timing starts: the heavy work waits for the spare time again
             return n;
         }
 
@@ -1300,6 +1398,15 @@ public class TrackCameraPlugin extends Plugin {
         public String bandTake(int id) {
             synchronized (bandDone) { String r = bandDone.remove(id); return r == null ? "" : r; }
         }
+
+        /**
+         * When the heavy work (rider identification, stitched photo-finish) may run,
+         * from the page: until (ms, frame clock) above 0 = the spare time after a lap,
+         * detection starts again then; 0 = detection needs the phone; below 0 = not
+         * timing. See QuietWork.
+         */
+        @JavascriptInterface
+        public void spare(double until) { work.spare(until); }
 
         /** Shutter for the locked camera in ns (0 = as metered). 60 fps mode only. */
         @JavascriptInterface
@@ -1469,12 +1576,15 @@ public class TrackCameraPlugin extends Plugin {
                 float[] line = riderLine;
                 if (a != null && a.length() >= 4) line = new float[] { (float) a.getDouble(0), (float) a.getDouble(1), (float) a.getDouble(2), (float) a.getDouble(3) };
                 int every = Math.max(1, o.optInt("every", 2));
+                work.dropRiders(); // frames of an earlier session not described yet
                 synchronized (riderLock) {
                     riderLine = line; riderEvery = every; riderFrameNo = 0;
                     gateBg = null; riderBgWanted = true; busySince = -1; quietFrames = 0;
-                    riderRecent.clear(); riderWork.clear(); riderResults.clear(); riderKeepUntil = -1;
-                    riderBusyFrames = 0; riderDone = 0; riderDropped = 0; riderMs = 0;
+                    for (RiderFrame f : riderRecent) rawGive(f);
+                    riderRecent.clear(); riderResults.clear(); riderKeepUntil = -1;
+                    riderBusyFrames = 0; riderDone = 0; riderDropped = 0; riderMs = 0; riderRgbMs = 0;
                 }
+                work.unflush();
                 final float[] l = line;
                 riderExecutor.execute(() -> { loadRiderEngine(); RiderEngine e = riderEngine; if (e != null) e.setLine(l); });
                 ridersOn = true;
@@ -1485,19 +1595,36 @@ public class TrackCameraPlugin extends Plugin {
             }
         }
 
-        /** A lap crossing at sensor time t (ms): describe the riders from just before it to 8 s after. */
+        /**
+         * A lap crossing at sensor time t (ms): describe the riders from just before
+         * it to 8 s after (in the spare time after the lap).
+         */
         @JavascriptInterface
         public void ridersLap(double t) {
             synchronized (riderLock) {
-                for (RiderFrame f : riderRecent) if (f.t >= t - RIDER_BEFORE_MS) queueRiderWork(f);
+                for (RiderFrame f : riderRecent) {
+                    if (f.t >= t - RIDER_BEFORE_MS) queueRiderWork(f);
+                    else rawGive(f);
+                }
                 riderRecent.clear();
                 riderKeepUntil = Math.max(riderKeepUntil, t + RIDER_AFTER_MS);
             }
         }
 
-        /** Stops taking new frames; queued ones are still described. */
+        /** Stops taking new frames; queued ones are described now, whatever the line. */
         @JavascriptInterface
-        public void ridersStop() { ridersOn = false; }
+        public void ridersStop() {
+            ridersOn = false;
+            work.noGate();
+            work.flush();
+            synchronized (riderLock) {
+                for (RiderFrame f : riderRecent) rawGive(f);
+                riderRecent.clear();
+                // Free copies are let go; the ones still queued go when described.
+                for (YuvFrame y : rawFree) { rawBytes = Math.max(0, rawBytes - y.bytes()); rawMade = Math.max(0, rawMade - 1); }
+                rawFree.clear();
+            }
+        }
 
         /** Descriptions since the last call, as a JSON array (see RiderEngine.process). */
         @JavascriptInterface
@@ -1520,11 +1647,15 @@ public class TrackCameraPlugin extends Plugin {
                     o.put("ready", riderEngine != null);
                     o.put("error", riderError == null ? JSONObject.NULL : riderError);
                     o.put("busyFrames", riderBusyFrames);
-                    o.put("queued", riderWork.size());
-                    o.put("working", riderWorking);
+                    o.put("queued", Math.max(0, riderQueued));
+                    o.put("working", work.runningRider());
                     o.put("done", riderDone);
-                    o.put("dropped", riderDropped);
+                    o.put("dropped", riderDropped);          // not kept: the memory for kept frames was used up
                     o.put("msPerFrame", riderDone > 0 ? riderMs / riderDone : 0);
+                    o.put("rgbMsPerFrame", riderDone > 0 ? riderRgbMs / riderDone : 0);
+                    o.put("kept", rawMade);                  // frame copies made (in use or free)
+                    o.put("keptMB", Math.round(rawBytes / 1048576.0));
+                    o.put("work", work.mode());              // when the heavy work may run (QuietWork)
                     o.put("keepUntil", riderKeepUntil);
                 }
                 return o.toString();

@@ -1,6 +1,6 @@
 import {
   DEFAULT_LINE, DEFAULT_TUNING, buildSampler, readSamplesRGBA, LineDetector, LapCounter, formatLap,
-  inRestWindow, RESUME_EARLY_MS, autoIgnoreMs,
+  restEnd, RESUME_EARLY_MS, autoIgnoreMs,
 } from './detector.js';
 import { SecondTeam, leadCrossings, secondLaps, SECOND } from './secondTeam.js';
 import { Announcer } from './speech.js';
@@ -126,6 +126,7 @@ let strip = null, stripCol = null, stripBuf = null;
 let band = null;
 const finishes = new Map();  // crossing number (0 = start, n = lap n) -> { blob, ... }
 let finishPending = [];      // crossings still collecting the frames after them
+const finishBuilding = new Set(); // crossings whose picture is being made (the app's waits for the spare time)
 let timeSource = null;
 let wakeLock = null;
 let fpsFrames = 0, fpsSince = performance.now();
@@ -1527,6 +1528,7 @@ function frameTime(now, meta) {
 let nativeSecond = 0;
 function onNativeTick(now) {
   if (!ncam) return;
+  if (!detector) ncam.spare(-1); // not timing: the app's heavy work may run any time
   const frames = ncam.pull();
   if (now - nativeSecond > 1000) {
     nativeSecond = now;
@@ -1543,6 +1545,8 @@ function onNativeTick(now) {
       recorder.log('second', {
         fps: i.fps || 0, dropped: i.dropped || 0, detFrames: sec.frames, track: +sec.track.toFixed(3), apron: +sec.apron.toFixed(3),
         learning: !!detector?.learning, ...(resting ? { resting: true } : {}),
+        // The app's heavy work: when it may run, jobs waiting, one running.
+        ...(i.work ? { work: i.work, workQueued: i.workQueued || 0, ...(i.workRunning ? { working: true } : {}) } : {}),
       });
       sec = { frames: 0, track: 0, apron: 0 };
       showRecInfo();
@@ -1599,7 +1603,9 @@ function readNative(data) {
 
 /** Detection for one frame at time t; read() fills `samples` (and `stripCol`). */
 function detectFrame(t, read) {
-  if (shouldRest(t)) {
+  const spare = spareUntil(t);
+  ncam?.spare(spare);
+  if (shouldRest(spare)) {
     // Inside the ignore window nothing can count, so skip the pixel reading
     // and detection (the heavy part) to keep the phone cooler. The camera
     // and any recording keep running.
@@ -1668,14 +1674,22 @@ function updateIgnore() {
   board.nap(Math.floor(ms / 1000)); // whole seconds, rounded down: the radio wakes a little early
 }
 
-// "Rest between laps": skip detection inside the ignore window (see
-// inRestWindow). Worked out from the lap clock on every frame, so Undo, Clear
-// and a changed ignore time take effect at once.
-function shouldRest(t) {
-  if (settings.restBetweenLaps === false) return false;
-  if (state !== 'timing' || detector.learning) return false;
-  if (secondWaiting(t)) return false;
-  return inRestWindow(counter, t);
+// The spare time after a lap: inside the ignore window (see inRestWindow),
+// where nothing can count, once the second team (if timed) has been seen.
+// Returns when it ends (detection starts again; frame clock); 0 while riders
+// may cross; -1 when not timing. Worked out from the lap clock on every
+// frame, so Undo, Clear and a changed ignore time take effect at once.
+// "Rest between laps" skips detection in it; the app's heavy work (rider
+// identification, the stitched photo-finish) waits for it either way
+// (ncam.spare), so it never slows the camera while riders cross.
+function spareUntil(t) {
+  if (!isActive() || !detector) return -1;
+  if (state !== 'timing' || detector.learning || secondWaiting(t)) return 0;
+  return restEnd(counter, t);
+}
+/** "Rest between laps": skip detection in the spare time (until: spareUntil). */
+function shouldRest(until) {
+  return settings.restBetweenLaps !== false && until > 0;
 }
 
 // Reading pixels out of the video is the slow part of each frame. The GPU path
@@ -1781,7 +1795,7 @@ function startTiming() {
   counter.reset();
   team2.reset();
   boardShowLast();
-  finishes.clear();
+  finishes.clear(); finishBuilding.clear();
   finishSession();
   const def = rideWorkout();
   wk = null;
@@ -1961,9 +1975,10 @@ function renderSecond() {
 // ---------- photo-finish ----------
 // Each counted crossing gets a line-scan picture from 1 s before to 2 s after
 // it (js/photofinish.js). It is built once the frames after the crossing are
-// in, kept as a JPEG with the timing session (IndexedDB 'finishes', so
-// Settings > Sessions > Review can show it later) and with a recording. It is
-// only shown: lap times never change from it.
+// in (the app's stitched one waits for the spare time after the lap: the app
+// holds its frames meanwhile), kept as a JPEG with the timing session
+// (IndexedDB 'finishes', so Settings > Sessions > Review can show it later)
+// and with a recording. It is only shown: lap times never change from it.
 function takeFinishes(t, force = false) {
   if (!finishPending.length || !stripBuf) return;
   const ready = finishPending.filter((p) => force || t >= p.at + PF.afterMs);
@@ -1987,6 +2002,7 @@ function buildFinish(p) {
       frames: pic.frames.map((f) => f + pic.t0 - p.at), rowInner: strip?.rowInner ?? 0,
     } : null), 'image/jpeg', 0.9);
   }) : Promise.resolve(null);
+  finishBuilding.add(p);
   const stitched = bandNow ? ncam.bandPicture(p.at - PF.beforeMs, p.at + PF.afterMs).then((r) => {
     if (!r?.ok) { recorder?.log('finish', { detail: `lap ${p.key}: no stitched picture (${r?.why || '?'}), one column per frame instead` }); return null; }
     return {
@@ -1996,8 +2012,9 @@ function buildFinish(p) {
     };
   }) : Promise.resolve(null);
   Promise.all([old, stitched]).then(([o, st]) => {
+    finishBuilding.delete(p);
     const pick = st || o;
-    if (!pick) return;
+    if (!pick) { if (els.finish.open && finishSrc === liveFinishes && finishKey === p.key) openFinish(p.key); return; }
     // Undo/Clear may have removed this crossing while the picture was made.
     const lapNow = p.key === 0 ? counter.startTime === p.at : counter.laps.some((l) => l.lap === p.key && l.at === p.at);
     if (!lapNow) return;
@@ -2008,7 +2025,7 @@ function buildFinish(p) {
     rec?.addFinish(p.key === 0 ? 'start' : `lap${String(p.key).padStart(3, '0')}`, f.blob);
     renderLaps();
     if (els.finish.open && finishSrc === liveFinishes && finishKey === p.key) openFinish(p.key);
-  });
+  }).finally(() => finishBuilding.delete(p));
 }
 /** The app keeps a band across the line of every frame for the stitched photo-finish. */
 function setupBand() {
@@ -2064,8 +2081,9 @@ async function openFinish(key, src = liveFinishes) {
   $('pfTools').hidden = !f;
   if (!els.finish.open) els.finish.showModal();
   if (!f) {
-    const waiting = !src.saved && finishPending.some((p) => p.key === key);
-    $('pfEmpty').textContent = waiting ? 'Building the picture… it is ready 2 s after the crossing.'
+    const waiting = !src.saved && [...finishPending, ...finishBuilding].some((p) => p.key === key);
+    $('pfEmpty').textContent = waiting ? (band && ncam ? 'Building the picture… it is ready a few seconds after the riders have passed.'
+      : 'Building the picture… it is ready 2 s after the crossing.')
       : src.saved ? 'No photo-finish was saved for this crossing. Sessions timed before this version kept none.'
         : 'No photo-finish for this crossing. Pictures are kept from the moment timing started.';
     $('pfRead').textContent = '';
@@ -2753,7 +2771,7 @@ els.clearBtn.addEventListener('click', () => {
   counter.reset();
   team2.reset();
   boardShowLast();
-  finishes.clear(); finishPending = [];
+  finishes.clear(); finishPending = []; finishBuilding.clear();
   // Laps timed so far stay in Settings > Sessions; timing carries on as a new session.
   if (session) { finishSession(); session = newSession({ plan, settings: sessionSettings() }); }
   announcedBlock = 0;
@@ -2837,6 +2855,7 @@ function fillCamera(i = ncam?.info()) {
     rate += ` · since Start: lowest ${low}, ${Math.max(0, (i.dropped || 0) - camStats.dropped0)} frames dropped`;
   }
   if (!i.manualSensor && i.mode !== 'slowmo') rate += ' · this camera has no manual exposure';
+  if (i.workQueued) rate += ` · rider and photo-finish work waits for a quiet line (${i.workQueued} to do)`;
   setText(els.camRate, rate);
   setText(els.camExposure, exposureText(i));
 }

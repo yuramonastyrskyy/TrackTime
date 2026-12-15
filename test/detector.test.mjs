@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { LapCounter, formatLap, buildSampler, LineDetector, DEFAULT_TUNING, inRestWindow } from '../js/detector.js';
+import { LapCounter, formatLap, buildSampler, LineDetector, DEFAULT_TUNING, inRestWindow, restEnd, RESUME_EARLY_MS } from '../js/detector.js';
 import { runClip } from './run-clip.mjs';
 
 test('first crossing starts, then laps, with the following team ignored', () => {
@@ -156,6 +156,22 @@ test('resting between laps: skipped frames give the same laps, no false relearn'
     assert.deepEqual(laps.laps.map((l) => Math.round(l.ms / 100)), [170, 170, 170], `rest=${rest}`);
     if (rest) assert.ok(skipped > 0.6 * (60000 / step), `skipped ${skipped}`);
   }
+});
+
+test('restEnd: when the rest window after a lap ends, 0 outside it', () => {
+  const laps = new LapCounter(14000);
+  assert.equal(restEnd(laps, 1000), 0); // nothing counted yet
+  laps.crossing(10000);                  // the start
+  const end = 10000 + 14000 - RESUME_EARLY_MS;
+  assert.equal(restEnd(laps, 9999), 0);
+  assert.equal(restEnd(laps, 10000), end);
+  assert.equal(restEnd(laps, end - 1), end);
+  assert.equal(restEnd(laps, end), 0);   // detection is back
+  for (const t of [9999, 10000, 15000, end - 1, end, 30000]) assert.equal(restEnd(laps, t) > 0, inRestWindow(laps, t), `t=${t}`);
+  laps.crossing(27000);                  // a lap: the window moves on
+  assert.equal(restEnd(laps, 27500), 27000 + 14000 - RESUME_EARLY_MS);
+  laps.ignoreMs = 9000;                  // auto ignore time changed: at once
+  assert.equal(restEnd(laps, 27500), 27000 + 9000 - RESUME_EARLY_MS);
 });
 
 test('subFrame places the crossing between frames (app, 60 fps)', () => {

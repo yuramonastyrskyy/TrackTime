@@ -1,5 +1,6 @@
 package io.github.yuramonastyrskyy.tracktime;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 
@@ -22,17 +23,22 @@ import java.util.Arrays;
  * Background that does not move is drawn as the usual line-scan streaks (the
  * line's own empty colour), so it does not repeat band by band.
  *
- * Threads: put() from the camera thread, stitch() from a worker. The ring is a
- * few seconds longer than a picture, so the frames a stitch reads are not
- * overwritten while it runs (checked by sequence numbers anyway).
+ * Threads: slot() + commit() from the camera thread, pin() when a picture is
+ * asked for, stitch() later from a worker (TrackCameraPlugin waits until the
+ * riders have passed: QuietWork). A pin holds the picture's frames: the ring
+ * moves on into other arrays (given back by earlier pins where it can), so the
+ * stitch can wait as long as it needs and reads exactly the frames pinned.
  */
 final class FinishBand {
     final int rows, cols, frameBytes;
     private final byte[][] slots;
     private final double[] times;  // ms
     private final long[] seqs;
+    private final int[] pinned;    // pins holding slots[i]'s array
     private long seq = 0;          // frames put so far
     private final int cap;
+    private final ArrayList<Pin> pins = new ArrayList<>();
+    private final ArrayDeque<byte[]> spare = new ArrayDeque<>(); // arrays pins gave back, for the ring
 
     FinishBand(int rows, int cols, int capacity) {
         this.rows = rows;
@@ -42,12 +48,18 @@ final class FinishBand {
         slots = new byte[cap][];
         times = new double[cap];
         seqs = new long[cap];
+        pinned = new int[cap];
     }
 
     /** The array to fill with the next frame's band (RGB, row-major); call commit() after. */
-    byte[] slot() {
+    synchronized byte[] slot() {
         int i = (int) (seq % cap);
-        if (slots[i] == null) slots[i] = new byte[frameBytes];
+        if (slots[i] == null || pinned[i] > 0) {
+            // A pin holds this array: the ring takes another one.
+            pinned[i] = 0;
+            byte[] b = spare.pollFirst();
+            slots[i] = b != null ? b : new byte[frameBytes];
+        }
         return slots[i];
     }
 
@@ -76,40 +88,84 @@ final class FinishBand {
     int maxWidth = 8000;
     int maxPairs = 48;
 
+    /** The frames of one picture, held until unpin(). */
+    static final class Pin {
+        final double from, to;
+        final double[] t;   // frame times, oldest first
+        final byte[][] f;   // their bands
+        final long[] seq;
+        final int[] slot;
+        Pin(double from, double to, int n) {
+            this.from = from; this.to = to;
+            t = new double[n]; f = new byte[n][]; seq = new long[n]; slot = new int[n];
+        }
+    }
+
     /**
-     * The picture for [from, to] (ms, frame clock), or null with why[0] set
-     * (no frames, riders' speed not found, frames overwritten).
+     * Holds the frames of [from, to] (ms, frame clock), and gapMs either side,
+     * until unpin(): the camera can go on for as long as the stitch waits.
      */
-    Picture stitch(double from, double to, String[] why) {
+    synchronized Pin pin(double from, double to) {
         // Frames in the window (plus one either side), oldest first.
         ArrayList<Integer> idx = new ArrayList<>();
-        synchronized (this) {
-            long first = Math.max(0, seq - cap + 2); // leave a slot for the writer
-            for (long s = first; s < seq; s++) {
-                int i = (int) (s % cap);
-                double t = times[i];
-                if (t >= from - gapMs && t <= to + gapMs) idx.add(i);
-            }
+        long first = Math.max(0, seq - cap + 2); // leave a slot for the writer
+        for (long s = first; s < seq; s++) {
+            int i = (int) (s % cap);
+            double t = times[i];
+            if (t >= from - gapMs && t <= to + gapMs) idx.add(i);
         }
-        if (idx.size() < 4) { why[0] = "too few frames"; return null; }
         int n = idx.size();
-        double[] t = new double[n];
-        byte[][] f = new byte[n][];
-        long[] took = new long[n];
-        synchronized (this) {
-            for (int k = 0; k < n; k++) { t[k] = times[idx.get(k)]; f[k] = slots[idx.get(k)]; took[k] = seqs[idx.get(k)]; }
+        Pin p = new Pin(from, to, n);
+        for (int k = 0; k < n; k++) {
+            int i = idx.get(k);
+            p.t[k] = times[i]; p.f[k] = slots[i]; p.seq[k] = seqs[i]; p.slot[k] = i;
+            pinned[i]++;
         }
-
-        double v = speed(t, f, why);
-        if (Double.isNaN(v)) return null;
-        byte[] bg = background(f);
-        Picture p = draw(from, to, t, f, bg, v);
-        // Frames overwritten while drawing? (Only if the stitch took seconds.)
-        synchronized (this) {
-            // The writer fills slot seq % cap before commit, so a slot is safe while seq <= its seq + cap - 1.
-            if (seq >= took[0] + cap - 1) { why[0] = "frames overwritten"; return null; }
-        }
+        pins.add(p);
         return p;
+    }
+
+    /** Lets the frames go: arrays the ring has moved on from are kept for it to reuse. */
+    synchronized void unpin(Pin p) {
+        if (!pins.remove(p)) return;
+        for (int k = 0; k < p.f.length; k++) {
+            int i = p.slot[k];
+            if (slots[i] == p.f[k] && seqs[i] == p.seq[k]) {
+                if (pinned[i] > 0) pinned[i]--;
+                continue; // still in the ring
+            }
+            if (spare.size() < cap && !heldByPin(p.f[k])) spare.add(p.f[k]);
+        }
+    }
+
+    private boolean heldByPin(byte[] a) {
+        for (Pin q : pins) for (byte[] b : q.f) if (b == a) return true;
+        return false;
+    }
+
+    /** Pictures asked for and not yet let go (for checks). */
+    synchronized int pinCount() { return pins.size(); }
+
+    /**
+     * The picture for [from, to] (ms, frame clock), at once, or null with why[0]
+     * set (too few frames, riders' speed not found).
+     */
+    Picture stitch(double from, double to, String[] why) {
+        Pin p = pin(from, to);
+        try {
+            return stitch(p, why);
+        } finally {
+            unpin(p);
+        }
+    }
+
+    /** The picture of pinned frames, or null with why[0] set. Call unpin(p) after. */
+    Picture stitch(Pin p, String[] why) {
+        if (p.t.length < 4) { why[0] = "too few frames"; return null; }
+        double v = speed(p.t, p.f, why);
+        if (Double.isNaN(v)) return null;
+        byte[] bg = background(p.f);
+        return draw(p.from, p.to, p.t, p.f, bg, v);
     }
 
     private static int luma(byte[] b, int p) {

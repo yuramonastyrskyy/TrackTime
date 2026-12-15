@@ -70,7 +70,8 @@ jobs:
           TT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          # Plain-Java unit tests too (frame copies, the quiet-time worker, photo-finish pins): no APK if they fail.
+          ./gradlew --no-daemon assembleRelease testReleaseUnitTest
           name=TrackTime.apk
           [ "${{ github.event_name }}" = pull_request ] && name=TrackTime-preview.apk
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/$name"

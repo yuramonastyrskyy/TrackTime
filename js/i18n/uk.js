@@ -384,6 +384,7 @@ export default {
   'Starting the video…': 'Вмикаю відео…',
   // Photo-finish viewer
   'Building the picture… it is ready 2 s after the crossing.': 'Складаю картинку… вона буде готова за 2 с після перетину.',
+  'Building the picture… it is ready a few seconds after the riders have passed.': 'Складаю картинку… вона буде готова за кілька секунд після того, як проїдуть гонщики.',
   'No photo-finish was saved for this crossing. Sessions timed before this version kept none.': 'Для цього перетину фотофініш не збережено. Заїзди до цієї версії їх не зберігали.',
   'No photo-finish for this crossing. Pictures are kept from the moment timing started.': 'Для цього перетину фотофінішу немає. Картинки зберігаються з моменту старту замірів.',
   'No photo-finish was saved for this crossing.': 'Для цього перетину фотофініш не збережено.',
