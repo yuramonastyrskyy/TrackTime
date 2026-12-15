@@ -229,6 +229,46 @@ final class FinishBand {
         return bg;
     }
 
+    /** Gap (columns) a rider's mask may have and still be closed: the painted line's width, about. */
+    int closeCols = 6;
+    /** Wider than camera-noise specks over the empty line, narrower than a spoke's smear. */
+    int speckCols = 1;
+
+    /**
+     * Fills thin gaps in the rider mask along time (max then min over 2 * closeCols + 1
+     * columns, per row): where the rider matched the paint in both frames, a thin
+     * stripe of the empty line was cut through them at every frame (a comb).
+     */
+    private void closeGaps(float[] m, int w, int h) {
+        if (closeCols <= 0) return;
+        float[] row = new float[w], tmp = new float[w];
+        for (int r = 0; r < h; r++) {
+            System.arraycopy(m, r * w, row, 0, w);
+            // First drop specks (camera noise over the empty line) narrower than speckCols,
+            // or the closing below would join them into dashes; then close the gaps.
+            filter(row, tmp, speckCols, false);
+            filter(tmp, row, speckCols, true);
+            filter(row, tmp, closeCols, true);
+            filter(tmp, row, closeCols, false);
+            for (int x = 0; x < w; x++) if (m[r * w + x] >= 0) m[r * w + x] = row[x];
+        }
+    }
+
+    /** Running max (or min) over 2k+1 columns, skipping no-frame (-1) columns. */
+    private static void filter(float[] in, float[] out, int k, boolean max) {
+        int w = in.length;
+        for (int x = 0; x < w; x++) {
+            if (in[x] < 0) { out[x] = in[x]; continue; }
+            float v = in[x];
+            for (int d = Math.max(0, x - k); d <= Math.min(w - 1, x + k); d++) {
+                float q = in[d];
+                if (q < 0) continue;
+                if (max ? q > v : q < v) v = q;
+            }
+            out[x] = v;
+        }
+    }
+
     private static void sample(byte[] b, int p0, int p1, double w0, double w1, double[] o) {
         o[0] = (b[p0] & 255) * w0 + (b[p1] & 255) * w1;
         o[1] = (b[p0 + 1] & 255) * w0 + (b[p1 + 1] & 255) * w1;
@@ -244,6 +284,9 @@ final class FinishBand {
         Picture p = new Picture();
         p.width = width; p.height = R; p.t0 = from; p.stepMs = stepMs; p.speed = v;
         byte[] out = new byte[width * R * 3];
+        // How sure each pixel is the rider (0 = the empty line), filled first and
+        // tidied before the colours are put together; -1 = no frames there.
+        float[] fg = new float[width * R];
         int kc = (int) Math.round(c);
         double[] sa = new double[3], sb = new double[3], ga = new double[3], gb = new double[3];
         int a = 0;
@@ -273,6 +316,7 @@ final class FinishBand {
                     for (int r = 0; r < R; r++) {
                         int o = (r * width + x) * 3, g = (r >> 3) & 1;
                         out[o] = (byte) (g == 1 ? 34 : 28); out[o + 1] = (byte) (g == 1 ? 40 : 34); out[o + 2] = (byte) (g == 1 ? 48 : 42);
+                        fg[r * width + x] = -1;
                     }
                     continue;
                 }
@@ -289,21 +333,38 @@ final class FinishBand {
                 int row = r * K, pc = (row + kc) * 3;
                 sample(fa, (row + a0) * 3, (row + a1) * 3, aw0, aw1, sa);
                 sample(bg, (row + a0) * 3, (row + a1) * 3, aw0, aw1, ga);
-                if (wb > 0) {
+                if (okB || wb > 0) {
                     sample(fb, (row + b0) * 3, (row + b1) * 3, bw0, bw1, sb);
                     sample(bg, (row + b0) * 3, (row + b1) * 3, bw0, bw1, gb);
                 } else { sb[0] = sb[1] = sb[2] = 0; gb[0] = gb[1] = gb[2] = 0; }
                 double cr = sa[0] * wa + sb[0] * wb, cg = sa[1] * wa + sb[1] * wb, cb = sa[2] * wa + sb[2] * wb;
-                // The empty band at the same places (interpolated like the samples, so its sharp edges cancel out).
-                double br = ga[0] * wa + gb[0] * wb, bgg = ga[1] * wa + gb[1] * wb, bb = ga[2] * wa + gb[2] * wb;
-                double lr = bg[pc] & 255, lg = bg[pc + 1] & 255, lb = bg[pc + 2] & 255; // the line's empty colour
-                double diff = Math.abs(cr - br) + Math.abs(cg - bgg) + Math.abs(cb - bb);
-                double al = Math.max(0, Math.min(1, (diff - 36) / 36.0));
-                cr = cr * al + lr * (1 - al);
-                cg = cg * al + lg * (1 - al);
-                cb = cb * al + lb * (1 - al);
+                // Rider or empty line? Each frame's sample against the empty band at the
+                // same place (interpolated like the sample, so its sharp edges cancel
+                // out), and the larger difference counts: a rider whose colour happens
+                // to match the paint under one sample (black shorts over the black
+                // line, a white jersey over the white stripe) still differs in the other
+                // frame, where the same spot of the rider sits a frame's move away.
+                double da = okA ? Math.abs(sa[0] - ga[0]) + Math.abs(sa[1] - ga[1]) + Math.abs(sa[2] - ga[2]) : 0;
+                double db = okB ? Math.abs(sb[0] - gb[0]) + Math.abs(sb[1] - gb[1]) + Math.abs(sb[2] - gb[2]) : 0;
+                if (!okA && !okB) da = wa > 0 ? Math.abs(sa[0] - ga[0]) + Math.abs(sa[1] - ga[1]) + Math.abs(sa[2] - ga[2]) : Math.abs(sb[0] - gb[0]) + Math.abs(sb[1] - gb[1]) + Math.abs(sb[2] - gb[2]);
+                double diff = Math.max(da, db);
+                fg[r * width + x] = (float) Math.max(0, Math.min(1, (diff - 36) / 36.0));
                 int o = (r * width + x) * 3;
                 out[o] = (byte) Math.round(Math.min(255, cr)); out[o + 1] = (byte) Math.round(Math.min(255, cg)); out[o + 2] = (byte) Math.round(Math.min(255, cb));
+            }
+        }
+        closeGaps(fg, width, R);
+        // Put together: rider where sure, the line's empty colour (the line-scan streaks) elsewhere.
+        for (int r = 0; r < R; r++) {
+            int pc = (r * K + kc) * 3;
+            double lr = bg[pc] & 255, lg = bg[pc + 1] & 255, lb = bg[pc + 2] & 255;
+            for (int x = 0; x < width; x++) {
+                float al = fg[r * width + x];
+                if (al < 0) continue;
+                int o = (r * width + x) * 3;
+                out[o] = (byte) Math.round((out[o] & 255) * al + lr * (1 - al));
+                out[o + 1] = (byte) Math.round((out[o + 1] & 255) * al + lg * (1 - al));
+                out[o + 2] = (byte) Math.round((out[o + 2] & 255) * al + lb * (1 - al));
             }
         }
         // Short exposures make a dark picture: stretch so the bright end sits near white.
