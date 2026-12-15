@@ -10,7 +10,9 @@ import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF, buildBandLine
 import { PhotoFinishViewer } from './finishView.js';
 import { SessionRecorder, NativeSessionRecorder, store, formatBytes } from './recorder.js';
 import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
-import { LapBoard, boardSupported } from './board.js';
+import { LapBoard, boardSupported, nativeCanUpdate } from './board.js';
+import { updateOffer, looksLikeFirmware } from './boardFw.js';
+import { initDevices } from './devicesView.js';
 import { planFromHash, planToHash, planProgress, boardParts, bandTag, summarize } from './plan.js';
 import {
   newSession, sessionStart, sessionLap, sessionUndo, sessionEdit,
@@ -199,7 +201,27 @@ function renderLink(s) {
   els.linkStatusText.textContent = text;
 }
 // ---------- LED time board (Bluetooth) ----------
-const board = new LapBoard({ onState: renderBoard });
+let devices = null; // the main page's board + speaker strips (js/devicesView.js), set up below
+const board = new LapBoard({ onState: renderBoard, onSent: boardSent });
+// How long the latest lap time took to get to the board: the detector's wait
+// (the team check, from the crossing frame to the frame that confirmed it)
+// and the Bluetooth round trip of its write. Shown under Time board and kept
+// in a recording's log, to see where the delay riders notice comes from.
+let boardLap = null;        // { lap, text, detectMs, linkMs }
+let boardSlowLink = 0;      // slowest round trip of a lap time since connecting
+function boardSent({ text, ms }) {
+  if (!boardLap || boardLap.linkMs !== null || text !== boardLap.text) return;
+  boardLap.linkMs = ms;
+  boardSlowLink = Math.max(boardSlowLink, ms);
+  recorder?.log('board', { lap: boardLap.lap, detectMs: boardLap.detectMs, linkMs: ms });
+  board.emit();
+}
+function boardDelayText() {
+  if (!boardLap) return '';
+  const s = (ms) => `${(ms / 1000).toFixed(2)} s`;
+  return ` Lap ${boardLap.lap}: team check ${s(boardLap.detectMs)}, Bluetooth ${boardLap.linkMs === null ? '…' : s(boardLap.linkMs)}`
+    + (boardSlowLink > boardLap.linkMs ? ` (slowest ${s(boardSlowLink)})` : '') + '.';
+}
 // Message: colour|time|line, e.g. "g|23.8|b". With a Pacemaker plan the time
 // takes the lap's band colour (else 'a', amber) and a bar on the right shows
 // where the current block rides: red (below red / corridor), purple (middle, workouts only), blue, yellow (above blue).
@@ -229,11 +251,95 @@ function renderBoard(s) {
   els.boardStatus.hidden = s.state === 'off' && !s.detail;
   els.boardStatus.classList.toggle('ok', s.state === 'on');
   const name = s.name || 'board';
-  els.boardStatusText.textContent = s.state === 'on' ? `Connected to ${name}. Showing ${s.text}.`
+  if (s.state !== 'on') boardSlowLink = 0;
+  els.boardStatusText.textContent = s.state === 'on' ? `Connected to ${name}. Showing ${s.text}.${boardDelayText()}`
     : s.state === 'connecting' ? `Connecting to ${name}…`
     : s.state === 'lost' ? `Lost ${name}. ${s.detail || 'Reconnecting…'}`
     : s.detail || '';
+  renderFw();
+  devices?.render();
 }
+// Board software: compare the board's version with the one GitHub built from
+// main (board-fw/ on the site, .github/workflows/board.yml) and send it over
+// Bluetooth; or send a .bin picked on the phone.
+const fw = { text: $('boardFwText'), bar: $('boardFwBar'), btn: $('boardFwBtn'), file: $('boardFwFile'), pick: $('boardFwPick') };
+let fwLatest = null;      // { version, size } of the hosted build, once fetched
+let fwJob = null;         // { p: 0..1, cancel } while sending
+let fwMsg = '';           // last outcome, until the board reconnects
+let fwWasOn = false;
+async function fwFetchLatest() {
+  if (fwLatest) return;
+  try {
+    const r = await fetch('board-fw/firmware.json', { cache: 'no-store' });
+    if (r.ok) fwLatest = await r.json();
+  } catch { /* offline: try again at the next connect */ }
+  renderFw();
+}
+function renderFw() {
+  if (!fw.text) return;
+  const on = board.state === 'on';
+  if (on && !fwWasOn) { fwMsg = fwJob ? fwMsg : ''; fwFetchLatest(); }
+  fwWasOn = on;
+  const offer = updateOffer(board.info, fwLatest?.version ?? null);
+  const v = board.info?.fw;
+  const appTooOld = !!native && !nativeCanUpdate();
+  fw.text.textContent = fwJob ? `Sending to the board: ${Math.round(fwJob.p * 100)}%. Keep the phone close to it.`
+    : fwMsg ? fwMsg
+    : !on ? 'Connect the board to see its version.'
+    : offer === 'usb' ? 'This board needs one update by USB cable first: in Arduino IDE set Tools > Partition Scheme > "Minimal SPIFFS (1.9MB APP with OTA)" and upload time_board.ino. After that, updates come from here.'
+    : appTooOld ? `Version ${v}. Install the newest TrackTime app to update the board from it.`
+    : offer === 'update' ? `Version ${v} on the board. Version ${fwLatest.version} is ready.`
+    : offer === 'current' ? `Version ${v}, up to date.`
+    : `Version ${v} on the board. Couldn't check for a newer one.`;
+  fw.bar.hidden = !fwJob;
+  if (fwJob) fw.bar.value = fwJob.p;
+  const can = board.canUpdate() && !appTooOld;
+  fw.btn.hidden = !fwJob && !(can && offer === 'update');
+  fw.btn.textContent = fwJob ? 'Cancel' : `Update to version ${fwLatest?.version}`;
+  fw.file.hidden = !can || !!fwJob;
+  devices?.render();
+}
+async function fwSend(bytes, version) {
+  if (!looksLikeFirmware(bytes)) { fwMsg = "That file isn't time board firmware. Use the .bin from Arduino IDE (Sketch > Export Compiled Binary)."; renderFw(); return; }
+  fwMsg = '';
+  fwJob = { p: 0, cancel: false };
+  let shownPct = -1;
+  renderFw();
+  try {
+    await board.update(bytes, {
+      onProgress: (p) => { fwJob.p = p; const pct = Math.round(p * 100); if (pct !== shownPct) { shownPct = pct; renderFw(); } },
+      isCancelled: () => fwJob.cancel,
+    });
+    fwMsg = version ? `Sent. The board restarts with version ${version} and reconnects by itself.` : 'Sent. The board restarts and reconnects by itself.';
+  } catch (e) {
+    fwMsg = e?.message || String(e);
+  }
+  fwJob = null;
+  renderFw();
+}
+fw.btn?.addEventListener('click', () => { if (fwJob) fwJob.cancel = true; else fwStartLatest(); });
+/** Downloads the firmware built from main and sends it to the board. */
+async function fwStartLatest() {
+  if (fwJob || !fwLatest) return;
+  fwMsg = 'Downloading the new version…'; renderFw();
+  let bytes;
+  try {
+    const r = await fetch(`board-fw/time_board.bin?v=${fwLatest.version}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    bytes = new Uint8Array(await r.arrayBuffer());
+    if (fwLatest.size && bytes.length !== fwLatest.size) throw new Error('incomplete');
+  } catch (e) {
+    fwMsg = `Couldn't download the new version (${e.message}). Check the internet and try again.`; renderFw();
+    return;
+  }
+  fwSend(bytes, fwLatest.version);
+}
+fw.file?.addEventListener('click', () => fw.pick.click());
+fw.pick?.addEventListener('change', async () => {
+  const f = fw.pick.files?.[0];
+  fw.pick.value = '';
+  if (f) fwSend(new Uint8Array(await f.arrayBuffer()), null);
+});
 board.nap(settings.ignoreSec);
 if (boardSupported()) board.restore().then((ok) => { if (ok) board.brightness(settings.boardBrightness ?? 60); });
 /** Wall-clock time (epoch ms) of a frame time from the detector clock. */
@@ -399,7 +505,7 @@ function lapBands() {
 function startWorkout(def) {
   const source = workouts.source();
   wk = {
-    def, source, run: unrollWorkout(rideDef(def)), live: true, paused: false, muted: false, snap: null, stopping: false,
+    def, source, run: unrollWorkout(rideDef(def)), live: true, paused: false, muted: announcer.muted, snap: null, stopping: false,
     taps: [{ type: 'start', t: lastFrameT }], // before any crossing still to come
     voice: new VoiceQueue({ play: (parts) => announcer.playParts(parts), stop: () => announcer.stopParts(), clock: nowDet }),
   };
@@ -451,6 +557,7 @@ function wkSetPaused(on) {
   wkTap(wk.paused ? 'pause' : 'resume');
 }
 function wkSetMuted(on) {
+  announcer.muted = on; // one mute: the workout strip's and the main page's speaker button
   if (!wkLive()) return;
   wk.muted = on;
   if (wk.muted) wk.voice.clear();
@@ -698,7 +805,16 @@ function showTab(name, { quiet = false } = {}) {
   if (name === 'sessions') openSessions();
   if (name === 'riders') renderRidersBook();
 }
+/** Settings > one group, straight from the main page; its back arrow returns there. */
+function openSettingsGroup(sub) {
+  showSettingsPage();
+  if (!els.settings.open) return;
+  showSettingsGroup(sub);
+  settingsDirect = true;
+}
+let settingsDirect = false;
 function showSettingsPage() {
+  settingsDirect = false;
   if (appMode !== 'track' || isActive()) return;
   workouts.closeAll();
   tabPagesOff();
@@ -716,6 +832,7 @@ for (const id of ['sessBack', 'rbHubBack']) $(id).addEventListener('click', () =
 $('homeBack').addEventListener('click', () => (groupStep && appMode === 'track' ? showRideType() : showHub()));
 function recordTap() {
   if (isActive()) return;
+  if (announcer.muted) showToast('The voice is muted. Unmute it with the speaker button on the main page.', 'warn');
   showRideType();
 }
 tb.hubGo.addEventListener('click', recordTap);
@@ -1762,7 +1879,10 @@ function onCrossing(t) {
   if (r.type === 'start' || r.type === 'lap') {
     const at = frameEpoch(t);
     lapLink.sendCrossing(at, r.type === 'start' ? 0 : r.lap);
+    const shownBefore = board.last;
     boardShowLast();
+    // The same text as before is not sent again (nothing to time then).
+    if (r.type === 'lap') boardLap = board.last === shownBefore ? null : { lap: r.lap, text: board.last, detectMs: Math.round(lastFrameT - t), linkMs: null };
     if (session) {
       if (r.type === 'start') sessionStart(session, at); else sessionLap(session, r.lap, r.ms, at);
       persistSession();
@@ -2358,6 +2478,7 @@ function fillSettings() {
 }
 /** Settings: a sheet over the camera, or a page of its own from the hub (page: true). */
 function openSettings({ page = false, back = null } = {}) {
+  settingsDirect = false;
   fillSettings();
   settingsBackTo = back;
   showSettingsGroup(null);
@@ -2374,7 +2495,8 @@ function openSettings({ page = false, back = null } = {}) {
 let settingsBackTo = null; // the page's back arrow returns to 'ride' (Ride settings), 'camera' or 'hub' (TrackTime)
 els.settingsBtn.addEventListener('click', () => openSettings({ back: 'camera' }));
 $('settingsBack').addEventListener('click', () => {
-  if (els.settings.dataset.sub) { showSettingsGroup(null); return; }
+  if (els.settings.dataset.sub && !settingsDirect) { showSettingsGroup(null); return; }
+  settingsDirect = false;
   els.settings.close();
   if (settingsBackTo === 'ride') showRide();
   else if (settingsBackTo === 'hub') showHub();
@@ -2552,12 +2674,38 @@ applyContrast();
 const applyDev = () => document.body.classList.toggle('dev', !!settings.dev);
 $('devMode').addEventListener('change', (e) => { settings.dev = e.target.checked; save(); applyDev(); });
 applyDev();
-els.testVoiceBtn.addEventListener('click', async () => {
+els.testVoiceBtn.addEventListener('click', () => testVoice());
+async function testVoice() {
   await announcer.unlock();
   // A random lap between 14.0 and 25.9 s, so repeated taps play different digits.
   const ms = 14000 + Math.floor(Math.random() * 120) * 100;
   const text = formatLap(ms, voiceDecimals());
+  const muted = announcer.muted;
+  announcer.muted = false; // a test is heard even when muted (it is all queued at once)
   announcer.sayLap(text);
+  announcer._muted = muted;
+}
+// The main page's board and speaker strips.
+devices = initDevices({
+  board, announcer, settings, save, boardSupported,
+  fw: {
+    offer: () => (board.canUpdate() && !(native && !nativeCanUpdate()) ? updateOffer(board.info, fwLatest?.version ?? null) : 'none'),
+    latest: () => fwLatest?.version ?? null,
+    job: () => fwJob,
+    start: () => fwStartLatest(),
+  },
+  openGroup: (sub) => openSettingsGroup(sub),
+  setMuted: (on) => { if (wkLive()) wkSetMuted(on); else announcer.muted = on; },
+  testVoice,
+  connectBoard: () => { if (board.state === 'off') els.boardBtn.click(); },
+  setBrightness: (v, keep) => {
+    board.brightness(v);
+    if (!keep) return;
+    settings.boardBrightness = Math.min(255, Math.max(10, Math.round(v)));
+    els.boardBright.value = settings.boardBrightness;
+    save();
+  },
+  showToast, cameraOn,
 });
 // ---------- camera ⋯ menu: settings, lap times, markers, close ----------
 /** Leaves the after-ride sheet for Set up, so the rings can be dragged. */

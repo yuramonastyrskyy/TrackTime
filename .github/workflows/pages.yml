@@ -5,13 +5,16 @@
 #                recordings and offline cache, and shows a "PREVIEW" badge.
 # Needs Settings > Pages > Source = "GitHub Actions".
 # Runs on a push to main and after "Preview trigger" (any branch push or a PR
-# opening/closing). Running from main is what lets it deploy to github-pages.
+# opening/closing) or "Board firmware" (board.yml). Running from main is what
+# lets it deploy to github-pages.
+# board-fw/: the time board firmware from the board-fw release (built from
+# main); the preview gets board-fw-preview when that was built for its PR.
 name: Pages
 on:
   push:
     branches: [main]
   workflow_run:
-    workflows: [Preview trigger]
+    workflows: [Preview trigger, Board firmware]
     types: [completed]
   workflow_dispatch:
 permissions:
@@ -51,6 +54,21 @@ jobs:
         with:
           ref: ${{ steps.pr.outputs.branch }}
           path: pr
+      - name: Time board firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          get() { rm -rf "$2"; gh release download "$1" --repo "$GITHUB_REPOSITORY" --dir "$2" --pattern time_board.bin --pattern firmware.json; }
+          get board-fw live/board-fw || { echo "no board-fw release yet"; rm -rf live/board-fw; }
+          if [ -n "$PR" ] && [ -d pr ]; then
+            if get board-fw-preview "$RUNNER_TEMP/fwp" && [ "$(jq -r .pr "$RUNNER_TEMP/fwp/firmware.json")" = "$PR" ]; then
+              cp -r "$RUNNER_TEMP/fwp" pr/board-fw
+            elif [ -d live/board-fw ]; then
+              cp -r live/board-fw pr/board-fw
+            fi
+          fi
+          cat live/board-fw/firmware.json pr/board-fw/firmware.json 2>/dev/null || true
       - name: Build the site
         run: bash live/scripts/build-pages.sh live pr "${{ steps.pr.outputs.number }}" site
       - uses: actions/configure-pages@v5

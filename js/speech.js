@@ -124,13 +124,32 @@ export class Announcer {
     return out;
   }
 
+  /**
+   * Mute (main page, workout strip): nothing is said until unmuted. volume:
+   * 0..1 on top of the phone's own volume. onSpeaking(on): the voice started
+   * or stopped (the speaker picture's wave).
+   */
+  set muted(on) { this._muted = !!on; if (on) this.stopParts(); }
+  get muted() { return !!this._muted; }
+  set volume(v) { this._volume = Math.max(0, Math.min(1, Number(v))); if (this.out) this.out.gain.value = VOICE_BOOST * this._volume; }
+  get volume() { return this._volume ?? 1; }
+  speaking(secs) {
+    clearTimeout(this.speakTimer);
+    this.onSpeaking?.(true);
+    this.speakTimer = setTimeout(() => this.onSpeaking?.(false), Math.max(300, secs * 1000));
+  }
+
   speak(text, words, after = false) {
+    if (this.muted) return;
     if (this.usingPhoneVoice()) {
       try {
         if (!after) speechSynthesis.cancel(); // otherwise it queues by itself
         const u = new SpeechSynthesisUtterance(text);
         u.lang = this.lang;
         u.rate = 1.1;
+        u.volume = this.volume;
+        u.onstart = () => this.speaking(10);
+        u.onend = () => this.speaking(0);
         speechSynthesis.speak(u);
         return;
       } catch { /* fall back to clips */ }
@@ -140,7 +159,7 @@ export class Announcer {
 
   /** Plays clips back to back (after: once the ones playing end); returns how many seconds until they end. */
   playClips(words, after = false) {
-    if (!this.ctx) return 0;
+    if (!this.ctx || this.muted) return 0;
     let t = this.ctx.currentTime + 0.03;
     if (after && this.current?.length) t = Math.max(t, (this.clipsEnd ?? 0) + 0.15);
     else {
@@ -159,7 +178,9 @@ export class Announcer {
       t += buf.duration + 0.02;
     }
     this.clipsEnd = t;
-    return t - this.ctx.currentTime;
+    const secs = t - this.ctx.currentTime;
+    if (this.current.length) this.speaking(secs);
+    return secs;
   }
 
   /**
@@ -169,7 +190,7 @@ export class Announcer {
    */
   output() {
     if (this.out?.context === this.ctx) return this.out;
-    this.out = voiceChain(this.ctx);
+    this.out = voiceChain(this.ctx, VOICE_BOOST * this.volume);
     return this.out;
   }
 
@@ -220,11 +241,14 @@ export class Announcer {
       timer = setTimeout(done, 10000);
       try {
         const allClips = parts.every((p) => p.key && this.buffers.has(p.key));
+        if (this.muted) { done(); return; }
         if (!allClips && this.hasUkrainianVoice()) {
           const u = new SpeechSynthesisUtterance(parts.map((p) => p.text).join(' '));
           u.lang = 'uk-UA';
           u.rate = 1.1;
-          u.onend = done;
+          u.volume = this.volume;
+          u.onstart = () => this.speaking(10);
+          u.onend = () => { this.speaking(0); done(); };
           u.onerror = done;
           speechSynthesis.cancel();
           speechSynthesis.speak(u);

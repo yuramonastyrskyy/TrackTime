@@ -1,7 +1,18 @@
 // TrackTime time board: shows the lap time TrackTime sends over Bluetooth LE.
 //
-// Board: "ESP32 Dev Module", Tools > Partition Scheme > "Huge APP (3MB No OTA)". Libraries: "ESP32 HUB75 LED MATRIX PANEL DMA Display"
-// (mrcodetastic) + Adafruit GFX. Bluetooth comes with the ESP32 board package.
+// Board: "ESP32 Dev Module", Tools > Partition Scheme > "Minimal SPIFFS (1.9MB APP with OTA)"
+// (two app slots, so TrackTime can send a new version over Bluetooth; the old
+// "Huge APP" scheme has only one and can't be updated that way). Libraries:
+// "ESP32 HUB75 LED MATRIX PANEL DMA Display" (mrcodetastic) + Adafruit GFX.
+// Bluetooth comes with the ESP32 board package.
+//
+// Updates over Bluetooth: TrackTime (Settings > Time board > Update board)
+// sends the firmware built from main by GitHub Actions (.github/workflows/
+// board.yml) to the update characteristic (UPDATE_UUID, protocol in js/boardFw.js).
+// The board writes it to the spare slot and only switches to it once the whole
+// file arrived and checks out; anything else leaves this version running.
+// Bump FW_VERSION with every change: TrackTime offers the update when the
+// board's number is lower than the one built from main.
 //
 // TrackTime (Settings > Time board > Connect) writes plain text to one
 // characteristic: the time to show, e.g. "23.8", "1:02.3" or "--".
@@ -20,6 +31,11 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
+#include <BLE2902.h>
+#include <Update.h>
+
+// Firmware version: bump with every change (TrackTime compares it).
+#define FW_VERSION 3
 
 // ---- wiring (same as the tests) ----
 const int CLK_PIN = 16;  // RX2  (33 if you wired D33)
@@ -29,6 +45,7 @@ const int D_PIN   = 17;  // TX2  (32 if you wired D32)
 #define BOARD_NAME   "TrackTime Board"
 #define SERVICE_UUID "7a1e0001-5c2b-4d8e-9f00-7472616b7469"
 #define TEXT_UUID    "7a1e0002-5c2b-4d8e-9f00-7472616b7469"
+#define UPDATE_UUID  "7a1e0003-5c2b-4d8e-9f00-7472616b7469"   // read: "fw 2 mtu 517"; firmware update
 
 // Idle screen: while TrackTime isn't connected (after a 5 s grace for short
 // drop-outs), a "TT" box floats around and changes colour at each bounce.
@@ -56,7 +73,9 @@ const char *DEMO_LAPS[] = {"g|23.8", "o|24.6", "p|22.9", "r|25.7", "g|18.4", "o|
 // ignores the line for 14 s by default), so the board asks the phone for a slow
 // link (one check-in every ~0.5 s) right after a time, and switches back to the
 // normal fast link WAKE_EARLY_S before the window ends, so the next time shows
-// without delay. Switching takes a few seconds, hence the early wake.
+// without delay. Switching takes a few seconds, hence the early wake. If the
+// link is still slow after that, the board keeps asking every 2 s (gapEvent
+// tracks the interval the phone actually set; the Serial Monitor prints it).
 // While waiting for TrackTime: "find me" once a second.
 // Set QUIET_RADIO false to go back to the fast default schedule.
 const bool QUIET_RADIO = true;
@@ -96,6 +115,13 @@ bool shownIsTime = false;             // ...and it was a lap time, not "--"
 bool waiting = false;                 // waiting screen is up
 volatile uint32_t linkChangeMs = 0;   // when the link last connected or dropped
 bool shownConnected = false;
+// Firmware update state (see "firmware update over Bluetooth").
+BLECharacteristic *updChar = nullptr;
+volatile bool otaActive = false;
+volatile uint32_t otaSize = 0, otaGot = 0;
+volatile uint32_t restartAt = 0;
+uint32_t otaShownPct = 999;
+volatile bool otaAsked = false;   // asked for a missing piece, waiting for it
 
 // ---------- big 7-segment style digits ----------
 // Segment bits: a=top b=top-right c=bottom-right d=bottom e=bottom-left f=top-left g=middle
@@ -198,13 +224,25 @@ esp_bd_addr_t peer;
 BLEServer *bleServer = nullptr;
 volatile bool napWanted = false;   // a lap time just arrived
 bool napping = false;              // slow link requested
+volatile uint16_t linkMs = 0;      // the link's interval now (ms), 0 = not reported yet
+volatile bool linkChanged = false;
+uint32_t fastAskMs = 0;            // when the fast link was last asked for
 
 // Connection interval in units of 1.25 ms, link timeout in units of 10 ms.
 void slowLink() { bleServer->updateConnParams(peer, 400, 480, 0, 600); }   // 0.5-0.6 s
-void fastLink() { bleServer->updateConnParams(peer, 12, 24, 0, 400); }     // 15-30 ms
+void fastLink() { bleServer->updateConnParams(peer, 12, 24, 0, 400); fastAskMs = millis(); }   // 15-30 ms
+
+// The phone reports every change of the link's interval here.
+void gapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+  if (event == ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT && param->update_conn_params.status == ESP_BT_STATUS_SUCCESS) {
+    linkMs = param->update_conn_params.conn_int * 5 / 4;
+    linkChanged = true;
+  }
+}
 
 void napStep() {
-  if (!QUIET_RADIO || !connected || !bleServer) return;
+  if (linkChanged) { linkChanged = false; Serial.printf("link interval %u ms%s\n", linkMs, napping ? " (napping)" : ""); }
+  if (!QUIET_RADIO || !connected || !bleServer || otaActive) return;
   if (napWanted) {
     napWanted = false;
     if (!napping) { napping = true; slowLink(); }
@@ -212,16 +250,118 @@ void napStep() {
   if (napping && millis() - lastTextMs > (NAP_S - WAKE_EARLY_S) * 1000) {
     napping = false; fastLink();
   }
+  // Awake but the link is still slow (the phone ignored or lost the request):
+  // ask again, so the next lap time is not held back by up to half a second.
+  if (!napping && linkMs > 50 && millis() - fastAskMs > 2000) {
+    Serial.printf("link still %u ms: asking for the fast link again\n", linkMs);
+    fastLink();
+  }
 }
+
+// ---------- firmware update over Bluetooth ----------
+// TrackTime writes packets to UPDATE_UUID (byte 0 says what it is, numbers are
+// little-endian): 'B' + size (4 bytes) starts, 'D' + offset (4) + bytes is a
+// piece of the file, 'E' ends (check + restart), 'A' aborts. The board answers
+// by notification: "ok", "need <offset>" when a piece went missing (TrackTime
+// goes back there), "done", or "err <why>".
+
+void otaSay(const String &msg) {
+  if (!updChar) return;
+  updChar->setValue(msg.c_str());
+  updChar->notify();
+  Serial.println("update: " + msg);
+}
+
+void otaStop(const char *why) {
+  if (!otaActive) return;
+  Update.abort();
+  otaActive = false; dirty = true; otaShownPct = 999;
+  Serial.printf("update stopped: %s\n", why);
+}
+
+uint32_t le32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+void drawUpdate() {
+  uint32_t pct = otaSize ? (uint64_t)otaGot * 100 / otaSize : 0;
+  if (pct == otaShownPct) return;
+  otaShownPct = pct;
+  uint16_t c = colorFor('b');
+  panel->fillScreen(0);
+  panel->setTextSize(1);
+  panel->setTextColor(colorFor(0));
+  panel->setCursor(14, 6);
+  panel->print("UPDATE");
+  panel->drawRect(4, 18, 56, 8, c);
+  panel->fillRect(6, 20, 52 * pct / 100, 4, c);
+}
+
+class UpdateCb : public BLECharacteristicCallbacks {
+  void onRead(BLECharacteristic *c) override {
+    uint16_t mtu = bleServer ? bleServer->getPeerMTU(bleServer->getConnId()) : 23;
+    c->setValue((String("fw ") + FW_VERSION + " mtu " + mtu).c_str());
+  }
+  void onWrite(BLECharacteristic *c) override {
+    const uint8_t *d = c->getData();
+    size_t n = c->getLength();
+    if (!n) return;
+    switch (d[0]) {
+      case 'B': {
+        if (n < 5) { otaSay("err bad start"); return; }
+        otaStop("restarted");
+        otaSize = le32(d + 1); otaGot = 0; otaAsked = false;
+        if (!Update.begin(otaSize, U_FLASH)) {
+          // No spare app slot: still on the "Huge APP" partition scheme.
+          otaSay(String("err ") + (Update.getError() == UPDATE_ERROR_SIZE ? "nospace " : "begin ") + Update.errorString());
+          return;
+        }
+        otaActive = true; otaShownPct = 999;
+        if (bleServer) { napping = false; fastLink(); }
+        otaSay("ok");
+        return;
+      }
+      case 'D': {
+        if (!otaActive || n < 6) return;
+        uint32_t off = le32(d + 1);
+        if (off != otaGot) {           // a piece went missing: ask once for it again
+          if (off > otaGot && !otaAsked) { otaAsked = true; otaSay(String("need ") + otaGot); }
+          return;
+        }
+        otaAsked = false;
+        size_t len = n - 5;
+        if (Update.write((uint8_t *)d + 5, len) != len) {
+          otaSay(String("err write ") + Update.errorString());
+          otaStop("write failed");
+          return;
+        }
+        otaGot += len;
+        return;
+      }
+      case 'E': {
+        if (!otaActive) { otaSay("err not started"); return; }
+        if (otaGot != otaSize) { otaSay(String("need ") + otaGot); return; }
+        otaActive = false;
+        if (!Update.end(true)) { otaSay(String("err check ") + Update.errorString()); dirty = true; return; }
+        otaSay("done");
+        restartAt = millis() + 800;    // let the notification go out first
+        return;
+      }
+      case 'A':
+        otaStop("cancelled");
+        otaSay("ok");
+        return;
+    }
+  }
+};
 
 class ServerCb : public BLEServerCallbacks {
   void onConnect(BLEServer *s, esp_ble_gatts_cb_param_t *param) override {
     memcpy(peer, param->connect.remote_bda, sizeof(esp_bd_addr_t));
-    bleServer = s; napping = false; napWanted = false;
+    bleServer = s; napping = false; napWanted = false; linkMs = 0;
     connected = true; dirty = true; linkChangeMs = millis();
   }
   void onDisconnect(BLEServer *s) override {
     connected = false; dirty = true; linkChangeMs = millis();
+    otaStop("link lost");
     delay(200);
     BLEDevice::startAdvertising();   // let TrackTime reconnect
   }
@@ -265,19 +405,26 @@ void setup() {
   panel->setBrightness8(DEFAULT_BRIGHTNESS);
 
   BLEDevice::init(BOARD_NAME);
+  BLEDevice::setCustomGapHandler(gapEvent);
+  BLEDevice::setMTU(517);   // big pieces make updates quick
   BLEServer *server = BLEDevice::createServer();
   server->setCallbacks(new ServerCb());
   BLEService *svc = server->createService(SERVICE_UUID);
   BLECharacteristic *text = svc->createCharacteristic(
       TEXT_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
   text->setCallbacks(new TextCb());
+  updChar = svc->createCharacteristic(UPDATE_UUID,
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE |
+      BLECharacteristic::PROPERTY_WRITE_NR | BLECharacteristic::PROPERTY_NOTIFY);
+  updChar->addDescriptor(new BLE2902());
+  updChar->setCallbacks(new UpdateCb());
   svc->start();
   BLEAdvertising *adv = BLEDevice::getAdvertising();
   adv->addServiceUUID(SERVICE_UUID);
   adv->setScanResponse(true);
   if (QUIET_RADIO) { adv->setMinInterval(1600); adv->setMaxInterval(1760); }   // 1-1.1 s (units of 0.625 ms)
   BLEDevice::startAdvertising();
-  Serial.println("Advertising as " BOARD_NAME);
+  Serial.printf("Advertising as " BOARD_NAME ", firmware %d\n", FW_VERSION);
   makeBoxArt();
   if (LINE_TEST) drawLineTest();
 }
@@ -341,6 +488,8 @@ void drawLineTest() {
 }
 
 void loop() {
+  if (restartAt && (int32_t)(millis() - restartAt) >= 0) ESP.restart();
+  if (otaActive || restartAt) { drawUpdate(); delay(20); return; }
   napStep();
   bool wantIdle = IDLE_BOUNCE && !DEMO && !connected &&
                   (linkChangeMs == 0 || millis() - linkChangeMs > 5000);
