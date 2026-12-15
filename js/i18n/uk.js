@@ -449,6 +449,7 @@ export default {
   'Extras': 'Додатково',
   'Second team': 'Друга команда',
   'Teams': 'Команди',
+  'Teams riding one behind the other': 'Скільки команд їде одна за одною',
   'Teams riding one behind the other. Timing waits for all of them before the phone rests.': 'Скільки команд їде одна за одною. Хронометраж чекає, поки проїдуть усі, і лише тоді телефон відпочиває.',
   'Quick lap time in workouts': 'Швидкий час кола в тренуваннях',
   'From 2 s before the target, the lap counts at the first wheel, without the ~0.5 s team check. If it was one rider, the lap is taken back a moment later.': 'За 2 с до цільового часу коло зараховується з першого колеса, без перевірки команди (~0.5 с). Якщо це був один гонщик, коло за мить скасовується.',

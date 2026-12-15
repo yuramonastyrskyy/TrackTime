@@ -30,7 +30,7 @@ export const CMD_TIMEOUT_MS = 6000; // no confirmation: the remote says so
 export const HOST_KEY = 'tracktime.remote.host.v1';
 export const CLIENT_KEY = 'tracktime.remote.client.v1';
 /** Commands a remote may send. */
-export const COMMANDS = ['hello', 'sync', 'start', 'stop', 'pause', 'resume', 'skip', 'mute', 'workout', 'voice', 'record', 'send'];
+export const COMMANDS = ['hello', 'sync', 'start', 'stop', 'pause', 'resume', 'skip', 'mute', 'workout', 'voice', 'record', 'send', 'teams'];
 
 const subtle = () => globalThis.crypto.subtle;
 const rand = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n));

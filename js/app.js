@@ -724,10 +724,7 @@ pg.rideNext.addEventListener('change', () => { settings.rideNext = pg.rideNext.c
 pg.rideTeams.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-teams]');
   if (!b) return;
-  settings.teams = Number(b.dataset.teams); save();
-  fillRide();
-  updateIgnore();
-  renderSecond();
+  setTeams(Number(b.dataset.teams));
 });
 pg.rideSecond.addEventListener('change', () => {
   settings.secondTeam = pg.rideSecond.checked; save();
@@ -989,7 +986,7 @@ function startHost() {
     let lastSig = '';
     setInterval(() => { // the state goes out at once when something the coach sees changed
       const sig = [state, cameraOn(), lapsKey(counter.laps), counter.startTime, wk?.taps.length, wk?.paused, wk?.muted, wk?.live, settings.voice,
-        settings.rideRecord, !!recorder, JSON.stringify(workouts.current())?.length, workouts.label(), lastSession?.sentAt].join('|');
+        settings.rideRecord, settings.teams, !!recorder, JSON.stringify(workouts.current())?.length, workouts.label(), lastSession?.sentAt].join('|');
       if (sig !== lastSig) { lastSig = sig; host.push(); }
     }, 250);
   }
@@ -1002,7 +999,7 @@ function remoteState() {
   return {
     mode: cameraOn() ? state : 'off', active, now: Math.round(nowDet()),
     fps: cameraOn() ? rates.app : 0, battery: batteryPct, decimals: settings.decimals,
-    voiceCoach: settings.voice === 'coach', recWanted: !!settings.rideRecord, canRecord: !recBlocked(), rec: !!recorder,
+    voiceCoach: settings.voice === 'coach', teams: teamSetting(), recWanted: !!settings.rideRecord, canRecord: !recBlocked(), rec: !!recorder,
     board: !!els.boardStatus?.classList.contains('ok'),
     pick: active ? null : { def: workouts.current(), label: workouts.label() },
     wk: wk ? { def: wk.def, taps: wk.taps.map((x) => ({ type: x.type, t: Math.round(x.t) })), paused: wk.paused, muted: wk.muted, live: wk.live } : null,
@@ -1054,6 +1051,10 @@ async function remoteCommand(cmd) {
       settings.voice = a.coach ? 'coach' : 'auto';
       announcer.mode = settings.voice; save();
       if (!pg.ride.hidden) fillRide();
+      return { ok: true };
+    case 'teams':
+      if (!Number.isFinite(a.n) || a.n < 1 || a.n > 4) return no('Teams: 1 to 4.');
+      setTeams(a.n);
       return { ok: true };
     case 'record':
       settings.rideRecord = !!a.on; save(); renderStartLabel();
@@ -1974,7 +1975,16 @@ function onCrossing(t) {
 function groupRide() { return appMode !== 'track' || usesWorkout(rideType); }
 function secondOn() { return !!settings.secondTeam && teamCount() > 1; }
 /** Teams riding one behind the other (Ride settings "Teams"; group rides only, else 1). */
-function teamCount() { return groupRide() ? Math.min(4, Math.max(1, Math.round(settings.teams) || 2)) : 1; }
+function teamCount() { return groupRide() ? teamSetting() : 1; }
+/** The Teams setting, 1-4 (also what the coach remote shows). */
+function teamSetting() { return Math.min(4, Math.max(1, Math.round(settings.teams) || 2)); }
+/** Teams set here or from the coach remote. */
+function setTeams(n) {
+  settings.teams = Math.min(4, Math.max(1, Math.round(n) || 2)); save();
+  if (!pg.ride.hidden) fillRide();
+  updateIgnore();
+  renderSecond();
+}
 /** The teams behind the latest counted crossing, at their first wheels (js/secondTeam.js teamsBehind). */
 function teamsSeen() {
   const lead = counter.lastTime;

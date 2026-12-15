@@ -63,7 +63,7 @@ function stopBrokers() { for (const w of servers) { for (const c of w.clients) c
 
 // ---------- the app, with a test hook on app.js ----------
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.m4a': 'audio/mp4' };
-const HOOK = '\nwindow.__tt = { onCrossing, nowDet, counter, get wk() { return wk; }, get state() { return state; }, get host() { return host; } };\n';
+const HOOK = '\nwindow.__tt = { onCrossing, nowDet, counter, get wk() { return wk; }, get state() { return state; }, get host() { return host; }, get settings() { return settings; } };\n';
 const server = http.createServer((rq, res) => {
   const p = path.join(root, decodeURIComponent(new URL(rq.url, 'http://x').pathname));
   const f = p.endsWith(path.sep) ? path.join(p, 'index.html') : p;
@@ -154,12 +154,21 @@ try {
   check('workout arrives on the tripod phone', true, await text(tri, 'wkCardName'));
   await until(async () => (await text(coach, 'rcWkName')).length > 0 && !(await text(coach, 'rcWkName')).includes('Free'), 5000, 'coach card');
 
+  // Teams from the coach phone.
+  await until(() => visible(coach, 'rcTeamsRow'), 5000, 'teams row');
+  await coach.click('#rcTeams [data-teams="3"]');
+  await until(() => tri.evaluate(() => window.__tt.settings.teams === 3), 8000, 'teams on tripod');
+  check('Teams set from the remote reach the tripod phone', true, String(await tri.evaluate(() => window.__tt.settings.teams)));
+  await sleep(800);
+  check('coach shows the tripod\'s Teams', await coach.evaluate(() => document.querySelector('#rcTeams [data-teams="3"]').getAttribute('aria-pressed') === 'true'));
+
   // Start from the coach phone.
   await coach.click('#rcStartBtn');
   await until(() => tri.evaluate(() => ['learning', 'armed', 'timing'].includes(window.__tt.state)), 8000, 'tripod started');
   check('Start from the remote starts timing', true, await tri.evaluate(() => window.__tt.state));
   await tri.evaluate(() => { window.__tt.counter.ignoreMs = 300; });
-  const cross = () => tri.evaluate(() => window.__tt.onCrossing(window.__tt.nowDet()));
+  // Each counted crossing works the ignore time out again (auto ignore, >= 8 s): keep it short for the test.
+  const cross = () => tri.evaluate(() => { window.__tt.counter.ignoreMs = 300; window.__tt.onCrossing(window.__tt.nowDet()); });
   for (let i = 0; i < 4; i++) { await cross(); await sleep(1200); }
   await until(async () => (await coach.evaluate(() => document.querySelectorAll('#rcLaps li').length)) === 3, 6000, 'coach laps');
   check('laps show on the coach phone', true, await text(coach, 'rcLast'));
