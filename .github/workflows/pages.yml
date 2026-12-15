@@ -69,6 +69,16 @@ jobs:
             fi
           fi
           cat live/board-fw/firmware.json pr/board-fw/firmware.json 2>/dev/null || true
+      - name: Rider models
+        # The Android app downloads them from the site (github.com can be unreachable on some
+        # networks); the files come from android/rider-models on main, with a sha256 manifest.
+        run: |
+          mkdir -p live/rider-models
+          cd live/android/rider-models
+          cp *.onnx ../../rider-models/
+          { echo '{"files":['; f1=1; for f in *.onnx; do [ $f1 = 1 ] || echo ','; f1=0
+              printf '{"name":"%s","size":%s,"sha256":"%s"}' "$f" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"; done; echo ']}'; } > ../../rider-models/manifest.json
+          cat ../../rider-models/manifest.json
       - name: Build the site
         run: bash live/scripts/build-pages.sh live pr "${{ steps.pr.outputs.number }}" site
       - uses: actions/configure-pages@v5

@@ -1043,7 +1043,12 @@ public class TrackCameraPlugin extends Plugin {
     // Rider models (YOLOX-Tiny + OSNet, ~21 MB) are not in the APK: the page asks for them once
     // (modelsDownload) and they live in filesDir/riders, so app updates keep them. The manifest
     // is a release asset; its sha256 per file decides what to fetch.
-    static final String MODELS_BASE = "https://github.com/yuramonastyrskyy/TrackTime/releases/download/rider-models/";
+    // The site first (the app already loads it, so it is reachable where github.com may not be:
+    // Yuriy's wifi timed out on github.com), then the release itself.
+    static final String[] MODELS_BASES = {
+        "https://yuramonastyrskyy.github.io/TrackTime/rider-models/",
+        "https://github.com/yuramonastyrskyy/TrackTime/releases/download/rider-models/",
+    };
     static final String[] MODEL_FILES = { "yolox_tiny.onnx", "osnet_x0_25.onnx" };
     private volatile String modelsState = "idle"; // idle | downloading | error
     private volatile String modelsError = null;
@@ -1102,15 +1107,26 @@ public class TrackCameraPlugin extends Plugin {
     /** Fetches manifest.json and every model whose sha256 differs from the file on the phone. */
     private void downloadModels() {
         try {
-            JSONObject man;
-            HttpURLConnection c = open(MODELS_BASE + "manifest.json");
-            try (InputStream in = c.getInputStream()) {
-                ByteArrayOutputStream o = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
-                man = new JSONObject(o.toString("UTF-8"));
-            } finally { c.disconnect(); }
+            JSONObject man = null;
+            String base = null;
+            Exception first = null;
+            for (String b : MODELS_BASES) {
+                try {
+                    HttpURLConnection c = open(b + "manifest.json");
+                    try (InputStream in = c.getInputStream()) {
+                        ByteArrayOutputStream o = new ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                        man = new JSONObject(o.toString("UTF-8"));
+                        base = b;
+                        break;
+                    } finally { c.disconnect(); }
+                } catch (Exception e) {
+                    if (first == null) first = e;
+                }
+            }
+            if (man == null) throw first != null ? first : new Exception("no manifest");
             JSONArray files = man.getJSONArray("files");
             File dir = modelDir();
             if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no storage");
@@ -1124,7 +1140,7 @@ public class TrackCameraPlugin extends Plugin {
                 File dst = new File(dir, name);
                 if (dst.isFile() && sha.equalsIgnoreCase(sha256(dst))) { modelsDone += fo.getLong("size"); continue; }
                 File tmp = new File(dir, name + ".part");
-                HttpURLConnection d = open(MODELS_BASE + name);
+                HttpURLConnection d = open(base + name);
                 try (InputStream in = d.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
                     byte[] buf = new byte[1 << 16];
                     int n;
