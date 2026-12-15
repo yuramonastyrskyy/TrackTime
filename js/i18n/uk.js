@@ -564,6 +564,9 @@ export default {
   'Connect time board': 'Підключити табло',
   'Disconnect time board': 'Відключити табло',
   'Connected to {}. Showing {}.': 'Підключено до {}. Показує {}.',
+  // + how long the last lap time took to reach the board (app.js boardDelayText)
+  'Connected to {}. Showing {}. Lap {}: team check {}, Bluetooth {}.': 'Підключено до {}. Показує {}. Коло {}: перевірка команди {}, Bluetooth {}.',
+  'Connected to {}. Showing {}. Lap {}: team check {}, Bluetooth {} (slowest {}).': 'Підключено до {}. Показує {}. Коло {}: перевірка команди {}, Bluetooth {} (найдовше {}).',
   'Connecting to {}…': 'Підключаюся до {}…',
   'Lost {}. {}': 'Зв’язок з {} утрачено. {}',
   'board': 'табло',

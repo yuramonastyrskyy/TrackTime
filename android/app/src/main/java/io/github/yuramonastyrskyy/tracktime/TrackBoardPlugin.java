@@ -21,6 +21,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.ParcelUuid;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -56,6 +57,11 @@ import java.util.UUID;
  * went out and __ttBoardUpd({note}) for each notification. The protocol itself
  * lives in js/boardFw.js.
  *
+ * Every write waits for the board's reply; the round trip (how long the text
+ * took to get through the Bluetooth link) is pushed to the page as
+ * window.__ttBoardSent({text, ms}) (VERSION 3). The board shows the text as
+ * soon as it arrives, so the reply adds no delay to what riders see.
+ *
  * Plain @JavascriptInterface methods, like TrackCameraPlugin. Bump VERSION
  * when this interface changes.
  */
@@ -63,7 +69,7 @@ import java.util.UUID;
 @CapacitorPlugin(name = "TrackBoard", requestCodes = { TrackBoardPlugin.PERM_CODE })
 public class TrackBoardPlugin extends Plugin {
 
-    static final int VERSION = 2;
+    static final int VERSION = 3;
     static final int PERM_CODE = 7102;
     static final UUID SERVICE = UUID.fromString("7a1e0001-5c2b-4d8e-9f00-7472616b7469");
     static final UUID TEXT = UUID.fromString("7a1e0002-5c2b-4d8e-9f00-7472616b7469");
@@ -78,6 +84,8 @@ public class TrackBoardPlugin extends Plugin {
     private BluetoothGattCharacteristic ch, updCh;
     private boolean wanted = false, scanning = false, writing = false, writingUpd = false;
     private String next = null;
+    private String sentText = null;   // the write waiting for the board's reply
+    private long sentAt = 0;          // ...and when it went out (elapsedRealtime ms)
     private byte[] nextUpd = null;
     private boolean nextUpdResp = false;
     private String state = "off", name = "", detail = "", info = "";
@@ -227,6 +235,7 @@ public class TrackBoardPlugin extends Plugin {
         updCh = null;
         info = "";
         writing = false;
+        sentText = null;
         next = null;
         if (writingUpd || nextUpd != null) toUpd("wrote", false);
         writingUpd = false;
@@ -274,6 +283,14 @@ public class TrackBoardPlugin extends Plugin {
                     return;
                 }
                 retry = 0;
+                // Short connection interval while the link is up, so a lap time
+                // goes out at once. The board asks for a slow link itself while
+                // no time can come (QUIET_RADIO in the firmware). Asked a moment
+                // later, so it doesn't get in the way of the setup reads below.
+                main.postDelayed(() -> {
+                    if (g != gatt) return;
+                    try { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH); } catch (Exception ignored) { }
+                }, 2000);
                 updCh = svc.getCharacteristic(UPDATE);
                 if (updCh == null || !subscribe(g)) { updCh = null; setState("on", ""); }
                 // else: on once the board's version is read (onDescriptorWrite -> read)
@@ -328,8 +345,11 @@ public class TrackBoardPlugin extends Plugin {
 
         @Override
         public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            final long ms = SystemClock.elapsedRealtime() - sentAt;
             main.post(() -> {
                 writing = false;
+                if (sentText != null && status == BluetoothGatt.GATT_SUCCESS) sent(sentText, ms);
+                sentText = null;
                 if (writingUpd) { writingUpd = false; toUpd("wrote", status == BluetoothGatt.GATT_SUCCESS); }
                 if (nextUpd != null) { byte[] d = nextUpd; nextUpd = null; updWrite(d, nextUpdResp); return; }
                 if (next != null) { String n = next; next = null; write(n); }
@@ -385,7 +405,22 @@ public class TrackBoardPlugin extends Plugin {
             ok = gatt.writeCharacteristic(ch);
         }
         writing = ok;
+        if (ok) { sentText = text; sentAt = SystemClock.elapsedRealtime(); }
         if (!ok) next = text; // try again after the next write callback or reconnect
+    }
+
+    /** Tells the page how long a write took to reach the board and come back. */
+    private void sent(String text, long ms) {
+        String json;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("text", text);
+            o.put("ms", ms);
+            json = o.toString();
+        } catch (Exception e) { return; }
+        final String js = "window.__ttBoardSent && window.__ttBoardSent(" + json + ")";
+        WebView wv = getBridge().getWebView();
+        wv.post(() -> wv.evaluateJavascript(js, null));
     }
 
     private void disconnect() {
