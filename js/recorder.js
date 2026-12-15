@@ -71,7 +71,9 @@ export function logToCsv(log, parts) {
     rows.push([
       (e.ms / 1000).toFixed(3), part ?? '', partTime === null ? '' : partTime.toFixed(3), e.type,
       e.lap ?? '', e.lapMs === undefined ? '' : (e.lapMs / 1000).toFixed(3),
-      e.sinceMs === undefined ? '' : (e.sinceMs / 1000).toFixed(3), e.detail ?? '',
+      e.sinceMs === undefined ? '' : (e.sinceMs / 1000).toFixed(3),
+      // A lap time's way to the board: the team check's wait and the Bluetooth round trip.
+      e.type === 'board' ? `team check ${e.detectMs} ms, Bluetooth ${e.linkMs} ms` : e.detail ?? '',
     ].map(q).join(','));
   }
   return rows.join('\n') + '\n';

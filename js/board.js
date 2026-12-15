@@ -194,8 +194,10 @@ export class LapBoard {
   }
 
   /** Show text on the board (only the newest text is kept while a write is in flight). */
-  show(text) {
-    if (String(text) === this.last && this.state === 'on') return; // nothing new
+  show(text, force = false) {
+    // force: a new lap with the same time as the last one still goes out, so
+    // the board leaves its waiting screen and the riders see their time.
+    if (!force && String(text) === this.last && this.state === 'on') return; // nothing new
     this.last = String(text);
     if (this.testTimer) return; // the test puts it back when it ends
     this.write(this.last);

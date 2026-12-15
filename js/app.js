@@ -237,13 +237,13 @@ function boardLine() {
   if (!p || p.done || !p.block || p.block.kind !== 'ride') return '';
   return BOARD_LINE[p.block.where] || '';
 }
-function boardShowLast() {
+function boardShowLast(force = false) {
   const laps = counter.laps;
   const last = laps[laps.length - 1];
   const r = last ? lapBands()[laps.length - 1] : null;
   const c = (r && !r.break ? BOARD_BAND[r.band] : null) || 'a';
   const line = boardLine();
-  board.show(`${c}|${last ? formatLap(last.ms, 1) : '--'}${line ? `|${line}` : ''}`);
+  board.show(`${c}|${last ? formatLap(last.ms, 1) : '--'}${line ? `|${line}` : ''}`, force);
 }
 function renderBoard(s) {
   if (!els.boardBtn) return;
@@ -1659,7 +1659,7 @@ function updateIgnore() {
   if (secondOn()) ms = Math.max(ms, SECOND.maxGapMs);
   if (ms === counter.ignoreMs) return;
   counter.ignoreMs = ms;
-  if (state === 'timing') recorder?.log('ignore', { ms });
+  if (state === 'timing') recorder?.log('ignore', { ignoreMs: ms, detail: `ignore next ${(ms / 1000).toFixed(1)} s` });
   board.nap(Math.floor(ms / 1000)); // whole seconds, rounded down: the radio wakes a little early
 }
 
@@ -1879,10 +1879,10 @@ function onCrossing(t) {
   if (r.type === 'start' || r.type === 'lap') {
     const at = frameEpoch(t);
     lapLink.sendCrossing(at, r.type === 'start' ? 0 : r.lap);
-    const shownBefore = board.last;
-    boardShowLast();
-    // The same text as before is not sent again (nothing to time then).
-    if (r.type === 'lap') boardLap = board.last === shownBefore ? null : { lap: r.lap, text: board.last, detectMs: Math.round(lastFrameT - t), linkMs: null };
+    // Sent even when it reads the same as the last lap (24.3 twice): the board
+    // has gone to its waiting screen since, so the time must go out again.
+    boardShowLast(true);
+    if (r.type === 'lap') boardLap = { lap: r.lap, text: board.last, detectMs: Math.round(lastFrameT - t), linkMs: null };
     if (session) {
       if (r.type === 'start') sessionStart(session, at); else sessionLap(session, r.lap, r.ms, at);
       persistSession();
