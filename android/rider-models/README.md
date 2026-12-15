@@ -6,3 +6,8 @@ Models for rider identification (loaded by TrackCameraPlugin / RiderEngine).
 - osnet_x0_25.onnx: OSNet x0.25 re-ID (MSMT17), MIT (torchreid), from
   https://huggingface.co/anriha/osnet_x0_25_msmt17 with the batch size made
   dynamic (same weights; output 512 floats per 256x128 RGB crop).
+
+Not packaged in the APK. The app downloads them (Settings > Riders > Rider models) from the
+GitHub release `rider-models`, which `.github/workflows/rider-models.yml` fills from this folder
+(files + manifest.json with sha256). Changing a model here and merging to main publishes it; apps
+pick it up with "Check for update".

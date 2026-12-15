@@ -58,7 +58,14 @@ import org.json.JSONObject;
 import android.graphics.Bitmap;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -88,7 +95,7 @@ import java.util.concurrent.Executors;
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
 public class TrackCameraPlugin extends Plugin {
 
-    static final int VERSION = 7; // 7: stitched photo-finish (band*), shutter(); 6: Record + time (rec*, saveFile, snap*); 2: rider identification (riders*); 3: info().highSpeed; 4: rider colour features v2 (fv); 5: start({slowmo}), info().mode
+    static final int VERSION = 8; // 8: rider models downloaded in the app (models*), not bundled; 7: stitched photo-finish (band*), shutter(); 6: Record + time (rec*, saveFile, snap*); 2: rider identification (riders*); 3: info().highSpeed; 4: rider colour features v2 (fv); 5: start({slowmo}), info().mode
     static final int PERM_CODE = 7101;
     private static final int MAX_QUEUE = 360; // 3 s at 120 fps if the page stops pulling
 
@@ -1033,10 +1040,27 @@ public class TrackCameraPlugin extends Plugin {
         }
     }
 
+    // Rider models (YOLOX-Tiny + OSNet, ~21 MB) are not in the APK: the page asks for them once
+    // (modelsDownload) and they live in filesDir/riders, so app updates keep them. The manifest
+    // is a release asset; its sha256 per file decides what to fetch.
+    static final String MODELS_BASE = "https://github.com/yuramonastyrskyy/TrackTime/releases/download/rider-models/";
+    static final String[] MODEL_FILES = { "yolox_tiny.onnx", "osnet_x0_25.onnx" };
+    private volatile String modelsState = "idle"; // idle | downloading | error
+    private volatile String modelsError = null;
+    private volatile long modelsDone = 0, modelsTotal = 0;
+
+    private File modelDir() { return new File(getContext().getFilesDir(), "riders"); }
+
+    private boolean modelsPresent() {
+        for (String n : MODEL_FILES) if (!new File(modelDir(), n).isFile()) return false;
+        return true;
+    }
+
     private void loadRiderEngine() {
         if (riderEngine != null) return;
         try {
-            byte[] det = readAsset("riders/yolox_tiny.onnx"), reid = readAsset("riders/osnet_x0_25.onnx");
+            if (!modelsPresent()) { riderError = "models: not downloaded"; return; }
+            byte[] det = readFile(new File(modelDir(), MODEL_FILES[0])), reid = readFile(new File(modelDir(), MODEL_FILES[1]));
             riderEngine = new RiderEngine(det, reid, 2, TrackCameraPlugin::jpeg);
             riderError = null;
             synchronized (riderLock) { riderBgWanted = true; } // the next frame becomes its background
@@ -1045,13 +1069,77 @@ public class TrackCameraPlugin extends Plugin {
         }
     }
 
-    private byte[] readAsset(String name) throws Exception {
-        try (InputStream in = getContext().getAssets().open(name)) {
-            ByteArrayOutputStream o = new ByteArrayOutputStream(1 << 20);
+    private static byte[] readFile(File f) throws Exception {
+        try (InputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream((int) Math.max(1024, f.length()));
             byte[] buf = new byte[1 << 16];
             int n;
             while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
             return o.toByteArray();
+        }
+    }
+
+    private static String sha256(File f) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest()) sb.append(String.format(Locale.ROOT, "%02x", b));
+        return sb.toString();
+    }
+
+    private static HttpURLConnection open(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(true);
+        return c;
+    }
+
+    /** Fetches manifest.json and every model whose sha256 differs from the file on the phone. */
+    private void downloadModels() {
+        try {
+            JSONObject man;
+            HttpURLConnection c = open(MODELS_BASE + "manifest.json");
+            try (InputStream in = c.getInputStream()) {
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                man = new JSONObject(o.toString("UTF-8"));
+            } finally { c.disconnect(); }
+            JSONArray files = man.getJSONArray("files");
+            File dir = modelDir();
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no storage");
+            long total = 0;
+            for (int i = 0; i < files.length(); i++) total += files.getJSONObject(i).getLong("size");
+            modelsTotal = total; modelsDone = 0;
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject fo = files.getJSONObject(i);
+                String name = fo.getString("name"), sha = fo.getString("sha256");
+                if (name.contains("/") || name.contains("..")) throw new Exception("bad name");
+                File dst = new File(dir, name);
+                if (dst.isFile() && sha.equalsIgnoreCase(sha256(dst))) { modelsDone += fo.getLong("size"); continue; }
+                File tmp = new File(dir, name + ".part");
+                HttpURLConnection d = open(MODELS_BASE + name);
+                try (InputStream in = d.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[1 << 16];
+                    int n;
+                    while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); modelsDone += n; }
+                } finally { d.disconnect(); }
+                if (!sha.equalsIgnoreCase(sha256(tmp))) { tmp.delete(); throw new Exception("checksum mismatch: " + name); }
+                if (!tmp.renameTo(dst)) { dst.delete(); if (!tmp.renameTo(dst)) throw new Exception("cannot save " + name); }
+            }
+            riderEngine = null; // the next start loads the new files
+            riderError = null;
+            modelsError = null;
+            modelsState = "idle";
+        } catch (Throwable e) {
+            modelsError = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
+            modelsState = "error";
         }
     }
 
@@ -1328,10 +1416,38 @@ public class TrackCameraPlugin extends Plugin {
             return Base64.encodeToString(j, Base64.NO_WRAP);
         }
 
+        /** {"state":"ready|missing|downloading|error","done":bytes,"total":bytes,"error":...}: the rider models on this phone. */
+        @JavascriptInterface
+        public String modelsInfo() {
+            try {
+                JSONObject o = new JSONObject();
+                String st = modelsState;
+                o.put("state", "idle".equals(st) ? (modelsPresent() ? "ready" : "missing") : st);
+                o.put("done", modelsDone);
+                o.put("total", modelsTotal);
+                o.put("error", modelsError == null ? JSONObject.NULL : modelsError);
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** Starts the download (or the check for newer models) in the background; poll modelsInfo. */
+        @JavascriptInterface
+        public boolean modelsDownload() {
+            synchronized (riderLock) {
+                if ("downloading".equals(modelsState)) return true;
+                modelsState = "downloading"; modelsError = null; modelsDone = 0; modelsTotal = 0;
+            }
+            new Thread(TrackCameraPlugin.this::downloadModels, "rider-models").start();
+            return true;
+        }
+
         /** options: {"line":[topU,topV,innerU,innerV],"every":2}. Starts rider identification (models load in the background). */
         @JavascriptInterface
         public boolean ridersStart(String options) {
             try {
+                if (!modelsPresent()) { riderError = "models: not downloaded"; return false; }
                 JSONObject o = new JSONObject(options == null || options.isEmpty() ? "{}" : options);
                 JSONArray a = o.optJSONArray("line");
                 float[] line = riderLine;

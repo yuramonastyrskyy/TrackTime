@@ -24,7 +24,7 @@ import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines } from 
 import { initLists, openRecordings, resetSendBtn, formatDuration, changedSinceSent } from './lists.js';
 import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
 import { initRidersBook, renderRidersBook } from './ridersBookView.js';
-import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, base64Bytes } from './nativeCamera.js';
+import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, MODELS_MIN, base64Bytes } from './nativeCamera.js';
 import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved } from './riders.js';
 import { RidersView, leaderOf } from './ridersView.js';
 import { RemoteHost } from './remote.js';
@@ -62,7 +62,7 @@ const els = {
   toastText: $('toastText'), toastIcon: $('toastIcon'), startLabel: $('startLabel'), startIcon: $('startIcon'),
   sendLabel: $('sendLabel'), sendIcon: $('sendIcon'), sumTitle: $('sumTitle'),
 
-  riders: $('riders'), ridersGroup: $('ridersGroup'), ridersOn: $('ridersOn'), ridersKnown: $('ridersKnown'), ridersForget: $('ridersForget'),
+  riders: $('riders'), ridersGroup: $('ridersGroup'), ridersOn: $('ridersOn'), ridersKnown: $('ridersKnown'), ridersForget: $('ridersForget'), ridersModelsRow: $('ridersModelsRow'), ridersModelsText: $('ridersModelsText'), ridersModelsBtn: $('ridersModelsBtn'),
   openAppBtn: $('openAppBtn'), nativeGroup: $('nativeGroup'), camRate: $('camRate'), camExposure: $('camExposure'),
   expDarker: $('expDarker'), expBrighter: $('expBrighter'),
   recStorage: $('recStorage'), recStorageText: $('recStorageText'), recStorageFill: $('recStorageFill'),
@@ -2885,6 +2885,7 @@ function startRiders(info) {
   riderWaiting = false;
   riderRun = null;
   if (!ncam?.hasRiders || settings.riders === false) return;
+  if (modelsState().state === 'missing') { showToast('Rider models are not downloaded: Settings > Riders', 'info'); return; }
   // About 30 frames a second is enough for the models: every 2nd at 60 fps, every 4th at 120.
   const every = Math.max(1, Math.round((info?.fpsTarget || 60) / 30));
   if (ncam.ridersStart(settings.line, every)) {
@@ -2954,7 +2955,32 @@ const ridersView = new RidersView({
   closed: (s) => refreshReview(s),
 });
 
+// The rider models are downloaded by the app (not in the APK): see TrackCameraPlugin.modelsDownload.
+const modelsApi = () => { try { return native && native.version() >= MODELS_MIN ? native : null; } catch { return null; } };
+function modelsState() {
+  const api = modelsApi();
+  if (!api) return { state: 'ready' }; // an older app still carries them
+  try { return JSON.parse(api.modelsInfo()); } catch { return { state: 'missing' }; }
+}
+let modelsTimer = 0;
+function fillModelsRow() {
+  const api = modelsApi();
+  els.ridersModelsRow.hidden = !api;
+  if (!api) return;
+  const m = modelsState(), mb = (b) => Math.round((b || 0) / 1048576);
+  const busy = m.state === 'downloading';
+  setText(els.ridersModelsText, busy ? `Downloading… ${mb(m.done)} of ${mb(m.total) || '21'} MB`
+    : m.state === 'error' ? `Download failed: ${m.error || 'no connection'}`
+    : m.state === 'ready' ? 'Downloaded' : 'Not downloaded yet (21 MB, needs internet)');
+  setText(els.ridersModelsBtn, m.state === 'ready' ? 'Check for update' : m.state === 'error' ? 'Try again' : 'Download');
+  els.ridersModelsBtn.disabled = busy;
+  clearTimeout(modelsTimer);
+  if (busy) modelsTimer = setTimeout(fillModelsRow, 500);
+}
+els.ridersModelsBtn.addEventListener('click', () => { try { modelsApi()?.modelsDownload(); } catch { /* shown by the state */ } fillModelsRow(); });
+
 function fillRidersSettings() {
+  fillModelsRow();
   els.ridersGroup.hidden = !ridersAvailable();
   els.ridersOn.checked = settings.riders !== false;
   const n = riderBook.riders.length;

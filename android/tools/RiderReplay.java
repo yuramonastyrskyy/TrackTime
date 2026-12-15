@@ -7,7 +7,7 @@
 //   P=android/app/src/main/java/io/github/yuramonastyrskyy/tracktime
 //   javac -cp onnxruntime-1.22.0.jar -d /tmp/rr $P/RiderVision.java $P/RiderEngine.java android/tools/RiderReplay.java
 //   java -Dfps=29.71 -cp onnxruntime-1.22.0.jar:/tmp/rr RiderReplay part1.mp4 events.csv 1 out.jsonl \
-//     android/app/src/main/assets/riders/yolox_tiny.onnx android/app/src/main/assets/riders/osnet_x0_25.onnx \
+//     android/rider-models/yolox_tiny.onnx android/rider-models/osnet_x0_25.onnx \
 //     <top.x,top.y,inner.x,inner.y from the log> 640
 // -Dfps: the clip's average frame rate (ffprobe avg_frame_rate); -Dtypes=lap,ignored adds more windows.
 // Needs ffmpeg. Frames are scaled to 360 wide (the app's half-size frames); 640 = height for 9:16.
