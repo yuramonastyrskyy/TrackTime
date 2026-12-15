@@ -4,6 +4,7 @@
 // who led). DOM only; the rules are in js/history.js (Node-tested).
 import { store, sessionFiles, formatBytes, shareOrDownload } from './recorder.js';
 import { formatLap } from './detector.js';
+import { t } from './i18n.js';
 import { unsureLeaders } from './riders.js';
 import { leaderOf } from './ridersView.js';
 import { picture, sessionRiders, riderList } from './riderEditor.js';
@@ -303,7 +304,7 @@ function renderReview() {
   if (!els.rvCheck.hidden) {
     const L = d.lapsToCheck.length, N = names.length;
     els.rvCheckTitle.textContent = [L ? `${L} ${L === 1 ? 'lap' : 'laps'} to check` : '', N ? `${N} ${N === 1 ? 'rider needs' : 'riders need'} a name` : ''].filter(Boolean).join(' · ');
-    els.rvCheckSub.textContent = L ? `Who led ${d.lapsToCheck.slice(0, 4).map((k) => (k === 0 ? 'the start' : `lap ${k}`)).join(', ')}${L > 4 ? '…' : ''} is a guess`
+    els.rvCheckSub.textContent = L ? `Who led ${d.lapsToCheck.slice(0, 4).map((k) => (k === 0 ? t('the start') : t(`lap ${k}`))).join(', ')}${L > 4 ? '…' : ''} is a guess`
       : names.slice(0, 4).map((r) => r.name).join(', ') + (N > 4 ? '…' : '');
   }
 

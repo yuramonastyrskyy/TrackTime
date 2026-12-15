@@ -1271,8 +1271,8 @@ body.pages-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { d
 .tt .dev-sl { display: flex; align-items: center; gap: 8px; color: var(--tt-text-2); min-height: 32px; }
 .tt .dev-sl svg { width: 18px; height: 18px; flex: none; }
 .tt .dev-sl input { flex: 1; min-width: 0; accent-color: var(--tt-blue); }
-.tt .dev-btns { display: flex; gap: 8px; }
-.tt .dev-btns .btn { flex: 1; white-space: nowrap; padding: 0 8px; }
+.tt .dev-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.tt .dev-btns .btn { flex: 1 1 auto; min-width: 0; height: auto; min-height: 36px; padding: 6px 12px; white-space: normal; line-height: 1.2; }
 .tt .dev-btns:not(:has(.btn:not([hidden]))) { display: none; }
 /* speaker: a warm card; the wave moves while the voice is speaking */
 .tt .dev-spk .dev-hero { background: linear-gradient(160deg, #2a1d0f, #15202b); padding: 0; }

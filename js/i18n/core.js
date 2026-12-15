@@ -38,7 +38,7 @@ export function compile(dict) {
     if (!k.includes('{}')) { exact.set(k, value); continue; }
     const re = new RegExp(`^${k.split('{}').map(escRe).join('(.+?)')}$`, 's');
     // The longest fixed text first, so "Lap {} of {}" wins over "Lap {}".
-    patterns.push({ re, value, fixed: k.replace(/\{\}/g, '').length });
+    patterns.push({ re, value, fixed: k.replace(/\{\}/g, '').length, sep: k.includes(SEP) });
   }
   patterns.sort((a, b) => b.fixed - a.fixed);
   return { exact, patterns, cache: new Map() };
@@ -59,6 +59,8 @@ function whole(c, text) {
   for (const p of c.patterns) {
     const m = p.re.exec(text);
     if (!m) continue;
+    // "A · B" is two texts: a pattern meant for one must not swallow both.
+    if (!p.sep && m.slice(1).some((a) => a.includes(SEP))) continue;
     // Each {} is translated too ("Next: Rest · 2 min").
     const out = fill(p.value, m.slice(1), (a) => translate(c, a));
     if (out !== null && out !== undefined) return out;
