@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFrames, pointsText, nativeApi, exposureText, openInAppLink } from '../js/nativeCamera.js';
+import { parseFrames, pointsText, nativeApi, exposureText, openInAppLink, NativeCamera } from '../js/nativeCamera.js';
 import { buildSampler } from '../js/detector.js';
 
 test('parseFrames splits the app frames text', () => {
@@ -31,6 +31,25 @@ test('nativeApi needs a new enough app', () => {
   const api = { version: () => 1 };
   assert.equal(nativeApi({ TrackTimeNative: api }), api);
   assert.equal(nativeApi({ TrackTimeNative: { version: () => { throw new Error('x'); } } }), null);
+});
+
+test('spare() tells the app when its heavy work may run: on change and once a second', (t) => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const sent = [];
+  const cam = new NativeCamera({ version: () => 9, spare: (u) => sent.push(u) });
+  cam.spare(0); cam.spare(0); cam.spare(0);  // every frame while riders may cross
+  assert.deepEqual(sent, [0]);
+  cam.spare(25000); cam.spare(25000);        // the spare time after a lap
+  assert.deepEqual(sent, [0, 25000]);
+  now += 1000;                               // said again now and then (a camera restart forgets it)
+  cam.spare(25000);
+  assert.deepEqual(sent, [0, 25000, 25000]);
+  cam.spare(-1);                             // Stop
+  assert.deepEqual(sent, [0, 25000, 25000, -1]);
+  // An app older than interface 9 has no spare(): nothing breaks.
+  const old = new NativeCamera({ version: () => 8 });
+  assert.doesNotThrow(() => { old.spare(0); old.spare(12000); });
 });
 
 test('exposure text and the open-in-app link', () => {

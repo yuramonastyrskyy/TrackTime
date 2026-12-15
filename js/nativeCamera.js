@@ -76,6 +76,8 @@ export class NativeCamera {
     this.height = 0;
     this.epochOffset = 0;
     this.n = 0;
+    this.spareSent = null; // last spare() value told to the app, and when (Date.now)
+    this.spareAt = 0;
   }
 
   info() {
@@ -105,6 +107,7 @@ export class NativeCamera {
         throw err;
       }
     }
+    this.spareSent = null; // a new camera start forgets it: say it again
     this.api.start(JSON.stringify({ fps, slowmo }));
     i = await this.waitFor((x) => (x.running && x.width > 0) || x.error, 10000);
     if (!i.running || !i.width) throw new Error(i.error || 'The camera did not start');
@@ -155,14 +158,15 @@ export class NativeCamera {
   /**
    * The stitched picture of [from, to] (ms, frame clock): resolves to
    * { ok: true, width, height, t0, stepMs, speed, gain, frames, jpeg (base64) }
-   * or { ok: false, why }. Made on the app's worker; polled here.
+   * or { ok: false, why }. Made on the app's worker, which (app interface 9)
+   * waits for the spare time after the lap, at most 30 s; polled here.
    */
-  async bandPicture(from, to, waitMs = 6000) {
+  async bandPicture(from, to, waitMs = 40000) {
     let id;
     try { id = this.api.bandBuild(from, to); } catch (e) { return { ok: false, why: String(e) }; }
     const end = Date.now() + waitMs;
     while (Date.now() < end) {
-      await sleep(80);
+      await sleep(150);
       let text = '';
       try { text = this.api.bandTake(id); } catch (e) { return { ok: false, why: String(e) }; }
       if (text) { try { return JSON.parse(text); } catch { return { ok: false, why: 'bad answer' }; } }
@@ -171,6 +175,21 @@ export class NativeCamera {
   }
   /** Shutter while locked, in ns (0 = as metered). */
   shutter(ns) { try { this.api.shutter(ns); } catch { /* older app */ } }
+
+  /**
+   * When the app's heavy work (rider identification, the stitched
+   * photo-finish) may run, so it never slows the camera while riders cross
+   * (app interface 9, QuietWork.java): until > 0 = the spare time after a lap,
+   * until then (ms, frame clock); 0 = riders may cross now; -1 = not timing,
+   * any time. Called every frame: sent when it changes, and once a second.
+   */
+  spare(until) {
+    const now = Date.now();
+    if (until === this.spareSent && now - this.spareAt < 1000) return;
+    this.spareSent = until;
+    this.spareAt = now;
+    try { if (typeof this.api.spare === 'function') this.api.spare(until); } catch { /* older app */ }
+  }
 
   lock() { try { return this.api.lock(); } catch { return false; } }
   unlock() { try { this.api.unlock(); } catch { /* ignored */ } }

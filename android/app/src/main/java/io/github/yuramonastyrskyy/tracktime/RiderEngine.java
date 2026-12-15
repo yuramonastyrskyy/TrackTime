@@ -48,6 +48,9 @@ public final class RiderEngine implements AutoCloseable {
         OrtSession.SessionOptions o = new OrtSession.SessionOptions();
         o.setIntraOpNumThreads(Math.max(1, threads));
         o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+        // The helper thread sleeps between steps instead of spinning: the same
+        // numbers, less heat on a phone that films and times at once.
+        o.addConfigEntry("session.intra_op.allow_spinning", "0");
         det = env.createSession(detModel, o);
         reid = env.createSession(reidModel, o);
         detIn = det.getInputNames().iterator().next();

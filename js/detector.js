@@ -427,6 +427,16 @@ export function inRestWindow(counter, time, resumeEarlyMs = RESUME_EARLY_MS) {
 }
 
 /**
+ * When the rest window `time` is in ends (detection starts again; frame
+ * clock), or 0 outside it. The Android app does its heavy work (rider
+ * identification, the stitched photo-finish) before then, so it never slows
+ * the camera while riders cross.
+ */
+export function restEnd(counter, time, resumeEarlyMs = RESUME_EARLY_MS) {
+  return inRestWindow(counter, time, resumeEarlyMs) ? counter.lastTime + counter.ignoreMs - resumeEarlyMs : 0;
+}
+
+/**
  * Auto ignore time: the window after a counted crossing follows the pace.
  * It is a share (`ratio`) of the expected lap, the faster of the target for
  * the lap being ridden (fast end of its range) and the faster of the last
