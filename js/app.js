@@ -103,6 +103,7 @@ let stream = null;           // the camera; in demo mode a stand-in while a vide
 // The preview copy (/preview/) does it with ?demo, to try a pull request on a video.
 const DEMO = document.documentElement.hasAttribute('data-demo')
   || (/\/preview\//.test(location.pathname) && new URLSearchParams(location.search).has('demo'));
+const demoLog = DEMO ? [] : null; // see "demo log"
 let detector = null, sampler = null, samples = null;
 // Plan strip stepping aside in Set up (see keepPlanOffMarkers).
 let planOverMarkers = false, planTop = 0;
@@ -219,13 +220,13 @@ function boardSent({ text, ms }) {
   if (!boardLap || boardLap.linkMs !== null || text !== boardLap.text) return;
   boardLap.linkMs = ms;
   boardSlowLink = Math.max(boardSlowLink, ms);
-  recorder?.log('board', { lap: boardLap.lap, detectMs: boardLap.detectMs, linkMs: ms });
+  rlog('board', { lap: boardLap.lap, detectMs: boardLap.detectMs, linkMs: ms });
   board.emit();
 }
 // The board's link interval when the lap time arrived (firmware 4): a slow
 // one means the radio nap was still on and held the time back.
 function boardLinkSaid({ ms, napping }) {
-  recorder?.log('boardLink', { lap: boardLap?.lap, intervalMs: ms, ...(napping ? { napping: true } : {}) });
+  rlog('boardLink', { lap: boardLap?.lap, intervalMs: ms, ...(napping ? { napping: true } : {}) });
 }
 function boardDelayText() {
   if (!boardLap) return '';
@@ -525,7 +526,7 @@ function startWorkout(def) {
 function wkTap(type) {
   if (!wkLive()) return;
   wk.taps.push({ type, t: nowDet() });
-  recorder?.log('workout', { detail: type });
+  rlog('workout', { detail: type });
   if (session) { session.workout = { def: wk.def, taps: wk.taps }; persistSession(); }
   wkTick();
 }
@@ -594,7 +595,7 @@ wkEls.editLapBtn.addEventListener('click', () => {
     const r = counter.editLast(ms, nowDet());
     if (!r) return false;
     if (session) { sessionEdit(session, r.lap, r.ms, frameEpoch(r.at)); persistSession(); }
-    recorder?.log('edit', { lap: r.lap, lapMs: Math.round(r.ms), detail: `was ${Math.round(r.was.ms)}` });
+    rlog('edit', { lap: r.lap, lapMs: Math.round(r.ms), detail: `was ${Math.round(r.was.ms)}` });
     renderLaps();
     boardShowLast();
     wkTick();
@@ -1021,7 +1022,7 @@ function remoteState() {
 async function remoteCommand(cmd) {
   const a = cmd.args && typeof cmd.args === 'object' ? cmd.args : {};
   const no = (note) => ({ ok: false, note });
-  recorder?.log('remote', { detail: cmd.type });
+  rlog('remote', { detail: cmd.type });
   switch (cmd.type) {
     case 'start':
       if (isActive()) return { ok: true };
@@ -1242,7 +1243,7 @@ function setState(s) {
   renderWorkoutSetup();
   if (s === 'timing' && wkLive()) wkTick();
   renderLaps();
-  recorder?.log('state', { detail: s });
+  rlog('state', { detail: s });
   drawOverlay();
 }
 const isActive = () => state === 'learning' || state === 'armed' || state === 'timing';
@@ -1447,7 +1448,7 @@ async function setCameraFps(fps) {
   } else {
     cameraNote = '';
   }
-  recorder?.log('detector', { detail: describeCamera() });
+  rlog('detector', { detail: describeCamera() });
 }
 /**
  * Test: asks for the top rate the camera reports (getCapabilities), at 720p,
@@ -1484,7 +1485,7 @@ async function setCameraMaxFps() {
       ? `Top rate: asked for ${top}, got ${got}.`
       : `Top rate: asked for ${top}, got ${got}${notes.length ? ` (${[...new Set(notes)].join(', ')})` : ''}.`;
   }
-  recorder?.log('detector', { detail: describeCamera() });
+  rlog('detector', { detail: describeCamera() });
 }
 function showCameraError(title, msg) {
   els.cameraErrorTitle.textContent = title;
@@ -1565,6 +1566,10 @@ async function startDemoVideo(file) {
   if (demoUrl) URL.revokeObjectURL(demoUrl);
   demoUrl = URL.createObjectURL(file);
   demoName = file.name;
+  demoLog.length = 0;
+  setText($('demoLogCount'), '0');
+  $('demoLogVideo').removeAttribute('src');
+  $('demoLogVideo').hidden = true;
   // Stands in for the camera stream: no tracks, so the camera controls stay off.
   stream = { demo: true, getVideoTracks: () => [], getTracks: () => [] };
   els.video.srcObject = null;
@@ -1653,6 +1658,88 @@ class RecordedRiders {
   }
   ridersInfo() { return { queued: 0, working: 0, recorded: this.frames.length }; }
 }
+
+// ---------- demo log: what happened, at which moment of the video ----------
+// Every event the Record video log gets (crossings, laps, singles, rests,
+// state, edits…) also goes here in demo mode, stamped with the video time.
+// The ☰ button on the demo bar opens it; tapping a row plays that moment in a
+// second player inside the sheet, so the main video and the timing go on.
+const DEMO_LOG_MAX = 3000;
+const DEMO_LOG_SKIP = new Set(['second', 'boardLink']); // once a second / per lap radio noise
+/** One log line: to the recording's log (Record video) and, in demo mode, to the demo log. */
+function rlog(type, fields = {}) {
+  recorder?.log(type, fields);
+  if (!demoLog || !stream?.demo || DEMO_LOG_SKIP.has(type)) return;
+  // frameT is the video's own clock in demo mode (rVFC mediaTime, ms).
+  const vt = typeof fields.frameT === 'number' && timeSource === 'media' ? fields.frameT : Math.round(els.video.currentTime * 1000);
+  demoLog.push({ vt, type, ...fields });
+  if (demoLog.length > DEMO_LOG_MAX) demoLog.splice(0, demoLog.length - DEMO_LOG_MAX);
+  if ($('demoLog').open) appendDemoLogRow(demoLog[demoLog.length - 1], true);
+  setText($('demoLogCount'), String(demoLog.length));
+}
+const mmssT = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}.${Math.floor((ms % 1000) / 100)}`;
+const LOG_KIND = { lap: 'ok', start: 'ok', single: 'warn', ignored: 'dim', retract: 'warn', relearn: 'warn', undo: 'warn', edit: 'warn', state: 'info' };
+function demoLogText(e) {
+  const bits = [];
+  if (e.lap != null) bits.push(`lap ${e.lap}`);
+  if (e.lapMs != null) bits.push(`${(e.lapMs / 1000).toFixed(2)} s`);
+  if (e.sinceMs != null) bits.push(`${(e.sinceMs / 1000).toFixed(1)} s after the last`);
+  if (e.ignoreMs != null && !e.detail) bits.push(`ignore ${(e.ignoreMs / 1000).toFixed(1)} s`);
+  if (e.detail) bits.push(e.detail);
+  return bits.join(' · ');
+}
+function appendDemoLogRow(e, scroll) {
+  const list = $('demoLogList');
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = `dl-row ${LOG_KIND[e.type] || ''}`;
+  row.dataset.vt = String(e.vt);
+  const time = document.createElement('span'); time.className = 'dl-t'; time.textContent = mmssT(e.vt);
+  const type = document.createElement('b'); type.className = 'dl-type'; type.textContent = e.type;
+  const text = document.createElement('span'); text.className = 'dl-text'; text.textContent = demoLogText(e);
+  row.append(time, type, text);
+  row.setAttribute('translate', 'no');
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  list.append(row);
+  if (scroll && nearBottom) list.scrollTop = list.scrollHeight;
+}
+function renderDemoLog() {
+  const list = $('demoLogList');
+  list.textContent = '';
+  const shown = $('demoLogLaps').checked ? demoLog.filter((e) => ['start', 'lap', 'single', 'ignored', 'retract', 'quick', 'team2', 'undo', 'edit', 'state'].includes(e.type)) : demoLog;
+  for (const e of shown) appendDemoLogRow(e, false);
+  $('demoLogEmpty').hidden = demoLog.length > 0;
+  list.scrollTop = list.scrollHeight;
+}
+$('demoLogBtn').addEventListener('click', () => {
+  const v = $('demoLogVideo');
+  if (demoUrl && v.getAttribute('src') !== demoUrl) v.src = demoUrl;
+  renderDemoLog();
+  $('demoLog').showModal();
+});
+$('demoLogLaps').addEventListener('change', renderDemoLog);
+$('demoLogClose').addEventListener('click', () => { $('demoLogVideo').pause(); $('demoLog').close(); });
+$('demoLog').addEventListener('close', () => $('demoLogVideo').pause());
+$('demoLogList').addEventListener('click', (e) => {
+  const row = e.target.closest('.dl-row');
+  if (!row) return;
+  for (const r of $('demoLogList').querySelectorAll('.dl-row.sel')) r.classList.remove('sel');
+  row.classList.add('sel');
+  // A little before the moment, so the crossing is seen coming.
+  const v = $('demoLogVideo'), at = Number(row.dataset.vt) / 1000;
+  v.hidden = false;
+  v.currentTime = Math.max(0, at - 2);
+  v.play().catch(() => {});
+  setText($('demoLogAt'), `${mmssT(Number(row.dataset.vt))} − 2 s`);
+});
+$('demoLogSave').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify({ video: demoName, events: demoLog }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(demoName || 'demo').replace(/\.[^.]+$/, '')}-demo-log.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
 
 // ---------- frame loop ----------
 const hasVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
@@ -1766,7 +1853,7 @@ function detectFrame(t, read) {
     if (!resting) {
       resting = true;
       detector.skipGap();
-      recorder?.log('rest', { frameT: Math.round(t), detail: `detection paused until ${(RESUME_EARLY_MS / 1000).toFixed(1)} s before the window ends` });
+      rlog('rest', { frameT: Math.round(t), detail: `detection paused until ${(RESUME_EARLY_MS / 1000).toFixed(1)} s before the window ends` });
       drawOverlay();
     }
     // The photo-finish still needs the frames just after a crossing: read
@@ -1778,7 +1865,7 @@ function detectFrame(t, read) {
   }
   if (resting) {
     resting = false;
-    recorder?.log('resume', { frameT: Math.round(t) });
+    rlog('resume', { frameT: Math.round(t) });
   }
   read();
   stripBuf?.push(t, stripCol);
@@ -1787,11 +1874,11 @@ function detectFrame(t, read) {
   const hit = detector.push(samples, t);
   lastFrameT = t;
   if (detector.relearns !== relearnsBefore) {
-    recorder?.log('relearn', { frameT: t, detail: 'line looked covered for 4 s; re-learned the empty line' });
+    rlog('relearn', { frameT: t, detail: 'line looked covered for 4 s; re-learned the empty line' });
   }
   if (detector.singles.length !== singlesBefore) {
     const at = detector.singles[detector.singles.length - 1];
-    recorder?.log('single', { frameT: at, detail: 'one rider or passer-by, not a team: ignored' });
+    rlog('single', { frameT: at, detail: 'one rider or passer-by, not a team: ignored' });
     if (detector.singles.length > 50) detector.singles.splice(0, 25);
     if (detector.retracted[detector.retracted.length - 1] === at) retractQuick(at);
   }
@@ -1828,7 +1915,7 @@ function updateIgnore() {
   updateQuick();
   if (ms === counter.ignoreMs) return;
   counter.ignoreMs = ms;
-  if (state === 'timing') recorder?.log('ignore', { ignoreMs: ms, detail: `ignore next ${(ms / 1000).toFixed(1)} s` });
+  if (state === 'timing') rlog('ignore', { ignoreMs: ms, detail: `ignore next ${(ms / 1000).toFixed(1)} s` });
   board.nap(Math.floor(ms / 1000)); // whole seconds, rounded down: the radio wakes a little early
 }
 
@@ -1846,13 +1933,13 @@ function updateQuick() {
   const from = target ? counter.lastTime + target - QUICK_EARLY_MS : Infinity;
   if (from === detector.quickFrom) return;
   detector.quickFrom = from;
-  if (state === 'timing' && from !== Infinity) recorder?.log('quick', { frameT: Math.round(from), detail: `first wheel counts from ${((from - counter.lastTime) / 1000).toFixed(1)} s` });
+  if (state === 'timing' && from !== Infinity) rlog('quick', { frameT: Math.round(from), detail: `first wheel counts from ${((from - counter.lastTime) / 1000).toFixed(1)} s` });
 }
 /** The quick crossing at `at` was one rider: take its lap back, the team's crossing counts instead. */
 function retractQuick(at) {
   const last = counter.laps[counter.laps.length - 1];
   if (!last || last.at !== at) return; // not a counted lap (ignored, or undone already)
-  recorder?.log('retract', { frameT: Math.round(at), lap: last.lap, lapMs: Math.round(last.ms), detail: 'quick lap was one rider: taken back' });
+  rlog('retract', { frameT: Math.round(at), lap: last.lap, lapMs: Math.round(last.ms), detail: 'quick lap was one rider: taken back' });
   if (boardLap?.lap === last.lap) boardLap = null;
   undoLastLap({ quiet: true });
   board.show('a|--', true); // not the lap before: the right time follows in a moment
@@ -1898,7 +1985,7 @@ function readFrame() {
   if (useGpu) {
     try { glSampler.read(els.video, samples, strip ? stripCol : null); } catch (err) {
       glSampler = null; readTimes = null;
-      recorder?.log('detector', { detail: `GPU sampling failed (${err?.message || err}); using canvas` });
+      rlog('detector', { detail: `GPU sampling failed (${err?.message || err}); using canvas` });
       readCanvas();
       return;
     }
@@ -1913,7 +2000,7 @@ function readFrame() {
     if (c < g) glSampler = null;
     readTimes = null;
     readerNote = `pixel read: gpu ${g.toFixed(1)} ms, canvas ${c.toFixed(1)} ms -> ${c < g ? 'canvas' : 'gpu'}`;
-    recorder?.log('detector', { detail: readerNote });
+    rlog('detector', { detail: readerNote });
   }
 }
 
@@ -1938,7 +2025,7 @@ function prepareDetector({ keepClock = false } = {}) {
     ncam.setSampler(sampler, strip);
     setupBand();
     timeSource = 'native';
-    recorder?.log('detector', { detail: `${proc.width}x${proc.height}, ${sampler.sampleCount} samples, ${sampler.rowCount} rows, app camera ${vw}x${vh}` });
+    rlog('detector', { detail: `${proc.width}x${proc.height}, ${sampler.sampleCount} samples, ${sampler.rowCount} rows, app camera ${vw}x${vh}` });
     return;
   }
   const canvas = document.createElement('canvas');
@@ -1952,7 +2039,7 @@ function prepareDetector({ keepClock = false } = {}) {
     try { glSampler = new GLSampler(sampler, strip); } catch { glSampler = null; }
     if (glSampler && forced !== 'gpu') readTimes = { gpu: [], canvas: [] };
   }
-  recorder?.log('detector', { detail: `${proc.width}x${proc.height}, ${sampler.sampleCount} samples, ${sampler.rowCount} rows, ${glSampler ? 'gpu' : 'canvas'}, camera ${vw}x${vh}` });
+  rlog('detector', { detail: `${proc.width}x${proc.height}, ${sampler.sampleCount} samples, ${sampler.rowCount} rows, ${glSampler ? 'gpu' : 'canvas'}, camera ${vw}x${vh}` });
 }
 
 // ---------- timing ----------
@@ -2064,16 +2151,16 @@ function setStat(el, value, unit) {
 }
 
 function onCrossing(t) {
-  if (wkLive() && wk.paused) { recorder?.log('paused', { frameT: Math.round(t) }); return; } // the clocks stand still
+  if (wkLive() && wk.paused) { rlog('paused', { frameT: Math.round(t) }); return; } // the clocks stand still
   const r = counter.crossing(t);
-  if (recorder) {
+  if (recorder || demoLog) {
     // Session time of the crossing frame (the detector confirms it a few frames later).
-    const ms = Math.round(recorder.now() - (lastFrameT - t));
-    const fields = { ms, frameT: Math.round(t) };
+    const fields = recorder ? { ms: Math.round(recorder.now() - (lastFrameT - t)) } : {};
+    fields.frameT = Math.round(t);
     if (r.type === 'lap') Object.assign(fields, { lap: r.lap, lapMs: Math.round(r.ms) });
     if (detector?.quickChecking === t) fields.detail = 'quick: first wheel, team check still running';
     if (r.type === 'ignored') fields.sinceMs = Math.round(r.since);
-    recorder.log(r.type, fields);
+    rlog(r.type, fields);
   }
   if ((r.type === 'start' || r.type === 'lap') && stripBuf) {
     finishPending.push({ key: r.type === 'start' ? 0 : r.lap, at: t, ms: r.type === 'lap' ? r.ms : null, epoch: frameEpoch(t) });
@@ -2154,7 +2241,7 @@ function lookForSecond(now) {
   const found = at === undefined ? null : team2.take(at, leadCrossings(counter));
   if (!found) return;
   const { lap } = found;
-  recorder?.log('team2', { frameT: Math.round(found.at), detail: `gap ${Math.round(found.gap)}`, ...(lap ? { lap: lap.lap, lapMs: Math.round(lap.ms) } : {}) });
+  rlog('team2', { frameT: Math.round(found.at), detail: `gap ${Math.round(found.gap)}`, ...(lap ? { lap: lap.lap, lapMs: Math.round(lap.ms) } : {}) });
   saySecond(found);
   if (session) { saveSecond(); persistSession(); }
   renderSecond();
@@ -2221,7 +2308,7 @@ function buildFinish(p) {
   }) : Promise.resolve(null);
   finishBuilding.add(p);
   const stitched = bandNow ? ncam.bandPicture(p.at - PF.beforeMs, p.at + PF.afterMs).then((r) => {
-    if (!r?.ok) { recorder?.log('finish', { detail: `lap ${p.key}: no stitched picture (${r?.why || '?'}), one column per frame instead` }); return null; }
+    if (!r?.ok) { rlog('finish', { detail: `lap ${p.key}: no stitched picture (${r?.why || '?'}), one column per frame instead` }); return null; }
     return {
       blob: new Blob([base64Bytes(r.jpeg)], { type: 'image/jpeg' }), width: r.width, height: r.height,
       t0: r.t0 - p.at, stepMs: r.stepMs, frames: r.frames.map((f) => f + r.t0 - p.at),
@@ -2253,7 +2340,7 @@ function setupBand() {
     const b = buildBandLine(vidW(), vidH(), settings.line, bandCols(i.fpsTarget || 60));
     if (ncam.setBand(bandText(b)) === b.rows * b.cols) band = b;
   } catch { band = null; }
-  recorder?.log('detector', { detail: band ? `photo-finish band ${band.rows}x${band.cols}, step ${band.step.toFixed(1)} px` : 'photo-finish: one column per frame' });
+  rlog('detector', { detail: band ? `photo-finish band ${band.rows}x${band.cols}, step ${band.step.toFixed(1)} px` : 'photo-finish: one column per frame' });
 }
 /** Settings › Camera (app) › Shutter: 1/N s while timing (ISO makes up the light), 0 = as metered. */
 function applyShutter() {
@@ -2397,7 +2484,7 @@ function undoLastLap({ quiet = false } = {}) {
   const undone = counter.undoLast();
   if (undone?.restart) {
     // The crossing after a pause: it is waited for again.
-    recorder?.log('undo', { detail: 'restart' });
+    rlog('undo', { detail: 'restart' });
     renderLaps();
     wkTick();
     updateIgnore();
@@ -2410,7 +2497,7 @@ function undoLastLap({ quiet = false } = {}) {
   renderPlan();
   wkTick();
   updateIgnore();
-  if (!quiet) recorder?.log('undo', { lap: undone?.lap, detail: undone ? 'lap' : 'start' });
+  if (!quiet) rlog('undo', { lap: undone?.lap, detail: undone ? 'lap' : 'start' });
   if (counter.startTime === null && (state === 'timing')) setState('armed');
   if (!quiet) boardShowLast();
   renderLaps();
@@ -2985,7 +3072,7 @@ els.clearBtn.addEventListener('click', () => {
   if (!second) return;
   resetClear();
   els.camMenu.close();
-  recorder?.log('clear');
+  rlog('clear');
   counter.reset();
   team2.reset();
   boardShowLast();
@@ -3028,7 +3115,7 @@ function releaseWakeLock() {
   wakeLock = null;
 }
 document.addEventListener('visibilitychange', () => {
-  recorder?.log('visibility', { detail: document.visibilityState });
+  rlog('visibility', { detail: document.visibilityState });
   if (document.visibilityState !== 'visible') { recorder?.flush(); return; }
   if (detector) {
     requestWakeLock();
