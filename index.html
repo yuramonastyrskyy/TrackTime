@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=108">
+  <link rel="stylesheet" href="styles.css?v=109">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
   <!-- Ukrainian (js/i18n.js): the page stays hidden until it is translated, so English doesn't flash first. -->
   <style>.i18n-wait body { visibility: hidden; }</style>
@@ -876,7 +876,7 @@
         <div class="grab"></div>
         <header class="sheet-head"><h2 id="demoLogTitle">Log</h2><button id="demoLogClose" class="btn sm ghost" type="button">Close</button></header>
         <div class="sheet-body tight">
-          <p class="dl-help">Tap a line to watch that moment (from 2 s before) below. The ride and the main video go on.</p>
+          <p class="dl-help">Tap a line to see that moment below, paused on its frame. The ride and the main video go on.</p>
           <video id="demoLogVideo" class="dl-video" muted playsinline controls hidden></video>
           <p id="demoLogAt" class="dl-help" translate="no"></p>
           <div class="dl-tools">
@@ -922,6 +922,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=108"></script>
+  <script type="module" src="js/app.js?v=109"></script>
 </body>
 </html>

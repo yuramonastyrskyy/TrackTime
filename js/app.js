@@ -1663,7 +1663,7 @@ class RecordedRiders {
 // Every event the Record video log gets (crossings, laps, singles, rests,
 // state, edits…) also goes here in demo mode, stamped with the video time.
 // The ☰ button on the demo bar opens it; tapping a row plays that moment in a
-// second player inside the sheet, so the main video and the timing go on.
+// second player inside the sheet (paused on that frame), so the main video and the timing go on.
 const DEMO_LOG_MAX = 3000;
 const DEMO_LOG_SKIP = new Set(['second', 'boardLink']); // once a second / per lap radio noise
 /** One log line: to the recording's log (Record video) and, in demo mode, to the demo log. */
@@ -1725,12 +1725,12 @@ $('demoLogList').addEventListener('click', (e) => {
   if (!row) return;
   for (const r of $('demoLogList').querySelectorAll('.dl-row.sel')) r.classList.remove('sel');
   row.classList.add('sel');
-  // A little before the moment, so the crossing is seen coming.
+  // The exact frame of the event, paused there (the player's controls step on from it).
   const v = $('demoLogVideo'), at = Number(row.dataset.vt) / 1000;
   v.hidden = false;
-  v.currentTime = Math.max(0, at - 2);
-  v.play().catch(() => {});
-  setText($('demoLogAt'), `${mmssT(Number(row.dataset.vt))} − 2 s`);
+  v.pause();
+  v.currentTime = at;
+  setText($('demoLogAt'), mmssT(Number(row.dataset.vt)));
 });
 $('demoLogSave').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify({ video: demoName, events: demoLog }, null, 1)], { type: 'application/json' });

@@ -281,7 +281,7 @@ export default {
   'Log: what happened, by video time': 'Журнал: що сталося, за часом відео',
   'Log': 'Журнал',
   'Close': 'Закрити',
-  'Tap a line to watch that moment (from 2 s before) below. The ride and the main video go on.': 'Торкніться рядка, щоб переглянути цей момент (з 2 с раніше) нижче. Заїзд і основне відео тривають.',
+  'Tap a line to see that moment below, paused on its frame. The ride and the main video go on.': 'Торкніться рядка, щоб побачити цей момент нижче, на паузі на його кадрі. Заїзд і основне відео тривають.',
   'Crossings and laps only': 'Лише перетини й кола',
   'Save .json': 'Зберегти .json',
   'Nothing yet: start timing.': 'Поки нічого: почніть хронометраж.',
