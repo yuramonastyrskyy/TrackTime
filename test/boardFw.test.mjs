@@ -15,6 +15,7 @@ function fakeBoard({ drop = () => false, partition = true } = {}) {
     listen(fn) { b.listeners.add(fn); return () => b.listeners.delete(fn); },
     async write(p, withResponse) {
       b.writes++; if (withResponse) b.withResp++;
+      b.biggest = Math.max(b.biggest || 0, p.length);
       const op = String.fromCharCode(p[0]);
       if (op === 'B') {
         if (!partition) { say('err nospace Partition Could Not be Found'); return; }
@@ -41,10 +42,12 @@ test('board info and piece sizes', () => {
   assert.deepEqual(parseInfo('fw 3 mtu 517'), { fw: 3, mtu: 517 });
   assert.deepEqual(parseInfo('fw 7'), { fw: 7, mtu: 23 });
   assert.equal(parseInfo(''), null);
-  assert.equal(pieceSize(517), 509);
+  assert.equal(pieceSize(517), 507); // 512-byte writes: Android 13+ crashes on 514
   assert.equal(pieceSize(247), 239);
   assert.equal(pieceSize(23), 15);
-  assert.equal(pieceSize(9999), 509);
+  assert.equal(pieceSize(9999), 507);
+  assert.equal(pieceSize(515), 507);
+  assert.equal(pieceSize(514), 506);
 });
 
 test('packets', () => {
@@ -76,6 +79,7 @@ test('sends the whole file', async () => {
   assert.deepEqual(Uint8Array.from(b.got), f);
   assert.equal(last, 1);
   assert.ok(b.withResp >= 2 && b.withResp < b.writes / 4, 'mostly writes without response');
+  assert.equal(b.biggest, 512, 'no write over 512 bytes (the app crashed on 514)');
 });
 
 test('goes back for lost pieces', async () => {

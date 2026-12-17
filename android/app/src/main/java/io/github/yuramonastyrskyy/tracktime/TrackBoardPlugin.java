@@ -76,6 +76,8 @@ public class TrackBoardPlugin extends Plugin {
     static final UUID UPDATE = UUID.fromString("7a1e0003-5c2b-4d8e-9f00-7472616b7469");
     static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final long SCAN_MS = 15000;
+    /** Most bytes in one write: BluetoothGatt throws on more (Android 13+). js/boardFw.js MAX_WRITE. */
+    static final int MAX_WRITE = 512;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private BluetoothLeScanner scanner;
@@ -375,15 +377,20 @@ public class TrackBoardPlugin extends Plugin {
     private void updWrite(byte[] data, boolean withResponse) {
         if (updCh == null || gatt == null) { toUpd("wrote", false); return; }
         if (writing) { nextUpd = data; nextUpdResp = withResponse; return; }
+        // Android 13+ throws (it doesn't just return false) on a packet over
+        // MAX_WRITE bytes; that crashed the app when updates sent 514.
+        if (data.length > MAX_WRITE) { toUpd("wrote", false); return; }
         int type = withResponse ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
         boolean ok;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ok = gatt.writeCharacteristic(updCh, data, type) == 0;
-        } else {
-            updCh.setWriteType(type);
-            updCh.setValue(data);
-            ok = gatt.writeCharacteristic(updCh);
-        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ok = gatt.writeCharacteristic(updCh, data, type) == 0;
+            } else {
+                updCh.setWriteType(type);
+                updCh.setValue(data);
+                ok = gatt.writeCharacteristic(updCh);
+            }
+        } catch (RuntimeException e) { toUpd("wrote", false); return; }
         if (ok) { writing = true; writingUpd = true; updTries = 0; return; }
         // The stack is busy (it has a short queue): try again in a moment, for up to a second.
         if (++updTries > 100) { updTries = 0; toUpd("wrote", false); return; }
@@ -396,14 +403,17 @@ public class TrackBoardPlugin extends Plugin {
         if (ch == null || gatt == null) return;
         if (writing) { next = text; return; }
         byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        if (data.length > MAX_WRITE) return; // Android 13+ would throw
         boolean ok;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ok = gatt.writeCharacteristic(ch, data, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == 0;
-        } else {
-            ch.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
-            ch.setValue(data);
-            ok = gatt.writeCharacteristic(ch);
-        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ok = gatt.writeCharacteristic(ch, data, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == 0;
+            } else {
+                ch.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                ch.setValue(data);
+                ok = gatt.writeCharacteristic(ch);
+            }
+        } catch (RuntimeException e) { return; }
         writing = ok;
         if (ok) { sentText = text; sentAt = SystemClock.elapsedRealtime(); }
         if (!ok) next = text; // try again after the next write callback or reconnect

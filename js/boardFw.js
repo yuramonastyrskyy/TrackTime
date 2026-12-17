@@ -21,8 +21,11 @@ export function parseInfo(text) {
   return m ? { fw: Number(m[1]), mtu: m[2] ? Number(m[2]) : 23 } : null;
 }
 
-/** Bytes of file per 'D' packet for a link MTU (3 bytes ATT header, 5 ours). */
-export const pieceSize = (mtu) => Math.max(12, Math.min(Number(mtu) || 23, 517) - 3 - 5);
+/** Most bytes one Bluetooth write may carry: Android (13+) throws on more, and Chrome refuses it. */
+export const MAX_WRITE = 512;
+
+/** Bytes of file per 'D' packet for a link MTU (3 bytes ATT header, 5 ours), never over MAX_WRITE in all. */
+export const pieceSize = (mtu) => Math.max(12, Math.min((Number(mtu) || 23) - 3, MAX_WRITE) - 5);
 
 const le32 = (out, at, v) => { out[at] = v & 255; out[at + 1] = (v >>> 8) & 255; out[at + 2] = (v >>> 16) & 255; out[at + 3] = (v >>> 24) & 255; };
 export function beginPacket(size) { const p = new Uint8Array(5); p[0] = 66; le32(p, 1, size); return p; }
