@@ -198,3 +198,29 @@ test('subFrame places the crossing between frames (app, 60 fps)', () => {
   assert.ok(Math.abs(hits.true - trueCross) < 3, `sub-frame ${hits.true.toFixed(2)} vs ${trueCross.toFixed(2)}`);
   assert.ok(hits.true < hits.false);
 });
+
+test('sharp riders (short shutter): 3 close behind each other are a team, 1 or 2 are not', () => {
+  // 17 Dec 2026, Shutter 1/1000 at 60 fps: each rider covers the line ~80 ms,
+  // a bike length apart (~150 ms quiet), so a team of 3 covers only ~230 ms.
+  const s = buildSampler(540, 960);
+  const riders = (starts, dur, fps) => {
+    const det = new LineDetector(s);
+    det.bg = new Float32Array(s.sampleCount);
+    const step = 1000 / fps, t0 = 5000;
+    let hit = null;
+    for (let t = 0; t < t0 + 3000; t += step) {
+      const on = starts.some((a) => t >= t0 + a && t < t0 + a + dur);
+      hit = det.step(on ? 0.3 : 0, 0, t) ?? hit;
+    }
+    return hit === null ? null : hit - t0;
+  };
+  for (const fps of [30, 60]) {
+    const team = riders([0, 230, 460], 80, fps);
+    assert.ok(team !== null && Math.abs(team) <= 1000 / fps, `${fps} fps: team of 3 at ${team}`);
+    assert.equal(riders([0], 80, fps), null, `${fps} fps: lone rider`);
+    assert.equal(riders([0, 230], 80, fps), null, `${fps} fps: two riders`);
+    assert.equal(riders([0, 700, 1400], 80, fps), null, `${fps} fps: three lone riders far apart`);
+  }
+  // One sharp rider seen as wheel, body, wheel (short gaps) is still one rider.
+  assert.equal(riders([0, 60, 120], 40, 60), null, 'one rider in pieces');
+});

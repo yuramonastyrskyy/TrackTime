@@ -35,6 +35,14 @@ export const DEFAULT_TUNING = {
   groupWindowMs: 1500,   // ...within this long after its first wheel. One rider: ~0.1-0.33 s.
   groupLevel: 0.03,      // share of track rows that counts as "covered" for the team check
                          // (low, so small riders high up on the track still count)
+  // A team also counts when this many riders cross one after another (0 = off).
+  // With a short shutter a sharp rider covers the line only ~70-100 ms, so a
+  // team of 3 riders a bike length apart stays under groupMinCoverMs; between
+  // its riders the line goes quiet for ~150 ms. Blurred 30 fps riders run into
+  // one long cover instead, which groupMinCoverMs catches.
+  groupMinRiders: 3,
+  riderGapMs: 100,       // covered frames this far apart (or more) are two riders, not one
+  teamGapMs: 600,        // ...and riders further apart than this are not one team
   stuckMs: 4000,         // line "covered" this long without a break = the picture changed; relearn
   stuckFrames: 9,        // recent frames whose median becomes the new empty-line image
   passGapMs: 333,        // a new pass needs this much quiet time on the line
@@ -227,8 +235,8 @@ export class LineDetector {
     // camera, covers it for well under 0.3 s. Wait until it is clearly a team.
     if (this.pending) {
       const p = this.pending;
-      p.covered += cov;
-      if (p.covered >= t.groupMinCoverMs) { if (!p.quick) hit = p.time; this.pending = null; }
+      this._feed(p, h[h.length - 1]);
+      if (this._isTeam(p)) { if (!p.quick) hit = p.time; this.pending = null; }
       else if (time - p.time > t.groupWindowMs) {
         this.singles.push(p.time);
         if (p.quick) { this.retracted.push(p.time); if (this.retracted.length > 50) this.retracted.splice(0, 25); }
@@ -239,14 +247,14 @@ export class LineDetector {
     while (this.cand < h.length && time - h[this.cand].time >= t.lookaheadMs) {
       const r = this._judge(this.cand);
       if (r !== null && hit === null && !this.pending) {
-        let covered = 0;
-        for (let i = this.cand; i < h.length; i++) covered += h[i].cov;
-        if (covered >= t.groupMinCoverMs) hit = r;
+        const p = { time: r, covered: 0, riders: 0, lastOn: null, quick: false };
+        for (let i = this.cand; i < h.length; i++) this._feed(p, h[i]);
+        if (this._isTeam(p)) hit = r;
         else {
           // Not a team yet: wait for the rest (a quick crossing is counted now, and checked the same way).
-          const quick = r >= this.quickFrom;
-          this.pending = { time: r, covered, quick };
-          if (quick) hit = r;
+          p.quick = r >= this.quickFrom;
+          this.pending = p;
+          if (p.quick) hit = r;
         }
       }
       this._notePass(h[this.cand], r);
@@ -259,6 +267,22 @@ export class LineDetector {
     while (drop + 1 < this.cand && h[drop + 1].time <= oldest - t.apronLookbackMs) drop++;
     if (drop) { h.splice(0, drop); this.cand -= drop; }
     return hit;
+  }
+
+  /** Adds one frame to a possible team: its covered time, and its riders (covered stretches with quiet between). */
+  _feed(p, frame) {
+    p.covered += frame.cov;
+    if (!frame.cov) return;
+    const gap = p.lastOn === null ? Infinity : frame.time - p.lastOn;
+    if (gap > this.t.teamGapMs) p.riders = 1;      // first rider, or the line was quiet too long: start again
+    else if (gap >= this.t.riderGapMs) p.riders++;  // quiet in between: the next rider
+    p.lastOn = frame.time;
+  }
+
+  /** A team: the line covered long enough, or enough riders close behind each other. */
+  _isTeam(p) {
+    const t = this.t;
+    return p.covered >= t.groupMinCoverMs || (t.groupMinRiders > 0 && p.riders >= t.groupMinRiders);
   }
 
   /** Adds a judged frame to the passes: r starts a new one, coverage counts while the line is not quiet for long. */
