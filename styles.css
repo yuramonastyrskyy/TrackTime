@@ -1292,3 +1292,13 @@ body.pages-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { d
 .tt .dev-mute { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid var(--tt-border); background: rgba(10, 22, 34, .8); color: var(--tt-text); display: grid; place-items: center; }
 .tt .dev-mute svg { width: 20px; height: 20px; }
 .tt .dev-spk.muted .dev-mute { background: var(--tt-text); color: var(--tt-on-light); }
+
+/* demo build: the video's controls over the camera screen */
+.tt .demo-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 600 var(--tt-fs-micro)/1.35 var(--tt-font-mono); color: var(--tt-text-2); font-variant-numeric: tabular-nums; }
+.tt .demo-bar[hidden] { display: none; }
+.tt .demo-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--tt-r-md); border: 1px solid var(--tt-border); background: var(--tt-surface-1); color: var(--tt-text); }
+.tt .demo-btn svg { width: 18px; height: 18px; }
+.tt .demo-btn:disabled { opacity: .4; }
+.tt .demo-bar input[type=range] { flex: 1; min-width: 90px; accent-color: #f5c84c; }
+.tt .demo-bar input[type=range]:disabled { opacity: .4; }
+.tt .demo-name { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

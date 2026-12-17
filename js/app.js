@@ -97,7 +97,12 @@ const announcer = new Announcer({ mode: settings.voice, lang: speechLang() });
 const counter = new LapCounter(settings.ignoreSec * 1000);
 const team2 = new SecondTeam(); // the team behind, see "second team"
 let state = 'off';           // off | setup | learning | armed | timing
-let stream = null;
+let stream = null;           // the camera; in demo mode a stand-in while a video file plays (stream.demo)
+// Demo build (/demo, see scripts/build-pages.sh): the same flow, but the camera
+// step picks a video file, which plays through the live pipeline.
+// The preview copy (/preview/) does it with ?demo, to try a pull request on a video.
+const DEMO = document.documentElement.hasAttribute('data-demo')
+  || (/\/preview\//.test(location.pathname) && new URLSearchParams(location.search).has('demo'));
 let detector = null, sampler = null, samples = null;
 // Plan strip stepping aside in Set up (see keepPlanOffMarkers).
 let planOverMarkers = false, planTop = 0;
@@ -684,7 +689,8 @@ function fillRide() {
   pg.rideBoardRow.hidden = !els.boardBtn || els.boardBtn.closest('[hidden]') !== null;
   setText(pg.rideBoardText, els.boardStatusText?.textContent || 'Not connected');
   setText(pg.rideBoardBtn, board.state !== 'off' ? 'Disconnect' : 'Connect');
-  setText(pg.rideGoLabel, cameraOn() ? 'Done' : 'Turn on camera');
+  setText(pg.rideGoLabel, cameraOn() ? 'Done' : DEMO ? 'Pick a video' : 'Turn on camera');
+  if (DEMO) $('rideGoIcon').setAttribute('href', cameraOn() ? '#i-camera' : '#i-film');
 }
 pg.homeNewBtn.addEventListener('click', () => workouts.newWorkout());
 pg.rideBack.addEventListener('click', () => (usesWorkout(rideType) && groupStep ? showGroupStep() : showRideType()));
@@ -757,6 +763,7 @@ function rideDef(def) {
  * null. Browser: MediaRecorder is checked when recording starts.
  */
 function recBlocked() {
+  if (DEMO && !native) return 'Off in demo mode: the picture comes from a video file.';
   if (!native) return null;
   if (typeof native.recSupported !== 'function') return 'Needs a newer TrackTime app: install the latest one to record.';
   if (settings.slowmo) return "Off while Slow-motion 120 fps is on (Settings › Camera): the phone can't film and time at 120 at once.";
@@ -1299,7 +1306,7 @@ function renderLayout() {
 /** Ride settings › Turn on camera: the page stays until the picture is up. */
 function cameraStarting(on) {
   pg.rideGoBtn.disabled = on;
-  setText(pg.rideGoLabel, on ? 'Starting camera…' : cameraOn() ? 'Done' : 'Turn on camera');
+  setText(pg.rideGoLabel, on ? (DEMO ? 'Opening the video…' : 'Starting camera…') : cameraOn() ? 'Done' : DEMO ? 'Pick a video' : 'Turn on camera');
 }
 function cameraRunning() {
   cameraStarting(false);
@@ -1308,6 +1315,7 @@ function cameraRunning() {
   els.panel.hidden = false;
 }
 async function startCamera() {
+  if (DEMO && !native) { pickDemoVideo(); return; } // the file picker needs this tap
   els.cameraError.hidden = true;
   cameraStarting(true);
   if (native) { startNativeCamera(); return; }
@@ -1389,6 +1397,7 @@ function cameraConstraints(fps) {
 /** What the camera gives now and what it says it can do, for Settings and the log. */
 let cameraNote = '';
 function describeCamera() {
+  if (stream?.demo) return `Demo video: ${els.video.videoWidth || '?'}×${els.video.videoHeight || '?'}.`;
   const vt = stream?.getVideoTracks()[0];
   if (!vt) return 'Camera off.';
   const st = safe(() => vt.getSettings()) || {};
@@ -1482,7 +1491,7 @@ function showCameraError(title, msg) {
   els.cameraErrorText.textContent = msg;
   els.cameraError.hidden = false;
   cameraStarting(false);
-  setText(pg.rideGoLabel, 'Try the camera again');
+  setText(pg.rideGoLabel, DEMO ? 'Pick another video' : 'Try the camera again');
 }
 
 /**
@@ -1497,6 +1506,7 @@ function stopCamera() {
     try { cam.stop(); } catch { /* already off */ }
     document.documentElement.classList.remove('native-cam');
   }
+  if (stream?.demo) stopDemoVideo();
   if (stream) {
     for (const t of stream.getTracks()) t.stop();
     stream = null;
@@ -1515,6 +1525,135 @@ function stopCamera() {
 }
 $('camClose').addEventListener('click', stopCamera);
 
+// ---------- demo: a video file in place of the camera ----------
+// The demo build (/demo) picks a video at Ride settings' last step: a Record
+// video part, say. It goes through the same detection, laps, voice, workouts,
+// photo-finish and summary; lap times come from the video's own clock (rVFC
+// mediaTime). Picked with it: the session's log .json (its finish-line markers,
+// this run only) and rider frames .jsonl (android/tools/RiderReplay.java output,
+// for rider identification as in the Android app).
+let demoUrl = null;
+let demoRiders = null;       // RecordedRiders when rider frames were picked with the video
+let demoName = '';
+const demoBar = $('demoBar');
+function pickDemoVideo() {
+  const input = $('demoFile');
+  input.value = '';
+  input.click();
+}
+$('demoFile').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  const file = files.find((f) => f.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv)$/i.test(f.name));
+  const logFile = files.find((f) => /\.json$/i.test(f.name));
+  const ridersFile = files.find((f) => /\.jsonl$/i.test(f.name));
+  if (!file) { showCameraError('No video picked', 'Pick a video file (for example a Record video part), with its log .json if you have it.'); return; }
+  if (logFile) {
+    try {
+      const log = JSON.parse(await logFile.text());
+      if (log.info?.line?.top && log.info.line.inner) { settings.line = log.info.line; } // this run only, not saved
+    } catch { /* not a TrackTime log: keep the markers */ }
+  }
+  demoRiders = null;
+  if (ridersFile) {
+    try { demoRiders = new RecordedRiders(await ridersFile.text()); } catch { showToast('The .jsonl has no rider frames: timing runs without riders', 'info'); }
+  }
+  startDemoVideo(file);
+});
+async function startDemoVideo(file) {
+  els.cameraError.hidden = true;
+  cameraStarting(true);
+  if (demoUrl) URL.revokeObjectURL(demoUrl);
+  demoUrl = URL.createObjectURL(file);
+  demoName = file.name;
+  // Stands in for the camera stream: no tracks, so the camera controls stay off.
+  stream = { demo: true, getVideoTracks: () => [], getTracks: () => [] };
+  els.video.srcObject = null;
+  els.video.muted = true;
+  els.video.loop = false;
+  els.video.src = demoUrl;
+  els.video.hidden = false;
+  try { await els.video.play(); } catch (err) {
+    stopDemoVideo();
+    stream = null;
+    els.video.hidden = true;
+    showCameraError("The video didn't play", `${err?.name || 'Unknown error'}. Try an .mp4 file.`);
+    return;
+  }
+  cameraRunning();
+  demoBar.hidden = false;
+  renderDemoBar();
+  setState('setup');
+  if (!webLoop) { webLoop = true; scheduleFrame(); }
+}
+function stopDemoVideo() {
+  els.video.pause();
+  els.video.removeAttribute('src');
+  els.video.load();
+  if (demoUrl) URL.revokeObjectURL(demoUrl);
+  demoUrl = null;
+  demoRiders = null;
+  demoBar.hidden = true;
+}
+const mmss = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––');
+function renderDemoBar() {
+  if (demoBar.hidden) return;
+  const v = els.video, active = isActive();
+  setText($('demoTime'), `${mmss(v.currentTime)} / ${mmss(v.duration)}`);
+  const seek = $('demoSeek');
+  if (document.activeElement !== seek) seek.value = v.duration ? String(Math.round((v.currentTime / v.duration) * 1000)) : '0';
+  // A jump in the video's clock would break the lap times: no seeking while timing.
+  seek.disabled = active;
+  $('demoRestart').disabled = active;
+  $('demoPlayIcon').setAttribute('href', v.paused ? '#i-play' : '#i-pause');
+  $('demoPlay').setAttribute('aria-label', v.paused ? 'Play the video' : 'Pause the video');
+  $('demoName').textContent = demoName;
+}
+$('demoPlay').addEventListener('click', () => {
+  if (els.video.paused) { if (els.video.ended) els.video.currentTime = 0; els.video.play().catch(() => {}); } else els.video.pause();
+});
+$('demoRestart').addEventListener('click', () => { if (!isActive()) { els.video.currentTime = 0; els.video.play().catch(() => {}); } });
+$('demoSeek').addEventListener('input', (e) => {
+  if (isActive() || !els.video.duration) return;
+  els.video.currentTime = (Number(e.target.value) / 1000) * els.video.duration;
+});
+for (const ev of ['play', 'pause', 'seeked', 'loadedmetadata']) els.video.addEventListener(ev, () => { if (stream?.demo) renderDemoBar(); });
+els.video.addEventListener('ended', () => {
+  if (!stream?.demo) return;
+  renderDemoBar();
+  showToast('The video ended', 'info');
+});
+
+/**
+ * Demo: rider frames described on a computer by the app's own models
+ * (android/tools/RiderReplay.java, one JSON line per frame, times in video ms)
+ * stand in for the app's rider plugin, so js/riders.js runs as it does live:
+ * leaders after Stop, the review sheet, Send. Frames are handed over as the
+ * video reaches them.
+ */
+class RecordedRiders {
+  constructor(text) {
+    this.frames = text.split('\n').filter((l) => l.trim()).map((l) => { const o = JSON.parse(l); return o.r || o; })
+      .filter((f) => typeof f.t === 'number').sort((a, b) => a.t - b.t);
+    if (!this.frames.length) throw new Error('no frames');
+    this.i = 0; this.until = Infinity;
+  }
+  get hasRiders() { return true; }
+  ridersStart() {
+    // From where the video is now: frames before Start are not this session's.
+    this.i = 0; this.until = Infinity;
+    while (this.i < this.frames.length && this.frames[this.i].t < lastFrameT) this.i++;
+    return true;
+  }
+  ridersLap() {}
+  ridersStop() { this.until = lastFrameT; }
+  ridersPull() {
+    const out = [], lim = Math.min(this.until, lastFrameT);
+    while (this.i < this.frames.length && this.frames[this.i].t <= lim) out.push(this.frames[this.i++]);
+    return out;
+  }
+  ridersInfo() { return { queued: 0, working: 0, recorded: this.frames.length }; }
+}
+
 // ---------- frame loop ----------
 const hasVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 function scheduleFrame() {
@@ -1526,12 +1665,13 @@ function scheduleFrame() {
 function frameTime(now, meta) {
   // Pick one clock per session and stick to it; lap times are differences.
   if (!timeSource) {
-    if (meta && typeof meta.captureTime === 'number' && meta.captureTime > 0) timeSource = 'capture';
+    if (stream?.demo && typeof meta?.mediaTime === 'number') timeSource = 'media'; // a video file: its own clock
+    else if (meta && typeof meta.captureTime === 'number' && meta.captureTime > 0) timeSource = 'capture';
     else if (meta && typeof meta.mediaTime === 'number' && meta.mediaTime > 0) timeSource = 'media';
     else timeSource = 'now';
   }
   if (timeSource === 'capture' && meta?.captureTime) return meta.captureTime;
-  if (timeSource === 'media' && meta?.mediaTime) return meta.mediaTime * 1000;
+  if (timeSource === 'media' && typeof meta?.mediaTime === 'number') return meta.mediaTime * 1000;
   return now;
 }
 
@@ -1586,6 +1726,8 @@ function onFrame(now, meta) {
     els.fps.textContent = resting ? `${fps}${of} fps · rest` : `${fps}${of} fps${glSampler && !readTimes ? ' · gpu' : ''}`;
     if ($('settings').open) $('camInfo').textContent = `${describeCamera()} Now: ${ratesText()}`;
     fpsFrames = 0; fpsSince = now;
+    if (riderRun && session && stream?.demo) pollRiders(lastFrameT);
+    if (stream?.demo) renderDemoBar();
     if (recorder) {
       recorder.log('second', {
         fps, cam: rates.capture || undefined, shown: rates.presented || undefined, screen: rates.screen || undefined, detFrames: sec.frames, track: +sec.track.toFixed(3), apron: +sec.apron.toFixed(3),
@@ -1860,6 +2002,8 @@ function startTiming() {
     const i = ncam.info();
     camStats = { minFps: Infinity, dropped0: i.dropped || 0 };
     startRiders(i);
+  } else if (stream?.demo && demoRiders) {
+    startRiders(null);
   }
   setState('learning');
   requestWakeLock();
@@ -1936,7 +2080,7 @@ function onCrossing(t) {
   }
   if ((r.type === 'start' || r.type === 'lap') && riderRun) {
     riderRun.addCrossing(r.type === 'start' ? 0 : r.lap, t);
-    ncam?.ridersLap(t);
+    riderSource()?.ridersLap(t);
   }
   if (r.type === 'start' || r.type === 'lap') {
     const at = frameEpoch(t);
@@ -2969,6 +3113,8 @@ let riderBook = loadRiderBook();
 let riderRun = null;        // this session's (or, after Stop, the last session's) rider matching
 let riderWaiting = false;   // after Stop, until the app has described the last frames
 let riderWaitTimer = null;
+/** Who describes the frames: the app's camera, or (demo) rider frames picked with the video. */
+const riderSource = () => ncam || (stream?.demo ? demoRiders : null);
 const ridersAvailable = () => !!native && (() => { try { return native.version() >= RIDERS_MIN; } catch { return false; } })();
 
 function loadRiderBook() {
@@ -2982,11 +3128,12 @@ function startRiders(info) {
   clearTimeout(riderWaitTimer);
   riderWaiting = false;
   riderRun = null;
-  if (!ncam?.hasRiders || settings.riders === false) return;
-  if (modelsState().state === 'missing') { showToast('Rider models are not downloaded: Settings > Riders', 'info'); return; }
+  const src = riderSource();
+  if (!src?.hasRiders || settings.riders === false) return;
+  if (ncam && modelsState().state === 'missing') { showToast('Rider models are not downloaded: Settings > Riders', 'info'); return; }
   // About 30 frames a second is enough for the models: every 2nd at 60 fps, every 4th at 120.
   const every = Math.max(1, Math.round((info?.fpsTarget || 60) / 30));
-  if (ncam.ridersStart(settings.line, every)) {
+  if (src.ridersStart(settings.line, every)) {
     riderRun = new RiderRun(settings.line, riderBook);
     riderRun.sessionId = session?.id;
   }
@@ -2994,17 +3141,19 @@ function startRiders(info) {
 
 /** Frames the app has described: into their crossing windows; windows that are complete get matched. */
 function pollRiders(now) {
-  if (!riderRun || !ncam) return true;
-  const info = ncam.ridersInfo();             // first: idle now means every frame so far is in the pull below
-  riderRun.addFrames(ncam.ridersPull());
+  const src = riderSource();
+  if (!riderRun || !src) return true;
+  const info = src.ridersInfo();              // first: idle now means every frame so far is in the pull below
+  riderRun.addFrames(src.ridersPull());
   const idle = !info.queued && !info.working;
   if (idle) riderRun.finishUpTo(now);
   return idle;
 }
 
 function stopRiders() {
-  if (!riderRun || !ncam) return;
-  ncam.ridersStop();
+  const src = riderSource();
+  if (!riderRun || !src) return;
+  src.ridersStop();
   const s = lastSession;
   if (!s || s.id !== riderRun.sessionId) { riderRun = null; return; }
   riderWaiting = true;
@@ -3027,7 +3176,7 @@ function stopRiders() {
 function attachRiders(s) {
   if (!riderRun || !s) return;
   s.riders = riderRun.summary([0, ...s.laps.map((l) => l.lap)]);
-  try { s.riders.stats = ncam?.ridersInfo() || null; } catch { /* only for checking afterwards */ }
+  try { s.riders.stats = riderSource()?.ridersInfo() || null; } catch { /* only for checking afterwards */ }
   persistSession(s);
   saveRiderBook();
 }

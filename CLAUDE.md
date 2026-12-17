@@ -7,12 +7,12 @@ Static web app (no build step) on GitHub Pages: velodrome lap timing from the ph
 - `node scripts/screenshot.mjs out.png --click cameraBtn,settingsBtn`: phone-size screenshot with a fake camera; prints app errors, exit 1 on any. `--hash '#pm=…'`, `--size 844x390`, `--scale 2`. The app opens in the last mode used (Record the first time; no mode page, a top-right Record / Remote switch `#modeSwitch`); `modeRemote` taps that switch. Elements hidden before the camera is on need `cameraBtn` first (it picks Free riding, taps Record, turns on the camera).
 - `node test/remote-e2e.mjs [shots-dir]`: coach remote end to end (two pages, local MQTT brokers; needs `ws`).
 - `node test/run-clip.mjs part.mp4 --log log.json [--rest]`: replay a recorded clip through the detector (needs ffmpeg).
-- `bash scripts/build-pages.sh <live> <pr> <num> <out>`: the Pages build (live at /, newest open PR at /preview/).
+- `bash scripts/build-pages.sh <live> <pr> <num> <out>`: the Pages build (live at /, main again at /demo/ with `data-demo` = pick a video instead of the camera, newest open PR at /preview/, `?demo` there too).
 
 ## Every release (hard rules)
 - Bump `?v=N` on both `styles.css` and `js/app.js` in index.html, and `VERSION` in sw.js.
 - A new file the app loads goes into sw.js `SHELL`, or it won't work offline.
-- Storage keys keep the `'tracktime.` / `'tracktime-rec'` / `'tracktime-v` prefixes: build-pages.sh rewrites them for the preview copy.
+- Storage keys keep the `'tracktime.` / `'tracktime-rec'` / `'tracktime-v` prefixes: build-pages.sh rewrites them for the preview and demo copies.
 - `js/detector.js`, `js/secondTeam.js`, `js/boardFw.js`, `js/boardPreview.js`, `js/plan.js`, `js/session.js`, `js/riders.js`, `js/history.js`, `js/workout.js`, `js/workoutEngine.js`, `js/workoutVoice.js`, `js/presets.js`, `js/rideTypes.js`, `js/backNav.js`, `js/i18n/core.js`, `js/i18n/uk.js` use no browser APIs (tested in Node). Keep it that way.
 - New text on screen (index.html or JS) needs its Ukrainian in `js/i18n/uk.js`; `npm test` lists what index.html lacks.
 
