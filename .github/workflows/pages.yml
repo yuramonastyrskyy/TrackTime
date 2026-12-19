@@ -3,6 +3,8 @@
 #   /preview/    the newest open pull request (from this repo), to try on the
 #                phone before merging. It keeps its own settings, sessions,
 #                recordings and offline cache, and shows a "PREVIEW" badge.
+#   /demo/       main again in demo mode: Ride settings picks a video file in
+#                place of the camera. Own storage, "DEMO" badge.
 # Needs Settings > Pages > Source = "GitHub Actions".
 # Runs on a push to main and after "Preview trigger" (any branch push or a PR
 # opening/closing) or "Board firmware" (board.yml). Running from main is what
