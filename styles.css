@@ -1318,3 +1318,6 @@ body.pages-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { d
 .tt .dl-row.info .dl-type { color: var(--tt-text-2); }
 .tt .dl-row.sel { background: var(--tt-surface-2, #1a3048); }
 .tt .demo-bar > button, .tt .demo-bar > input { pointer-events: auto; }
+/* demo build: the simulated LED time board, top right over the picture */
+.tt .demo-board { position: absolute; right: var(--tt-gutter-r); top: calc(var(--tt-safe-top) + 172px); width: 144px; height: 72px; border-radius: 6px; border: 3px solid #222; box-shadow: 0 4px 16px rgba(0, 0, 0, .5); background: #000; }
+.tt .demo-board[hidden] { display: none; }

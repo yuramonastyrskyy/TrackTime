@@ -13,7 +13,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- ?v= : bump with each release so in-app browsers without the service worker also load the new files. -->
-  <link rel="stylesheet" href="styles.css?v=109">
+  <link rel="stylesheet" href="styles.css?v=110">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
   <!-- Ukrainian (js/i18n.js): the page stays hidden until it is translated, so English doesn't flash first. -->
   <style>.i18n-wait body { visibility: hidden; }</style>
@@ -368,6 +368,7 @@
         <button id="demoLogBtn" class="demo-btn demo-log-btn" type="button" aria-label="Log: what happened, by video time"><svg aria-hidden="true"><use href="#i-list"/></svg><span id="demoLogCount" translate="no">0</span></button>
         <span id="demoName" class="demo-name" translate="no"></span>
       </div>
+      <canvas id="demoBoard" class="demo-board" width="256" height="128" aria-label="Simulated time board" hidden></canvas>
       <div class="hud-top">
         <button id="camClose" class="cam-close" type="button" aria-label="Close the camera and go back"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
         <div id="status" class="status st-setup" role="status">
@@ -922,6 +923,6 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="js/app.js?v=109"></script>
+  <script type="module" src="js/app.js?v=110"></script>
 </body>
 </html>

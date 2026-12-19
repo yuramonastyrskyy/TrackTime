@@ -13,6 +13,7 @@ import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
 import { LapBoard, boardSupported, nativeCanUpdate } from './board.js';
 import { updateOffer, looksLikeFirmware } from './boardFw.js';
 import { initDevices } from './devicesView.js';
+import { timeFrame, waitFrame, isWaiting, BOARD_W, BOARD_H } from './boardPreview.js';
 import { planFromHash, planToHash, planProgress, boardParts, bandTag, summarize } from './plan.js';
 import {
   newSession, sessionStart, sessionLap, sessionUndo, sessionEdit,
@@ -1586,6 +1587,9 @@ async function startDemoVideo(file) {
   }
   cameraRunning();
   demoBar.hidden = false;
+  $('demoBoard').hidden = false;
+  simBoard.key = '';
+  paintSimBoard();
   renderDemoBar();
   setState('setup');
   if (!webLoop) { webLoop = true; scheduleFrame(); }
@@ -1598,6 +1602,7 @@ function stopDemoVideo() {
   demoUrl = null;
   demoRiders = null;
   demoBar.hidden = true;
+  $('demoBoard').hidden = true;
 }
 const mmss = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––');
 function renderDemoBar() {
@@ -1740,6 +1745,44 @@ $('demoLogSave').addEventListener('click', () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
+
+// ---------- demo: a simulated LED time board ----------
+// Over the picture, top right: what the real board would show, drawn like the
+// firmware (js/boardPreview.js): every text the app sends the board (colour,
+// time, riding-line bar), and the waiting dots once the nap time has passed.
+// It runs on the video's clock, so pausing the video holds it.
+const simBoard = { msg: board.last, at: null, step: 0, key: '' };
+{
+  const write = board.write.bind(board);
+  board.write = (text) => {
+    if (DEMO && !String(text).startsWith('!')) { simBoard.msg = String(text); simBoard.at = els.video.currentTime * 1000; paintSimBoard(); }
+    return write(text);
+  };
+}
+function paintSimBoard() {
+  const cv = $('demoBoard');
+  if (!stream?.demo || cv.hidden) return;
+  const now = els.video.currentTime * 1000;
+  // A rewind to before the last time: the board shows it until the next one.
+  const waiting = simBoard.at != null && now >= simBoard.at && isWaiting(simBoard.msg, simBoard.at || 1, board.napSec, now);
+  const key = waiting ? `w${simBoard.step % 3}` : `t${simBoard.msg}`;
+  if (key === simBoard.key) return;
+  simBoard.key = key;
+  const frame = waiting ? waitFrame(simBoard.step) : timeFrame(simBoard.msg);
+  const g = cv.getContext('2d'), cw = cv.width / BOARD_W, ch = cv.height / BOARD_H;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < BOARD_H; y++) {
+    for (let x = 0; x < BOARD_W; x++) {
+      const c = frame[y * BOARD_W + x];
+      g.fillStyle = c || '#151a1f';
+      g.beginPath();
+      g.arc((x + 0.5) * cw, (y + 0.5) * ch, (c ? 0.42 : 0.3) * cw, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+}
+setInterval(() => { if (!els.video.paused) simBoard.step++; paintSimBoard(); }, 400); // the firmware's dots step every 400 ms
 
 // ---------- frame loop ----------
 const hasVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;

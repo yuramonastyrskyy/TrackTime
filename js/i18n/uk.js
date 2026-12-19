@@ -278,6 +278,7 @@ export default {
   'Pause the video': 'Пауза',
   'Play the video': 'Відтворити відео',
   'Video position': 'Місце у відео',
+  'Simulated time board': 'Імітація табло часу',
   'Log: what happened, by video time': 'Журнал: що сталося, за часом відео',
   'Log': 'Журнал',
   'Close': 'Закрити',
