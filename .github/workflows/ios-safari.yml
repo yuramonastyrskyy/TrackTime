@@ -15,26 +15,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   safari:
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.mac }}
+    runs-on: macos-26 # the Intel ones take over 6 minutes just to start the simulator
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Allow Safari to be driven
-        run: |
-          sudo safaridriver --enable
-          safaridriver -p 4447 & sleep 3
-          curl -sv -m 20 http://localhost:4447/status || true
-          lsof -nP -iTCP:4447 || true
-          kill %1 || true
+        run: sudo safaridriver --enable
       - name: TrackTime in Safari
         run: node test/ios/ios-safari.mjs ios-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-shots-${{ matrix.mac }}
+          name: ios-shots
           path: ios-shots
           retention-days: 3

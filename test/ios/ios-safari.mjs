@@ -61,6 +61,14 @@ async function safari() {
   console.log(`simulator ${dev.name} ${dev.udid}`);
   if (dev.state !== 'Booted') execFileSync('xcrun', ['simctl', 'boot', dev.udid]);
   execFileSync('xcrun', ['simctl', 'bootstatus', dev.udid], { stdio: 'ignore', timeout: 600000 });
+  // A fresh simulator needs a minute before its Safari answers: show it, open Safari once.
+  execFileSync('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', dev.udid]);
+  for (let k = 0; k < 6; k++) {
+    try { execFileSync('xcrun', ['simctl', 'openurl', dev.udid, `http://localhost:${PORT}/warm-up`], { stdio: 'ignore', timeout: 60000 }); break; } catch { await sleep(5000); }
+  }
+  await sleep(15000);
+  const shot = async (name) => { execFileSync('xcrun', ['simctl', 'io', dev.udid, 'screenshot', path.join(out, `${name}.png`)], { stdio: 'ignore' }); };
+  await shot('00-simulator-ready');
   const wd = spawn('safaridriver', ['-p', String(WD)], { stdio: 'inherit' });
   wd.on('exit', (code, sig) => console.log(`safaridriver ended (${sig || code})`));
   const call = async (method, p, body) => {
@@ -69,12 +77,15 @@ async function safari() {
     if (v?.error) throw new Error(`${p.split('/').slice(3).join('/')}: ${v.error}: ${v.message}`);
     return v;
   };
+  for (let k = 0; ; k++) {
+    try { await call('GET', '/status'); break; } catch (e) { if (k >= 60) { wd.kill(); throw e; } await sleep(2000); }
+  }
   let session;
   for (let k = 0; !session; k++) {
     await sleep(3000);
     try {
       session = await call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': dev.udid } } });
-    } catch (e) { console.log(`session: ${e.message} ${e.cause || ''}`); if (k >= 5) { wd.kill(); throw e; } }
+    } catch (e) { console.log(`session: ${e.message} ${e.cause || ''}`); await shot(`00-no-session-${k}`); if (k >= 5) { wd.kill(); throw e; } }
   }
   console.log(`Safari ${session.capabilities.browserVersion}, iOS ${session.capabilities['safari:platformVersion'] || '?'}`);
   const S = `/session/${session.sessionId}`;
@@ -85,7 +96,7 @@ async function safari() {
       const el = Object.values(await call('POST', `${S}/element`, { using: 'css selector', value: sel }))[0];
       await call('POST', `${S}/element/${el}/click`, {});
     },
-    shot: async (name) => { execFileSync('xcrun', ['simctl', 'io', dev.udid, 'screenshot', path.join(out, `${name}.png`)], { stdio: 'ignore' }); },
+    shot,
     close: async () => { try { await call('DELETE', S); } catch { /* gone */ } wd.kill(); },
   };
 }
