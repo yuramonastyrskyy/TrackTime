@@ -78,7 +78,7 @@ function setText(el, text) { if (el.textContent !== text && el.textContent !== s
 // ---------- settings ----------
 const STORE_KEY = 'tracktime.settings.v1';
 const settings = Object.assign(
-  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, secondTeam: false, teams: 2, quickLap: true, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
+  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, secondTeam: false, teams: 2, quickLap: true, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, shutter: 1000, line: structuredClone(DEFAULT_LINE) },
   load(),
 );
 function load() {
@@ -86,6 +86,9 @@ function load() {
   try { s = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { /* private mode */ }
   // One-time switch to the coach's voice when it was added; a later choice sticks.
   if (!s.coachVoiceOffered) { if (s.voice === 'auto') s.voice = 'coach'; s.coachVoiceOffered = true; }
+  // One-time move from Auto to the 1/1000 default (sharp riders for photo-finish
+  // and rider recognition); a later choice sticks.
+  if (!s.shutterDefaulted) { if (!s.shutter) s.shutter = 1000; s.shutterDefaulted = true; }
   return s;
 }
 function save() {
@@ -2385,7 +2388,7 @@ function setupBand() {
   } catch { band = null; }
   rlog('detector', { detail: band ? `photo-finish band ${band.rows}x${band.cols}, step ${band.step.toFixed(1)} px` : 'photo-finish: one column per frame' });
 }
-/** Settings › Camera (app) › Shutter: 1/N s while timing (ISO makes up the light), 0 = as metered. */
+/** Settings › Camera (app) › Shutter (developer options; 1/1000 by default): 1/N s while timing (ISO makes up the light), 0 = as metered. */
 function applyShutter() {
   if (!ncam) return;
   ncam.shutter(settings.shutter ? 1e9 / settings.shutter : 0);
@@ -2897,7 +2900,7 @@ function renderSettingsIndex() {
   const voices = { coach: 'Coach voice', auto: 'Automatic voice', phone: 'Phone voice', clips: 'Recorded clips' };
   sum('voice', `${voices[settings.voice] || 'Automatic voice'} · gap to target ${settings.sayGap ? 'on' : 'off'}`);
   sum('camera', native
-    ? `${settings.slowmo ? 'Slow-motion 120 fps' : '60 fps'} · shutter ${settings.shutter ? `1/${settings.shutter}` : 'auto'}`
+    ? `${settings.slowmo ? 'Slow-motion 120 fps' : '60 fps'}${settings.dev ? ` · shutter ${settings.shutter ? `1/${settings.shutter}` : 'auto'}` : ''}`
     : settings.fps60 !== false ? '60 fps when the phone offers it' : '30 fps');
   const ridersRow = els.settings.querySelector('[data-go="riders"]');
   ridersRow.hidden = !ridersAvailable();

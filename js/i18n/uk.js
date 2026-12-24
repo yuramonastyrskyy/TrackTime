@@ -555,7 +555,7 @@ export default {
   'Brighter': 'Світліше',
   'darker: top ISO': 'темніше: максимальне ISO',
   'Shutter': 'Витримка',
-  'Shorter = sharper riders in photo-finish, but a grainier picture. Used while timing at 60 fps, not in slow-motion.': 'Коротша — чіткіші гонщики на фотофініші, але зернистіша картинка. Діє під час замірів на 60 к/с, не в сповільненій зйомці.',
+  'Shorter = sharper riders in photo-finish and rider recognition, but a grainier picture. Used while timing at 60 fps, not in slow-motion.': 'Коротша — чіткіші гонщики на фотофініші й для розпізнавання, але зернистіша картинка. Діє під час замірів на 60 к/с, не в сповільненій зйомці.',
   'Auto': 'Авто',
   'Photo-finish': 'Фотофініш',
   'Camera at 60 fps': 'Камера на 60 к/с',
