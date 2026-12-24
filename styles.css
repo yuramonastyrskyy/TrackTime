@@ -436,6 +436,8 @@ html.native-cam .tt video { display: none; }
 .tt .code { width: 130px; height: 52px; border-radius: 12px; border: 2px solid var(--tt-surface-3); background: var(--tt-bg); text-align: center; font: 800 20px var(--tt-font-mono); letter-spacing: .14em; text-transform: uppercase; flex: none; }
 .tt .code::placeholder { color: var(--tt-text-3); letter-spacing: .04em; font-weight: 600; text-transform: none; }
 .tt .linkstat { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--tt-text-2); }
+.tt .set-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; color: var(--tt-text-2); }
+.tt .set-note { color: var(--tt-text-2); }
 .tt .linkstat.ok { color: var(--tt-blue); }
 .tt .linkstat i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 .tt .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

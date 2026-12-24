@@ -35,6 +35,14 @@ export const nativeBoard = (w = globalThis) => {
 export const nativeCanUpdate = (n = nativeBoard()) => { try { return !!n && n.version() >= 2; } catch { return false; } };
 export const boardSupported = () => !!(nativeBoard() || (typeof navigator !== 'undefined' && navigator.bluetooth));
 
+/**
+ * iPhone or iPad. Every browser there runs on Apple's engine, which has no Web
+ * Bluetooth: it comes from the Bluefy browser or a Safari extension (beacio),
+ * and then navigator.bluetooth works here like in Chrome.
+ */
+export const isApplePhone = (n = globalThis.navigator) => !!n
+  && (/iPhone|iPad|iPod/.test(n.userAgent || '') || (n.platform === 'MacIntel' && n.maxTouchPoints > 1)); // iPadOS says it's a Mac
+
 export class LapBoard {
   constructor({ onState, onSent, onLink } = {}) {
     this.onState = onState;

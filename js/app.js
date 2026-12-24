@@ -10,7 +10,7 @@ import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF, buildBandLine
 import { PhotoFinishViewer } from './finishView.js';
 import { SessionRecorder, NativeSessionRecorder, store, formatBytes } from './recorder.js';
 import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
-import { LapBoard, boardSupported, nativeCanUpdate } from './board.js';
+import { LapBoard, boardSupported, isApplePhone, nativeCanUpdate } from './board.js';
 import { updateOffer, looksLikeFirmware } from './boardFw.js';
 import { initDevices } from './devicesView.js';
 import { timeFrame, waitFrame, isWaiting, BOARD_W, BOARD_H } from './boardPreview.js';
@@ -71,6 +71,11 @@ const els = {
 // Inside the TrackTime Android app: its own camera (see js/nativeCamera.js).
 const native = nativeApi();
 document.documentElement.classList.toggle('native-app', !!native);
+// iPhones run a simpler version: laps, voice, workouts and the board, without
+// photo-finish (Safari can't shorten the shutter, so the pictures only smear).
+const applePhone = !native && isApplePhone();
+const photoFinishOn = !applePhone;
+document.documentElement.classList.toggle('no-finish', !photoFinishOn);
 /** Sets text only when it changed, so nothing re-lays out for nothing. */
 // shown(): the page may show the text translated (js/i18n.js).
 function setText(el, text) { if (el.textContent !== text && el.textContent !== shown(text)) el.textContent = text; }
@@ -78,7 +83,7 @@ function setText(el, text) { if (el.textContent !== text && el.textContent !== s
 // ---------- settings ----------
 const STORE_KEY = 'tracktime.settings.v1';
 const settings = Object.assign(
-  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, secondTeam: false, teams: 2, quickLap: true, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, line: structuredClone(DEFAULT_LINE) },
+  { ignoreSec: 14, ignoreAuto: true, decimals: native ? 2 : 1, voice: 'coach', recordSound: false, countSingles: false, secondTeam: false, teams: 2, quickLap: true, stopwatchCode: '', sayGap: false, fps60: true, fpsMax: false, slowmo: false, shutter: 1000, line: structuredClone(DEFAULT_LINE) },
   load(),
 );
 function load() {
@@ -86,6 +91,9 @@ function load() {
   try { s = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { /* private mode */ }
   // One-time switch to the coach's voice when it was added; a later choice sticks.
   if (!s.coachVoiceOffered) { if (s.voice === 'auto') s.voice = 'coach'; s.coachVoiceOffered = true; }
+  // One-time move from Auto to the 1/1000 default (sharp riders for photo-finish
+  // and rider recognition); a later choice sticks.
+  if (!s.shutterDefaulted) { if (!s.shutter) s.shutter = 1000; s.shutterDefaulted = true; }
   return s;
 }
 function save() {
@@ -2056,7 +2064,7 @@ function prepareDetector({ keepClock = false } = {}) {
   samples = new Uint8Array(sampler.sampleCount);
   detector = new LineDetector(sampler, detectorTuning());
   if (!keepClock) { timeSource = null; mediaEpoch = null; }
-  try { strip = buildStripLine(proc.width, proc.height, settings.line); } catch { strip = null; }
+  try { strip = photoFinishOn ? buildStripLine(proc.width, proc.height, settings.line) : null; } catch { strip = null; }
   stripCol = strip ? new Uint8Array(strip.count * 3) : null;
   stripBuf = strip ? new StripBuffer(strip.count, 600) : null; // 600 frames: 10 s at 60 fps
   finishPending = [];
@@ -2385,7 +2393,7 @@ function setupBand() {
   } catch { band = null; }
   rlog('detector', { detail: band ? `photo-finish band ${band.rows}x${band.cols}, step ${band.step.toFixed(1)} px` : 'photo-finish: one column per frame' });
 }
-/** Settings › Camera (app) › Shutter: 1/N s while timing (ISO makes up the light), 0 = as metered. */
+/** Settings › Camera (app) › Shutter (developer options; 1/1000 by default): 1/N s while timing (ISO makes up the light), 0 = as metered. */
 function applyShutter() {
   if (!ncam) return;
   ncam.shutter(settings.shutter ? 1e9 / settings.shutter : 0);
@@ -2486,11 +2494,11 @@ $('pfFlip').setAttribute('aria-pressed', String(!!settings.pfFlip));
 finishView.setFlip(!!settings.pfFlip);
 els.laps.addEventListener('click', (e) => {
   const li = e.target.closest('li[data-lap]');
-  if (li) openFinish(Number(li.dataset.lap));
+  if (li && photoFinishOn) openFinish(Number(li.dataset.lap));
 });
 els.lastLap.addEventListener('click', () => {
   const last = counter.laps[counter.laps.length - 1];
-  if (last) openFinish(last.lap);
+  if (last && photoFinishOn) openFinish(last.lap);
 });
 
 // "Say gap to target": the gap of the lap just finished, and "next block" when
@@ -2873,7 +2881,7 @@ $('settingsBack').addEventListener('click', () => {
   else if (settingsBackTo === 'hub') showHub();
 });
 // Settings is a short index: one line per group with its current value; a tap opens that group alone.
-const SET_TITLES = { timing: 'Timing', voice: 'Voice', camera: 'Camera and photo-finish', riders: 'Riders', board: 'Time board', remote: 'Coach remote', stopwatch: 'Laptop stopwatch', display: 'Display', storage: 'Storage', about: 'About' };
+const SET_TITLES = { timing: 'Timing', voice: 'Voice', camera: photoFinishOn ? 'Camera and photo-finish' : 'Camera', riders: 'Riders', board: 'Time board', remote: 'Coach remote', stopwatch: 'Laptop stopwatch', display: 'Display', storage: 'Storage', about: 'About' };
 const APP_V = new URL(import.meta.url).searchParams.get('v') || '';
 function showSettingsGroup(sub) {
   const d = els.settings;
@@ -2897,7 +2905,7 @@ function renderSettingsIndex() {
   const voices = { coach: 'Coach voice', auto: 'Automatic voice', phone: 'Phone voice', clips: 'Recorded clips' };
   sum('voice', `${voices[settings.voice] || 'Automatic voice'} · gap to target ${settings.sayGap ? 'on' : 'off'}`);
   sum('camera', native
-    ? `${settings.slowmo ? 'Slow-motion 120 fps' : '60 fps'} · shutter ${settings.shutter ? `1/${settings.shutter}` : 'auto'}`
+    ? `${settings.slowmo ? 'Slow-motion 120 fps' : '60 fps'}${settings.dev ? ` · shutter ${settings.shutter ? `1/${settings.shutter}` : 'auto'}` : ''}`
     : settings.fps60 !== false ? '60 fps when the phone offers it' : '30 fps');
   const ridersRow = els.settings.querySelector('[data-go="riders"]');
   ridersRow.hidden = !ridersAvailable();
@@ -2968,6 +2976,17 @@ els.stopwatchCode.addEventListener('change', () => {
   lapLink.setCode(settings.stopwatchCode);
   save();
 });
+// iPhone without Bluetooth in the browser: the steps, and the link to open there.
+$('boardIphone').hidden = !applePhone || boardSupported();
+$('boardIphoneCopy').addEventListener('click', async () => {
+  const url = location.origin + location.pathname;
+  try { await navigator.clipboard.writeText(url); showToast('Link copied. Paste it in Bluefy.', 'ok'); } catch { showToast(url, 'info'); }
+});
+if (!photoFinishOn) {
+  setText($('setCameraName'), 'Camera');
+  setText($('gFinish'), 'Camera');
+  setText($('fps60Note'), 'More exact lap times when the phone offers it. Record + time always uses 30 fps.');
+}
 els.boardBtn.addEventListener('click', async () => {
   if (board.state !== 'off') { board.disconnect(); return; }
   els.boardStatus.hidden = false;
@@ -2976,6 +2995,7 @@ els.boardBtn.addEventListener('click', async () => {
     els.boardStatus.hidden = false;
     els.boardStatusText.textContent = native
       ? 'This version of the app has no Bluetooth yet. Install the newest TrackTime app.'
+      : applePhone ? 'No Bluetooth in this browser yet. Follow the steps below.'
       : 'No Bluetooth in this browser. Use Chrome on Android, or in Brave turn on brave://flags/#brave-web-bluetooth-api.';
     return;
   }
@@ -2986,7 +3006,8 @@ els.boardBtn.addEventListener('click', async () => {
     if (e?.name === 'NotFoundError' && /cancel/i.test(e.message || '')) return; // picker closed
     els.boardStatus.hidden = false;
     els.boardStatusText.textContent = /adapter|not available|disabled/i.test(e?.message || '')
-      ? 'Bluetooth is off or not allowed. Turn on Bluetooth (and Location on Android), give Chrome the Nearby devices permission, then try again.'
+      ? applePhone ? 'Bluetooth is off or not allowed. Turn it on in the iPhone settings, allow it for this browser, then try again.'
+      : 'Bluetooth is off or not allowed. Turn on Bluetooth (and Location on Android), give Chrome the Nearby devices permission, then try again.'
       : `Could not connect: ${e?.name || ''} ${e?.message || e}`;
   }
 });
@@ -3058,7 +3079,7 @@ async function testVoice() {
 }
 // The main page's board and speaker strips.
 devices = initDevices({
-  board, announcer, settings, save, boardSupported,
+  board, announcer, settings, save, boardSupported, applePhone,
   fw: {
     offer: () => (board.canUpdate() && !(native && !nativeCanUpdate()) ? updateOffer(board.info, fwLatest?.version ?? null) : 'none'),
     latest: () => fwLatest?.version ?? null,
