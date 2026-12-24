@@ -62,6 +62,7 @@ async function safari() {
   if (dev.state !== 'Booted') execFileSync('xcrun', ['simctl', 'boot', dev.udid]);
   execFileSync('xcrun', ['simctl', 'bootstatus', dev.udid], { stdio: 'ignore', timeout: 600000 });
   const wd = spawn('safaridriver', ['-p', String(WD)], { stdio: 'inherit' });
+  wd.on('exit', (code, sig) => console.log(`safaridriver ended (${sig || code})`));
   const call = async (method, p, body) => {
     const r = await fetch(`http://localhost:${WD}${p}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'content-type': 'application/json' } });
     const v = (await r.json()).value;
@@ -73,7 +74,7 @@ async function safari() {
     await sleep(3000);
     try {
       session = await call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': dev.udid } } });
-    } catch (e) { console.log(`session: ${e.message}`); if (k >= 5) { wd.kill(); throw e; } }
+    } catch (e) { console.log(`session: ${e.message} ${e.cause || ''}`); if (k >= 5) { wd.kill(); throw e; } }
   }
   console.log(`Safari ${session.capabilities.browserVersion}, iOS ${session.capabilities['safari:platformVersion'] || '?'}`);
   const S = `/session/${session.sessionId}`;
