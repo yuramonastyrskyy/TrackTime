@@ -5,7 +5,7 @@
 // mutes it and, in the Android app, opens Bluetooth settings to pair a speaker
 // (window.TrackTimeAudio, TrackAudioPlugin.java).
 //
-// ctx: { board, announcer, settings, save, boardSupported(), fw: { offer(), latest(), job(), start() },
+// ctx: { board, announcer, settings, save, boardSupported(), applePhone, fw: { offer(), latest(), job(), start() },
 //        openGroup(sub), setMuted(on), testVoice(), connectBoard(), setBrightness(v), showToast(text, kind), cameraOn() }
 
 import { timeFrame, waitFrame, updateFrame, isWaiting, blankFrame, BOARD_W, BOARD_H } from './boardPreview.js';
@@ -77,7 +77,9 @@ export function initDevices(ctx) {
     setText(el.devBoardStatusText, !supported ? 'Not here'
       : job ? `Updating ${Math.round(job.p * 100)}%`
         : on ? 'Connected' : s === 'connecting' ? 'Connecting…' : s === 'lost' ? 'Lost, reconnecting…' : 'Off');
-    const note = !supported ? 'Needs the TrackTime app or Chrome on Android.'
+    const setUp = !supported && ctx.applePhone; // Settings says how to get Bluetooth on an iPhone
+    const note = setUp ? 'iPhone needs a free Bluetooth browser for this.'
+      : !supported ? 'Needs the TrackTime app or Chrome on Android.'
       : job ? 'Keep the phone close. About a minute.'
         : s === 'lost' ? 'It reconnects by itself.'
           : s === 'off' ? 'Shows each lap at the finish line.' : '';
@@ -92,7 +94,8 @@ export function initDevices(ctx) {
     if (document.activeElement !== el.devBoardBright) el.devBoardBright.value = String(settings.boardBrightness ?? 60);
     el.devBoardTest.hidden = !on || !!job;
     el.devBoardTest.disabled = board.testing;
-    el.devBoardConnect.hidden = !supported || on || s === 'lost' || !!job;
+    setText(el.devBoardConnect, setUp ? 'How to connect' : 'Connect');
+    el.devBoardConnect.hidden = (!supported && !setUp) || on || s === 'lost' || !!job;
     el.devBoardConnect.disabled = s === 'connecting';
   }
 
@@ -136,7 +139,7 @@ export function initDevices(ctx) {
     const b = e.target.closest('[data-dev-open]');
     if (b) ctx.openGroup(b.dataset.devOpen);
   });
-  el.devBoardConnect.addEventListener('click', () => ctx.connectBoard());
+  el.devBoardConnect.addEventListener('click', () => (!ctx.boardSupported() && ctx.applePhone ? ctx.openGroup('board') : ctx.connectBoard()));
   el.devBoardTest.addEventListener('click', () => { board.test(); renderBoard(); setTimeout(renderBoard, 3100); });
   el.devBoardBright.addEventListener('input', () => ctx.setBrightness(Number(el.devBoardBright.value), false));
   el.devBoardBright.addEventListener('change', () => ctx.setBrightness(Number(el.devBoardBright.value), true));

@@ -86,7 +86,7 @@ A battery LED board at the finish line can show each lap time: just the last dig
 2. In TrackTime: Settings > Time board > **Connect time board**, and pick "TrackTime Board". Each lap, undo and clear then updates the board; it reconnects by itself if the link drops.
 3. **Updates without the cable.** Settings > Time board > **Board software** shows the board's version and, when main has a newer one, **Update to version N**: TrackTime downloads the firmware GitHub built from main and sends it over Bluetooth (about a minute; the board shows UPDATE and a bar, then restarts and reconnects). **Use a .bin file** sends one you exported from Arduino IDE (Sketch > Export Compiled Binary). If anything goes wrong the board keeps its old version. This needs Partition Scheme **"Minimal SPIFFS (1.9MB APP with OTA)"**: a board uploaded with "Huge APP" (no spare slot) needs one last upload by cable with that scheme. Bump `FW_VERSION` in the sketch with every change.
 
-The TrackTime Android app connects through its own Bluetooth code (`TrackBoardPlugin.java`). In a browser it needs Web Bluetooth: Chrome on Android or a Mac, or Brave with brave://flags > Web Bluetooth API turned on. iPhones can't do it.
+The TrackTime Android app connects through its own Bluetooth code (`TrackBoardPlugin.java`). In a browser it needs Web Bluetooth: Chrome on Android or a Mac, or Brave with brave://flags > Web Bluetooth API turned on. On an iPhone, Safari has none: open TrackTime in the free Bluefy browser (Settings > Time board shows the steps), or add a Web Bluetooth extension such as beacio to Safari. iPhones run a simpler version without photo-finish.
 
 ## Android app
 

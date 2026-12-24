@@ -499,7 +499,7 @@
             <div class="card">
             <button type="button" class="set-row" data-go="timing"><span class="set-ic" aria-hidden="true"><svg><use href="#i-clock"/></svg></span><span class="lbl"><b>Timing</b><small id="sum-timing"></small></span><svg class="set-chev" aria-hidden="true"><use href="#i-fwd"/></svg></button>
             <button type="button" class="set-row" data-go="voice"><span class="set-ic" aria-hidden="true"><svg><use href="#i-speaker"/></svg></span><span class="lbl"><b>Voice</b><small id="sum-voice"></small></span><svg class="set-chev" aria-hidden="true"><use href="#i-fwd"/></svg></button>
-            <button type="button" class="set-row" data-go="camera"><span class="set-ic" aria-hidden="true"><svg><use href="#i-camera"/></svg></span><span class="lbl"><b>Camera and photo-finish</b><small id="sum-camera"></small></span><svg class="set-chev" aria-hidden="true"><use href="#i-fwd"/></svg></button>
+            <button type="button" class="set-row" data-go="camera"><span class="set-ic" aria-hidden="true"><svg><use href="#i-camera"/></svg></span><span class="lbl"><b id="setCameraName">Camera and photo-finish</b><small id="sum-camera"></small></span><svg class="set-chev" aria-hidden="true"><use href="#i-fwd"/></svg></button>
             <button type="button" class="set-row" data-go="riders" hidden><span class="set-ic" aria-hidden="true"><svg><use href="#i-rider"/></svg></span><span class="lbl"><b>Riders</b><small id="sum-riders"></small></span><svg class="set-chev" aria-hidden="true"><use href="#i-fwd"/></svg></button>
             </div>
             <h3 class="group-h">Devices</h3>
@@ -604,7 +604,7 @@
             <h3 id="gFinish" class="group-h">Photo-finish</h3>
             <div class="card">
               <label class="row">
-                <span class="lbl"><b>Camera at 60 fps</b><small>Sharper photo-finish when the phone offers it. Record + time always uses 30 fps. Tap a lap to see its picture.</small></span>
+                <span class="lbl"><b>Camera at 60 fps</b><small id="fps60Note">Sharper photo-finish when the phone offers it. Record + time always uses 30 fps. Tap a lap to see its picture.</small></span>
                 <input id="fps60" class="sw" type="checkbox" checked>
               </label>
               <label class="row dev-only">
@@ -661,6 +661,18 @@
                 <span class="lbl"><b>Brightness</b><small>Higher uses more battery.</small></span>
                 <input id="boardBright" type="range" min="10" max="255" step="5" value="60" aria-label="Time board brightness">
               </label>
+            </div>
+            <div class="card" id="boardIphone" hidden>
+              <div class="row stack">
+                <span class="lbl"><b>Connect from an iPhone</b><small>Safari has no Bluetooth for web pages, so open TrackTime in Bluefy, a free browser that has it.</small></span>
+                <ol class="set-steps">
+                  <li>Install Bluefy from the App Store.</li>
+                  <li>Copy the TrackTime link here and open it in Bluefy. Allow the camera and Bluetooth.</li>
+                  <li>There, come back to this page and tap Connect time board.</li>
+                </ol>
+                <small class="set-note">Bluefy keeps its own settings and sessions, so the ones in Safari stay in Safari.</small>
+                <span class="btn-row"><a class="btn sm primary" href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">Get Bluefy</a><button id="boardIphoneCopy" class="btn sm ghost" type="button">Copy link</button></span>
+              </div>
             </div>
             <button id="boardBtn" class="btn ghost full" type="button">Connect time board</button>
             <div class="card" id="boardFwCard">

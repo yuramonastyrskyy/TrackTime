@@ -10,7 +10,7 @@ import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF, buildBandLine
 import { PhotoFinishViewer } from './finishView.js';
 import { SessionRecorder, NativeSessionRecorder, store, formatBytes } from './recorder.js';
 import { LapSender, linkOverrides, normalizeCode } from './lapLink.js';
-import { LapBoard, boardSupported, nativeCanUpdate } from './board.js';
+import { LapBoard, boardSupported, isApplePhone, nativeCanUpdate } from './board.js';
 import { updateOffer, looksLikeFirmware } from './boardFw.js';
 import { initDevices } from './devicesView.js';
 import { timeFrame, waitFrame, isWaiting, BOARD_W, BOARD_H } from './boardPreview.js';
@@ -71,6 +71,11 @@ const els = {
 // Inside the TrackTime Android app: its own camera (see js/nativeCamera.js).
 const native = nativeApi();
 document.documentElement.classList.toggle('native-app', !!native);
+// iPhones run a simpler version: laps, voice, workouts and the board, without
+// photo-finish (Safari can't shorten the shutter, so the pictures only smear).
+const applePhone = !native && isApplePhone();
+const photoFinishOn = !applePhone;
+document.documentElement.classList.toggle('no-finish', !photoFinishOn);
 /** Sets text only when it changed, so nothing re-lays out for nothing. */
 // shown(): the page may show the text translated (js/i18n.js).
 function setText(el, text) { if (el.textContent !== text && el.textContent !== shown(text)) el.textContent = text; }
@@ -2059,7 +2064,7 @@ function prepareDetector({ keepClock = false } = {}) {
   samples = new Uint8Array(sampler.sampleCount);
   detector = new LineDetector(sampler, detectorTuning());
   if (!keepClock) { timeSource = null; mediaEpoch = null; }
-  try { strip = buildStripLine(proc.width, proc.height, settings.line); } catch { strip = null; }
+  try { strip = photoFinishOn ? buildStripLine(proc.width, proc.height, settings.line) : null; } catch { strip = null; }
   stripCol = strip ? new Uint8Array(strip.count * 3) : null;
   stripBuf = strip ? new StripBuffer(strip.count, 600) : null; // 600 frames: 10 s at 60 fps
   finishPending = [];
@@ -2489,11 +2494,11 @@ $('pfFlip').setAttribute('aria-pressed', String(!!settings.pfFlip));
 finishView.setFlip(!!settings.pfFlip);
 els.laps.addEventListener('click', (e) => {
   const li = e.target.closest('li[data-lap]');
-  if (li) openFinish(Number(li.dataset.lap));
+  if (li && photoFinishOn) openFinish(Number(li.dataset.lap));
 });
 els.lastLap.addEventListener('click', () => {
   const last = counter.laps[counter.laps.length - 1];
-  if (last) openFinish(last.lap);
+  if (last && photoFinishOn) openFinish(last.lap);
 });
 
 // "Say gap to target": the gap of the lap just finished, and "next block" when
@@ -2876,7 +2881,7 @@ $('settingsBack').addEventListener('click', () => {
   else if (settingsBackTo === 'hub') showHub();
 });
 // Settings is a short index: one line per group with its current value; a tap opens that group alone.
-const SET_TITLES = { timing: 'Timing', voice: 'Voice', camera: 'Camera and photo-finish', riders: 'Riders', board: 'Time board', remote: 'Coach remote', stopwatch: 'Laptop stopwatch', display: 'Display', storage: 'Storage', about: 'About' };
+const SET_TITLES = { timing: 'Timing', voice: 'Voice', camera: photoFinishOn ? 'Camera and photo-finish' : 'Camera', riders: 'Riders', board: 'Time board', remote: 'Coach remote', stopwatch: 'Laptop stopwatch', display: 'Display', storage: 'Storage', about: 'About' };
 const APP_V = new URL(import.meta.url).searchParams.get('v') || '';
 function showSettingsGroup(sub) {
   const d = els.settings;
@@ -2971,6 +2976,17 @@ els.stopwatchCode.addEventListener('change', () => {
   lapLink.setCode(settings.stopwatchCode);
   save();
 });
+// iPhone without Bluetooth in the browser: the steps, and the link to open there.
+$('boardIphone').hidden = !applePhone || boardSupported();
+$('boardIphoneCopy').addEventListener('click', async () => {
+  const url = location.origin + location.pathname;
+  try { await navigator.clipboard.writeText(url); showToast('Link copied. Paste it in Bluefy.', 'ok'); } catch { showToast(url, 'info'); }
+});
+if (!photoFinishOn) {
+  setText($('setCameraName'), 'Camera');
+  setText($('gFinish'), 'Camera');
+  setText($('fps60Note'), 'More exact lap times when the phone offers it. Record + time always uses 30 fps.');
+}
 els.boardBtn.addEventListener('click', async () => {
   if (board.state !== 'off') { board.disconnect(); return; }
   els.boardStatus.hidden = false;
@@ -2979,6 +2995,7 @@ els.boardBtn.addEventListener('click', async () => {
     els.boardStatus.hidden = false;
     els.boardStatusText.textContent = native
       ? 'This version of the app has no Bluetooth yet. Install the newest TrackTime app.'
+      : applePhone ? 'No Bluetooth in this browser yet. Follow the steps below.'
       : 'No Bluetooth in this browser. Use Chrome on Android, or in Brave turn on brave://flags/#brave-web-bluetooth-api.';
     return;
   }
@@ -2989,7 +3006,8 @@ els.boardBtn.addEventListener('click', async () => {
     if (e?.name === 'NotFoundError' && /cancel/i.test(e.message || '')) return; // picker closed
     els.boardStatus.hidden = false;
     els.boardStatusText.textContent = /adapter|not available|disabled/i.test(e?.message || '')
-      ? 'Bluetooth is off or not allowed. Turn on Bluetooth (and Location on Android), give Chrome the Nearby devices permission, then try again.'
+      ? applePhone ? 'Bluetooth is off or not allowed. Turn it on in the iPhone settings, allow it for this browser, then try again.'
+      : 'Bluetooth is off or not allowed. Turn on Bluetooth (and Location on Android), give Chrome the Nearby devices permission, then try again.'
       : `Could not connect: ${e?.name || ''} ${e?.message || e}`;
   }
 });
@@ -3061,7 +3079,7 @@ async function testVoice() {
 }
 // The main page's board and speaker strips.
 devices = initDevices({
-  board, announcer, settings, save, boardSupported,
+  board, announcer, settings, save, boardSupported, applePhone,
   fw: {
     offer: () => (board.canUpdate() && !(native && !nativeCanUpdate()) ? updateOffer(board.info, fwLatest?.version ?? null) : 'none'),
     latest: () => fwLatest?.version ?? null,
