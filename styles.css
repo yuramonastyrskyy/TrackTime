@@ -386,20 +386,22 @@ html.native-cam .tt video { display: none; }
 /* ---------- sheets: Settings / Sessions / Recordings (native <dialog>) ---------- */
 .tt dialog.sheet {
   position: fixed; inset: auto 0 0 0; margin: 0 auto;
-  /* Zoomed (see --tt-ui-scale): sizes from the viewport are divided back out. */
-  width: calc(100vw / var(--tt-ui-scale)); max-width: calc(560px / var(--tt-ui-scale)); max-height: calc((100dvh - 44px) / var(--tt-ui-scale));
+  /* Zoomed (see --tt-ui-scale): px are divided back out. Sizes from the screen are
+     in %, not vw/dvh: Safari doesn't zoom those, so dividing made the sheet too big. */
+  width: 100%; max-width: calc(560px / var(--tt-ui-scale)); max-height: calc(100% - 44px / var(--tt-ui-scale));
   padding: 0; border: 0; border-top: 1px solid var(--tt-border); border-radius: 22px 22px 0 0;
   background: var(--tt-bg); color: var(--tt-text); overflow: hidden;
 }
 .tt dialog.sheet[open] { display: flex; flex-direction: column; }
 .tt dialog.sheet::backdrop { background: rgba(5, 11, 17, .82); }
-.tt .sheet-form { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
+/* flex: 1 1 auto, not 1: in Safari a 0 basis collapses a sheet that is as tall as its content. */
+.tt .sheet-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 0; }
 .tt .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--tt-surface-3); margin: 8px auto 0; flex: none; }
 .tt .sheet-head { display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 6px max(12px, var(--tt-safe-right)) 8px max(20px, var(--tt-safe-left)); border-bottom: 1px solid var(--tt-border); flex: none; }
 .tt .sheet-head h2 { flex: 1; margin: 0; font-size: var(--tt-fs-title); font-weight: 800; }
 .tt .sheet-head .back { width: var(--tt-hit-min); height: var(--tt-hit-min); margin-left: -12px; border: 0; background: transparent; border-radius: 50%; display: grid; place-items: center; }
 .tt .sheet-head .back svg { width: 24px; height: 24px; }
-.tt .sheet-body { padding: 16px var(--tt-gutter-r) 32px var(--tt-gutter-l); display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; flex: 1; min-height: 0; }
+.tt .sheet-body { padding: 16px var(--tt-gutter-r) 32px var(--tt-gutter-l); display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; }
 .tt .sheet-intro { margin: 0; font-size: 15px; color: var(--tt-text-2); }
 .tt .group { display: flex; flex-direction: column; gap: 8px; }
 .tt .group-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px; font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--tt-timber); }
@@ -566,7 +568,7 @@ html.native-cam .tt video { display: none; }
 .tt .xing.picking { border-color: var(--tt-blue); border-style: solid; }
 /* Riders sheet pages (js/ridersView.js): list rows, rider page, lap page, pickers. */
 .tt #ridersTitle small { font-size: 16px; font-weight: 600; color: var(--tt-text-2); }
-.tt dialog#riders.sheet[open] { height: calc(88dvh / var(--tt-ui-scale)); }
+.tt dialog#riders.sheet[open] { height: 88%; }
 .tt .rider-body { display: flex; flex-direction: column; gap: 10px; }
 .tt .rider-body .group-h { margin: 8px 0 0; }
 .tt .rrow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: var(--tt-surface-1); border: 0; border-radius: 12px; padding: 6px 10px 6px 6px; color: var(--tt-text); font: inherit; }
@@ -1066,7 +1068,7 @@ html.native-cam .tt video { display: none; }
 .tt .note.left { text-align: left; }
 
 /* Settings as a page of its own from the hub (non-modal) */
-.tt dialog.sheet.page { inset: 0; z-index: 31; max-height: none; height: calc(100dvh / var(--tt-ui-scale)); max-width: calc(560px / var(--tt-ui-scale)); border: 0; border-radius: 0; }
+.tt dialog.sheet.page { inset: 0; z-index: 31; max-height: none; height: 100%; max-width: calc(560px / var(--tt-ui-scale)); border: 0; border-radius: 0; }
 .tt dialog.sheet.page .grab, .tt dialog.sheet.page .sheet-foot { display: none; }
 .tt dialog.sheet.page .sheet-head { border-bottom: 0; padding-top: calc(var(--tt-safe-top) + 8px); }
 .tt dialog.sheet.page .sheet-head h2 { font-size: 32px; }

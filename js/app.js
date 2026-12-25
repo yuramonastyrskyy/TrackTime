@@ -35,6 +35,7 @@ import { parseWorkout } from './workout.js';
 import { sendSession, apiFor } from './session.js';
 import { rideTypeId, rideTypeName, usesWorkout } from './rideTypes.js';
 import { initBack } from './backNav.js';
+import { screenRect } from './screenRect.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -2730,7 +2731,7 @@ function readColors() {
 /** An element's top and bottom in overlay pixels. Measured on screen, so it is
  *  right whatever the UI zoom (--tt-ui-scale) is. Only read on Set up draws. */
 function edges(el) {
-  const r = el.getBoundingClientRect(), o = els.overlay.getBoundingClientRect();
+  const r = screenRect(el), o = screenRect(els.overlay);
   return { top: r.top - o.top, bottom: r.bottom - o.top };
 }
 readColors();

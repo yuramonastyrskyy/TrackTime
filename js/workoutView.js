@@ -12,6 +12,7 @@
 // ridden 2–20 times.
 
 import { shown } from './i18n.js';
+import { screenRect } from './screenRect.js';
 import {
   TRACK_POSITIONS, DEFAULT_TOLERANCE_MS, parseWorkout, unrollWorkout, estimate, kmh, shorthand,
   formatTenths, positionLabel, goalMiddleMs, MAX_LAPS, SET_TIMES, SET_MAX_BLOCKS,
@@ -526,7 +527,7 @@ export function initWorkouts(ctx) {
     const isSet = !drag.path.includes('.') && form.steps[Number(drag.path)].kind === 'set';
     let best = null;
     const consider = (el, target, before) => {
-      const r = el.getBoundingClientRect();
+      const r = screenRect(el);
       const edge = before ? r.top : r.bottom;
       const d = Math.abs(y - edge);
       if (!best || d < best.d) best = { d, el, before, target };
@@ -545,7 +546,7 @@ export function initWorkouts(ctx) {
     if (best) best.el[best.before ? 'before' : 'after'](drag.line);
     // Keep the sheet scrolling near its edges.
     const body = els.edit.querySelector('.sheet-body');
-    const r = body.getBoundingClientRect();
+    const r = screenRect(body);
     if (y < r.top + 90) body.scrollTop -= 12; else if (y > r.bottom - 90) body.scrollTop += 12;
   }
   function endDrag(drop) {

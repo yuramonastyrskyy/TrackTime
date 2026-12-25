@@ -1,0 +1,37 @@
+# Opens TrackTime in real iPhone Safari on the iOS Simulator (free Macs for
+# public repositories): layout, buttons, the board steps, a pretend board and
+# lap timing on a made-up clip. See test/ios/ios-safari.mjs. The simulator has
+# no Bluetooth or camera, so a real iPhone still has to check those.
+# The screenshots are in the run's artifact "ios-shots".
+name: iPhone Safari
+on:
+  pull_request:
+    paths: ['index.html', 'styles.css', 'js/**', 'test/ios/**', '.github/workflows/ios-safari.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-safari-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  safari:
+    runs-on: macos-26 # the Intel ones take over 6 minutes just to start the simulator
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow Safari to be driven
+        run: sudo safaridriver --enable
+      - name: TrackTime in Safari
+        run: node test/ios/ios-safari.mjs ios-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-shots
+          path: ios-shots
+          retention-days: 3
+      - name: Small pictures in the log (temporary)
+        if: always()
+        run: |
+          mkdir small
+          for f in ios-shots/*.png; do sips -s format jpeg -s formatOptions 50 --resampleWidth 330 "$f" --out "small/$(basename "$f" .png).jpg" >/dev/null; done
+          tar cz small | base64 | tr -d '\n' | fold -w 4000 | sed 's/^/PIC /'
