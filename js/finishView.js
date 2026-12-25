@@ -2,10 +2,11 @@
 // a time scale, and lets you pan, zoom (pinch, wheel or buttons) and drag a
 // cursor onto the front wheel. Times are ms from the detected crossing (0).
 //
-// Pointer maths uses getBoundingClientRect, which is in the same on-screen
+// Pointer maths uses screenRect, which is in the same on-screen
 // pixels as the pointer events, so the --tt-ui-scale zoom on the sheet is safe.
 
 import { tickStep } from './photofinish.js';
+import { screenRect } from './screenRect.js';
 
 const AXIS = 34;          // px under the picture for the time scale
 const MIN_MS_PER_PX = 0.4; // most zoomed in (one 60 fps frame ≈ 42 px)
@@ -46,7 +47,7 @@ export class PhotoFinishViewer {
   clear() { this.pic = null; this.draw(); }
 
   get span() { return this.pic ? (this.pic.width - 1) * this.pic.stepMs : 3000; }
-  get W() { return this.c.getBoundingClientRect().width || 300; }
+  get W() { return screenRect(this.c).width || 300; }
 
   /** Most zoomed in: a 60 fps frame ≈ 42 px, or a stitched picture's column ≈ 3 px. */
   get minMsPerPx() { return this.pic?.stitched ? Math.min(MIN_MS_PER_PX, this.pic.stepMs / 3) : MIN_MS_PER_PX; }
@@ -59,7 +60,7 @@ export class PhotoFinishViewer {
   fit() {
     const W = this.W;
     if (this.pic?.stitched) {
-      const plotH = Math.max(1, this.c.getBoundingClientRect().height - AXIS);
+      const plotH = Math.max(1, screenRect(this.c).height - AXIS);
       this.msPerPx = Math.max(this.minMsPerPx, this.pic.stepMs * this.pic.height / plotH);
       this.viewStart = -0.3 * W * this.msPerPx;
     } else {
@@ -96,7 +97,7 @@ export class PhotoFinishViewer {
   /** Screen x (px from the canvas' left edge) of a time, and back. */
   _x(t) { const x = (t - this.viewStart) / this.msPerPx; return this.flip ? this.W - x : x; }
   _t(px) { const x = this.flip ? this.W - px : px; return this.viewStart + x * this.msPerPx; }
-  _px(e) { return e.clientX - this.c.getBoundingClientRect().left; }
+  _px(e) { return e.clientX - screenRect(this.c).left; }
 
   _down(e) {
     this.c.setPointerCapture?.(e.pointerId);
@@ -149,7 +150,7 @@ export class PhotoFinishViewer {
 
   draw() {
     const c = this.c, g = this.g, dpr = window.devicePixelRatio || 1;
-    const r = c.getBoundingClientRect();
+    const r = screenRect(c);
     const W = r.width, H = r.height;
     if (!W || !H) return;
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {

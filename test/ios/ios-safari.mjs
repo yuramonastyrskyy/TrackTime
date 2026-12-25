@@ -5,6 +5,10 @@
 //   node test/ios/ios-safari.mjs [shots-dir]           a Mac with Xcode (safaridriver)
 //   node test/ios/ios-safari.mjs [shots-dir] --local   the same steps in Chromium (Playwright), to
 //                                                      check this script; it proves nothing about Safari
+//   xvfb-run -a node test/ios/ios-safari.mjs [shots-dir] --webkit
+//                                                      in WebKitGTK, Safari's engine on Linux ; with
+//                                                      FEATURES=-GetBoundingClientRectZoomed it measures
+//                                                      zoomed elements like Safari 26.2
 //   IOS_DEVICE="iPhone 17 Pro"                         which simulator
 //
 // The simulator has no Bluetooth, camera or App Store: the board is a stand-in
@@ -18,9 +22,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
-const local = args.includes('--local');
+const local = args.includes('--local'), gtk = args.includes('--webkit');
 const out = path.resolve(args.find((a) => !a.startsWith('--')) || 'ios-shots');
 const DEVICE = process.env.IOS_DEVICE || 'iPhone 17 Pro';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1';
 const PORT = 8126, WD = 4445;
 fs.mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -31,6 +36,17 @@ const INJECT = `<script>
 window.__errs = [];
 addEventListener('error', (e) => __errs.push(e.message || 'could not load ' + (e.target.src || e.target.href)), true);
 addEventListener('unhandledrejection', (e) => __errs.push('rejected: ' + (e.reason && e.reason.message || e.reason)));
+// Boxes in on-screen pixels: Safari 26.2 leaves the CSS zoom out (js/screenRect.js does this for the app).
+window.__box = (el) => {
+  const p = document.createElement('div');
+  p.style.cssText = 'position:fixed;width:100px;height:1px;zoom:0.5';
+  document.body.append(p);
+  let z = 1;
+  if (p.getBoundingClientRect().width > 75) for (let e = el; e; e = e.parentElement) z *= parseFloat(getComputedStyle(e).zoom) || 1;
+  p.remove();
+  const r = el.getBoundingClientRect();
+  return new DOMRect(r.x * z, r.y * z, r.width * z, r.height * z);
+};
 window.__hadBluetooth = 'bluetooth' in navigator;
 if (/[?&]board/.test(location.search)) {
   window.__wrote = [];
@@ -70,34 +86,59 @@ async function safari() {
   const shot = async (name) => { execFileSync('xcrun', ['simctl', 'io', dev.udid, 'screenshot', path.join(out, `${name}.png`)], { stdio: 'ignore' }); };
   await shot('00-simulator-ready');
   const wd = spawn('safaridriver', ['-p', String(WD)], { stdio: 'inherit' });
-  wd.on('exit', (code, sig) => console.log(`safaridriver ended (${sig || code})`));
-  const call = async (method, p, body) => {
-    const r = await fetch(`http://localhost:${WD}${p}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'content-type': 'application/json' } });
+  const d = await webdriver(wd, { browserName: 'Safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': dev.udid }, (k) => shot(`00-no-session-${k}`));
+  return { ...d, shot };
+}
+/** The same engine without a Mac: WebKitGTK (apt install webkit2gtk-driver xvfb; run under xvfb-run). */
+async function webkitGtk() {
+  const wd = spawn('WebKitWebDriver', [`--port=${WD}`], { stdio: 'inherit' });
+  const d = await webdriver(wd, { 'webkitgtk:browserOptions': { binary: process.env.MINIBROWSER || '/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser', args: ['--automation', '--geometry=402x800', `--user-agent=${IPHONE}`, ...(process.env.FEATURES ? [`--features=${process.env.FEATURES}`] : [])] } });
+  await d.call('POST', '/window/rect', { width: 402, height: 800 });
+  return { ...d, shot: async (name) => { fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from(await d.call('GET', '/screenshot'), 'base64')); } };
+}
+/** Talks to a WebDriver program that has just been started. */
+async function webdriver(wd, want, onFail = async () => {}) {
+  wd.on('exit', (code, sig) => console.log(`driver ended (${sig || code})`));
+  const ask = async (method, p, body) => {
+    const r = await fetch(`http://127.0.0.1:${WD}${p}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'content-type': 'application/json' } });
     const v = (await r.json()).value;
     if (v?.error) throw new Error(`${p.split('/').slice(3).join('/')}: ${v.error}: ${v.message}`);
     return v;
   };
   for (let k = 0; ; k++) {
-    try { await call('GET', '/status'); break; } catch (e) { if (k >= 60) { wd.kill(); throw e; } await sleep(2000); }
+    try { await ask('GET', '/status'); break; } catch (e) { if (k >= 60) { wd.kill(); throw e; } await sleep(2000); }
   }
   let session;
   for (let k = 0; !session; k++) {
-    await sleep(3000);
-    try {
-      session = await call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': dev.udid } } });
-    } catch (e) { console.log(`session: ${e.message} ${e.cause || ''}`); await shot(`00-no-session-${k}`); if (k >= 5) { wd.kill(); throw e; } }
+    try { session = await ask('POST', '/session', { capabilities: { alwaysMatch: want } }); } catch (e) {
+      console.log(`session: ${e.message} ${e.cause || ''}`);
+      await onFail(k);
+      if (k >= 5) { wd.kill(); throw e; }
+      await sleep(3000);
+    }
   }
-  console.log(`Safari ${session.capabilities.browserVersion}, iOS ${session.capabilities['safari:platformVersion'] || '?'}`);
-  const S = `/session/${session.sessionId}`;
+  console.log(`${session.capabilities.browserName} ${session.capabilities.browserVersion}`);
+  const call = (method, p, body) => ask(method, `/session/${session.sessionId}${p}`, body);
   return {
-    go: (url) => call('POST', `${S}/url`, { url }),
-    js: (fn, ...a) => call('POST', `${S}/execute/sync`, { script: `return (${fn}).apply(null, arguments)`, args: a }),
+    call,
+    go: (url) => call('POST', '/url', { url }),
+    js: (fn, ...a) => call('POST', '/execute/sync', { script: `return (${fn}).apply(null, arguments)`, args: a }),
+    // A finger at the middle of the element. The driver's own click misses it in
+    // Safari 26.2, which measures zoomed elements in their own pixels.
     tap: async (sel) => {
-      const el = Object.values(await call('POST', `${S}/element`, { using: 'css selector', value: sel }))[0];
-      await call('POST', `${S}/element/${el}/click`, {});
+      const at = await call('POST', '/execute/sync', {
+        script: `const el = [...document.querySelectorAll(arguments[0])].find((e) => e.checkVisibility());
+          if (!el) return 'not on screen';
+          el.scrollIntoView({ block: 'center' });
+          const r = __box(el), x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2), hit = document.elementFromPoint(x, y);
+          return hit && el.contains(hit) ? { x, y } : 'covered by ' + (hit?.id || hit?.className || hit?.tagName);`,
+        args: [sel],
+      });
+      if (typeof at === 'string') throw new Error(`tap ${sel}: ${at}`);
+      await call('POST', '/actions', { actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions: [
+        { type: 'pointerMove', duration: 0, x: at.x, y: at.y, origin: 'viewport' }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 60 }, { type: 'pointerUp', button: 0 }] }] });
     },
-    shot,
-    close: async () => { try { await call('DELETE', S); } catch { /* gone */ } wd.kill(); },
+    close: async () => { try { await call('DELETE', ''); } catch { /* gone */ } wd.kill(); },
   };
 }
 async function chromium() {
@@ -131,7 +172,7 @@ function layoutProblems() {
   for (const e of top.querySelectorAll('button, a[href], input:not([type=file]), select')) {
     if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || e.disabled) continue;
     e.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const r = e.getBoundingClientRect();
+    const r = __box(e);
     if (r.width < 2 || r.height < 2) continue;
     if (r.left < -1 || r.right > W + 1) bad.push(`${name(e)} is cut off at the side`);
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -146,7 +187,7 @@ function layoutProblems() {
 server.listen(PORT);
 let d;
 try {
-  d = local ? await chromium() : await safari();
+  d = gtk ? await webkitGtk() : local ? await chromium() : await safari();
   const visible = (sel) => d.js((s) => !!document.querySelector(s)?.checkVisibility(), sel);
   const text = (sel) => d.js((s) => document.querySelector(s)?.textContent.trim() ?? '', sel);
   const until = async (what, f, ms = 8000) => {
@@ -165,15 +206,16 @@ try {
   const step = async (what, f) => { try { await f(); } catch (e) { check(false, what, e.message.split('\n')[0]); await d.shot(`fail-${what.replace(/\W+/g, '-')}`).catch(() => {}); } };
   const errors = async (where) => { const e = await d.js(() => window.__errs); check(!e.length, `${where}: no page errors`, e.join('; ')); };
   const site = `http://localhost:${PORT}/preview/`;
+  const open = async (url) => { await d.go(url); await until(`${url} opens`, () => visible('#hub')); await sleep(300); };
 
   await step('main screens', async () => {
-    await d.go(site);
+    await open(site);
     await screen('hub', '#hub');
     console.log(`     Bluetooth in this browser: ${await d.js(() => window.__hadBluetooth)}; picture ${await d.js(() => `${innerWidth}x${innerHeight}`)}`);
     for (const [tile, page] of [['home', '#home'], ['sessions', '#sessBack'], ['riders', '#rbHubBack']]) {
       await d.tap(`.hub-tile[data-go=${tile}]`);
       await screen(tile, page);
-      await d.go(site);
+      await open(site);
     }
     await d.tap('.hub-tile[data-go=home]');
     await d.tap('#homeNewBtn');
@@ -183,7 +225,7 @@ try {
 
   await step('settings', async () => {
     for (const sub of ['', 'timing', 'voice', 'camera', 'board', 'remote', 'stopwatch', 'display', 'storage', 'about']) {
-      await d.go(site);
+      await open(site);
       await d.tap('.hub-tile[data-go=settings]');
       if (sub) await d.tap(`#setIndex [data-go=${sub}]`);
       await screen(`settings${sub ? `-${sub}` : ''}`, sub === 'camera' ? '#fps60Note' : sub ? `[data-sp=${sub}]` : '#setIndex'); // the first camera group is the Android app's
@@ -193,7 +235,7 @@ try {
 
   await step('no Bluetooth: the steps for the board', async () => {
     await d.js(() => { delete Navigator.prototype.bluetooth; }); // Chromium (--local) has it
-    await d.go(site);
+    await open(site);
     await d.js(() => { delete Navigator.prototype.bluetooth; });
     await sleep(1200); // the strip redraws once a second
     await d.tap('#devBoardConnect');
@@ -204,7 +246,7 @@ try {
   });
 
   await step('pretend board', async () => {
-    await d.go(`${site}?board`);
+    await open(`${site}?board`);
     await d.tap('#devBoardConnect');
     await until('the board connects', async () => (await text('#devBoardStatusText')) === 'Connected');
     await d.tap('#devBoardTest');
@@ -216,7 +258,7 @@ try {
   });
 
   await step('timing on the clip', async () => {
-    await d.go(`${site}?demo&board`);
+    await open(`${site}?demo&board`);
     await d.tap('#devBoardConnect');
     await until('the board connects', async () => (await text('#devBoardStatusText')) === 'Connected');
     await d.tap('#hubGo');
@@ -237,6 +279,10 @@ try {
     });
     await until('the video opens', () => visible('#startBtn'));
     await screen('camera-set-up');
+    await d.tap('#settingsBtn');
+    await screen('camera-settings', 'dialog#settings');
+    await d.tap('dialog#settings .back, dialog#settings [value=cancel], dialog#settings .sheet-foot button');
+    await until('Settings closes', async () => !(await visible('dialog#settings')));
     await d.tap('#startBtn');
     await until('lap 1 is timed', async () => (await d.js(() => document.querySelectorAll('#laps li[data-lap]').length)) >= 1, 45000);
     await screen('camera-timing');
