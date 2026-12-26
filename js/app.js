@@ -116,6 +116,7 @@ const demoLog = DEMO ? [] : null; // see "demo log"
 let detector = null, sampler = null, samples = null;
 // Plan strip stepping aside in Set up (see keepPlanOffMarkers).
 let planOverMarkers = false, planTop = 0;
+let wkCardOver = false, wkCardTop = 0; // Set up: the workout card steps aside while a ring is under it
 // A workout (js/workout*.js) takes the plan strip's place: while one runs,
 // and in Set up while one is picked for the next Start.
 let wk = null;               // the workout of this (or the last) session, see startWorkout
@@ -389,7 +390,7 @@ function setPlan(p) {
   if (session && !session.laps.length) { session.plan = p; persistSession(); }
   renderOpenInApp();
   announcedBlock = 0;
-  planTop = 0; planOverMarkers = false;
+  planTop = 0; planOverMarkers = false; wkCardTop = 0; wkCardOver = false;
   renderPlan();
   renderLaps();
   if (state === 'setup') drawOverlay(); // may step the new strip aside
@@ -621,7 +622,7 @@ function lastIsRestart() {
 function renderWorkoutSetup() {
   // Only Group ride rides the picked workout (js/rideTypes.js); the Remote page always shows it.
   const show = state === 'setup' && !isActive() && (appMode !== 'track' || usesWorkout(rideType));
-  workouts.renderCard(show);
+  workouts.renderCard(show && !(state === 'setup' && wkCardOver));
   wkEls.wkStrip.hidden = !(wkLive() && isActive());
   wkEls.wkCtl.hidden = !(wkLive() && isActive());
   els.actions.hidden = wkLive() && isActive();
@@ -2682,6 +2683,14 @@ function drawOverlay() {
 // ring is under it (there is nothing to read on it before timing anyway) and
 // comes back when both rings are above it. It always shows while timing.
 function keepPlanOffMarkers(bottomY) {
+  // The workout card (or the Ride a workout button) does the same.
+  const cardEl = document.getElementById('wkCard'), pickEl = document.getElementById('wkPickBtn');
+  const wc = !cardEl.hidden ? cardEl : (!pickEl.hidden ? pickEl : null);
+  if (wc) wkCardTop = edges(wc).top;
+  if (wkCardTop) {
+    const over = bottomY + 34 * mk > wkCardTop - 6;
+    if (over !== wkCardOver) { wkCardOver = over; renderWorkoutSetup(); }
+  }
   if (!plan || !els.summary.hidden) return;
   if (!els.planStrip.hidden) planTop = edges(els.planStrip).top;
   if (!planTop) return;
