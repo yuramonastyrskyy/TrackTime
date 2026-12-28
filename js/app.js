@@ -201,7 +201,7 @@ const lapLink = new LapSender({ ...linkOverrides(location.search), onState: rend
 lapLink.setCode(settings.stopwatchCode);
 function renderLink(s) {
   els.linkPill.hidden = !s.code;
-  els.linkPill.textContent = s.direct === 'open' ? 'stopwatch ✓ direct' : s.connected ? 'stopwatch ✓' : 'stopwatch …';
+  els.linkPill.textContent = s.direct === 'open' ? 'Stopwatch ✓ direct' : s.connected ? 'Stopwatch ✓' : 'Stopwatch …';
   els.linkPill.className = s.connected ? 'ok' : '';
   els.linkStatus.hidden = !s.code;
   els.linkStatus.classList.toggle('ok', !!s.connected);
@@ -657,7 +657,7 @@ function showHome() {
   pg.homeRemoteBack.hidden = !rem;
   $('homeBack').hidden = rem;
   const step = groupStep && !rem;
-  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone.' : step ? 'Group ride: ride free, or pick a workout.' : 'Add, change and sort your workouts. You pick one in Group ride.');
+  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone' : step ? 'Ride free, or pick a workout' : 'Add, change and sort your workouts');
   // Managing, New workout is the page's main button; picking, it sits under the list.
   pg.homeNewBtn.classList.toggle('ghost', rem || step);
   pg.homeNewBtn.classList.toggle('primary', !rem && !step);
@@ -1101,7 +1101,7 @@ function renderRemoteHost() {
   if (!host) return;
   const on = host.connected(), gone = host.missing();
   rcEls.rcPill.hidden = !on.length && !gone.length;
-  rcEls.rcPill.textContent = on.length ? 'coach ✓' : 'coach offline';
+  rcEls.rcPill.textContent = on.length ? 'Coach ✓' : 'Coach offline';
   rcEls.rcPill.className = on.length ? 'ok' : 'warn';
   setText(pg.rideRemoteText, remotesLine());
   setText(rcEls.rcSetText, remotesLine());
@@ -2621,7 +2621,7 @@ function renderLaps() {
     li.append(n, time);
     if (l.ms === best && laps.length > 1) {
       const b = document.createElement('span');
-      b.className = 'bst'; b.textContent = 'best';
+      b.className = 'bst'; b.textContent = 'Best';
       li.append(b);
     }
     return li;
