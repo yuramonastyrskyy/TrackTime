@@ -4,7 +4,7 @@ import {
 } from './detector.js';
 import { SecondTeam, leadCrossings, secondLaps, SECOND, teamsBehind, teamsSpanMs } from './secondTeam.js';
 import { Announcer } from './speech.js';
-import { initI18n, t, shown, onLangChange, langSetting, setLangSetting, speechLang, currentLang, LANGS } from './i18n.js';
+import { initI18n, t, shown, onLangChange, langSetting, setLangSetting, speechLang, dateLocale, currentLang, LANGS } from './i18n.js';
 import { GLSampler } from './glsampler.js';
 import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF, buildBandLine, bandText, bandCols } from './photofinish.js';
 import { PhotoFinishViewer } from './finishView.js';
@@ -24,9 +24,10 @@ import { VoiceQueue, WORKOUT_CLIPS, secondTeamPhrase } from './workoutVoice.js';
 import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines } from './workoutView.js';
 import { initLists, openRecordings, resetSendBtn, formatDuration, changedSinceSent } from './lists.js';
 import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
-import { initRidersBook, renderRidersBook } from './ridersBookView.js';
+import { initRidersBook, renderRidersBook, openRiderPage } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, MODELS_MIN, base64Bytes } from './nativeCamera.js';
-import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved } from './riders.js';
+import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved, syncRides, wheelsToMeasure } from './riders.js';
+import { wheelFill } from './wheels.js';
 import { RidersView, leaderOf } from './ridersView.js';
 import { RemoteHost } from './remote.js';
 import { codeFromHash, packLaps, lapsKey } from './remoteProto.js';
@@ -117,6 +118,7 @@ const demoLog = DEMO ? [] : null; // see "demo log"
 let detector = null, sampler = null, samples = null;
 // Plan strip stepping aside in Set up (see keepPlanOffMarkers).
 let planOverMarkers = false, planTop = 0;
+let wkCardOver = false, wkCardTop = 0; // Set up: the workout card steps aside while a ring is under it
 // A workout (js/workout*.js) takes the plan strip's place: while one runs,
 // and in Set up while one is picked for the next Start.
 let wk = null;               // the workout of this (or the last) session, see startWorkout
@@ -201,7 +203,7 @@ const lapLink = new LapSender({ ...linkOverrides(location.search), onState: rend
 lapLink.setCode(settings.stopwatchCode);
 function renderLink(s) {
   els.linkPill.hidden = !s.code;
-  els.linkPill.textContent = s.direct === 'open' ? 'stopwatch ✓ direct' : s.connected ? 'stopwatch ✓' : 'stopwatch …';
+  els.linkPill.textContent = s.direct === 'open' ? 'Stopwatch ✓ direct' : s.connected ? 'Stopwatch ✓' : 'Stopwatch …';
   els.linkPill.className = s.connected ? 'ok' : '';
   els.linkStatus.hidden = !s.code;
   els.linkStatus.classList.toggle('ok', !!s.connected);
@@ -390,7 +392,7 @@ function setPlan(p) {
   if (session && !session.laps.length) { session.plan = p; persistSession(); }
   renderOpenInApp();
   announcedBlock = 0;
-  planTop = 0; planOverMarkers = false;
+  planTop = 0; planOverMarkers = false; wkCardTop = 0; wkCardOver = false;
   renderPlan();
   renderLaps();
   if (state === 'setup') drawOverlay(); // may step the new strip aside
@@ -622,7 +624,7 @@ function lastIsRestart() {
 function renderWorkoutSetup() {
   // Only Group ride rides the picked workout (js/rideTypes.js); the Remote page always shows it.
   const show = state === 'setup' && !isActive() && (appMode !== 'track' || usesWorkout(rideType));
-  workouts.renderCard(show);
+  workouts.renderCard(show && !(state === 'setup' && wkCardOver));
   wkEls.wkStrip.hidden = !(wkLive() && isActive());
   wkEls.wkCtl.hidden = !(wkLive() && isActive());
   els.actions.hidden = wkLive() && isActive();
@@ -657,7 +659,7 @@ function showHome() {
   pg.homeRemoteBack.hidden = !rem;
   $('homeBack').hidden = rem;
   const step = groupStep && !rem;
-  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone.' : step ? 'Group ride: ride free, or pick a workout.' : 'Add, change and sort your workouts. You pick one in Group ride.');
+  setText(pg.homeTag, rem ? 'Pick a workout for the camera phone' : step ? 'Ride free, or pick a workout' : 'Add, change and sort your workouts');
   // Managing, New workout is the page's main button; picking, it sits under the list.
   pg.homeNewBtn.classList.toggle('ghost', rem || step);
   pg.homeNewBtn.classList.toggle('primary', !rem && !step);
@@ -1101,7 +1103,7 @@ function renderRemoteHost() {
   if (!host) return;
   const on = host.connected(), gone = host.missing();
   rcEls.rcPill.hidden = !on.length && !gone.length;
-  rcEls.rcPill.textContent = on.length ? 'coach ✓' : 'coach offline';
+  rcEls.rcPill.textContent = on.length ? 'Coach ✓' : 'Coach offline';
   rcEls.rcPill.className = on.length ? 'ok' : 'warn';
   setText(pg.rideRemoteText, remotesLine());
   setText(rcEls.rcSetText, remotesLine());
@@ -1115,7 +1117,7 @@ function renderRemoteSheet() {
     lbl.className = 'lbl';
     const b = document.createElement('b'); b.textContent = r.name;
     const sm = document.createElement('small');
-    sm.textContent = host.isPresent(r.id) ? 'Connected now' : r.last ? `Last connected ${new Date(r.last).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not connected yet';
+    sm.textContent = host.isPresent(r.id) ? 'Connected now' : r.last ? `Last connected ${new Date(r.last).toLocaleString(dateLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not connected yet';
     lbl.append(b, sm);
     row.append(lbl);
     if (host.isPresent(r.id)) { const p = document.createElement('span'); p.className = 'rc-on'; p.textContent = 'Live'; row.append(p); }
@@ -2621,7 +2623,7 @@ function renderLaps() {
     li.append(n, time);
     if (l.ms === best && laps.length > 1) {
       const b = document.createElement('span');
-      b.className = 'bst'; b.textContent = 'best';
+      b.className = 'bst'; b.textContent = 'Best';
       li.append(b);
     }
     return li;
@@ -2683,6 +2685,14 @@ function drawOverlay() {
 // ring is under it (there is nothing to read on it before timing anyway) and
 // comes back when both rings are above it. It always shows while timing.
 function keepPlanOffMarkers(bottomY) {
+  // The workout card (or the Ride a workout button) does the same.
+  const cardEl = document.getElementById('wkCard'), pickEl = document.getElementById('wkPickBtn');
+  const wc = !cardEl.hidden ? cardEl : (!pickEl.hidden ? pickEl : null);
+  if (wc) wkCardTop = edges(wc).top;
+  if (wkCardTop) {
+    const over = bottomY + 34 * mk > wkCardTop - 6;
+    if (over !== wkCardOver) { wkCardOver = over; renderWorkoutSetup(); }
+  }
   if (!plan || !els.summary.hidden) return;
   if (!els.planStrip.hidden) planTop = edges(els.planStrip).top;
   if (!planTop) return;
@@ -3153,7 +3163,7 @@ els.clearBtn.addEventListener('click', () => {
 });
 els.copyBtn.addEventListener('click', async () => {
   const dec = settings.decimals;
-  const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const date = new Date().toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
   const text = [t(`TrackTime, ${date}`), ...counter.laps.map((l) => t(`Lap ${l.lap}: ${formatLap(l.ms, dec)}`))].join('\n');
   try {
     await navigator.clipboard.writeText(text);
@@ -3273,7 +3283,11 @@ function loadRiderBook() {
   try { return bookFromJSON(JSON.parse(localStorage.getItem(RIDERS_KEY))); } catch { return new RiderBook(); }
 }
 function saveRiderBook() {
-  try { localStorage.setItem(RIDERS_KEY, JSON.stringify(bookToJSON(riderBook))); } catch { /* full or private: kept for this run only */ }
+  // Full: fewer samples per look (the riders stay, a little less exact) before giving up.
+  for (const samples of [Infinity, 6, 3]) {
+    try { localStorage.setItem(RIDERS_KEY, JSON.stringify(bookToJSON(riderBook, samples))); return; } catch { /* full or private */ }
+  }
+  showToast('No room left on the phone to keep the riders. Remove kits or riders you don\'t need.', 'warn');
 }
 
 function startRiders(info) {
@@ -3297,10 +3311,53 @@ function pollRiders(now) {
   if (!riderRun || !src) return true;
   const info = src.ridersInfo();              // first: idle now means every frame so far is in the pull below
   riderRun.addFrames(src.ridersPull());
-  const idle = !info.queued && !info.working;
-  if (idle) riderRun.finishUpTo(now);
-  return idle;
+  if (info.queued || info.working || measuring) return false;
+  const run = riderRun, todo = run.pickUpTo(now).filter((c) => c.wheel === undefined);
+  if (todo.length) { // their wheels first; the next poll matches them
+    measuring = measureWheels(todo.map((c) => [c, c.thumb])).finally(() => { measuring = null; });
+    return false;
+  }
+  run.finishUpTo(now);
+  return true;
 }
+
+/** How closed the wheels are in a rider's picture (js/wheels.js), null when they can't be seen. */
+let wheelCtx = null, measuring = null;
+async function measureWheel(thumb) {
+  try {
+    const img = new Image();
+    img.src = thumb;
+    await img.decode();
+    const w = img.naturalWidth, hh = img.naturalHeight;
+    wheelCtx ||= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    wheelCtx.canvas.width = w; wheelCtx.canvas.height = hh;
+    wheelCtx.drawImage(img, 0, 0);
+    return wheelFill(wheelCtx.getImageData(0, 0, w, hh).data, w, hh);
+  } catch { return null; }
+}
+/** Fills in `wheel` for [crossing or sample, picture] pairs, one picture per turn of the page (a few ms each). */
+async function measureWheels(pairs, stop = () => false) {
+  for (const [x, thumb] of pairs) {
+    if (stop()) return false;
+    x.wheel = thumb ? await measureWheel(thumb) : null;
+    if (thumb) await new Promise((r) => { setTimeout(r); });
+  }
+  return true;
+}
+
+/** Riders kept before wheels were measured: once, from the pictures saved sessions still have. Never while timing. */
+async function measureKeptRiders() {
+  const book = riderBook;
+  if (session || !book.riders.some((r) => r.looks.some((l) => l.samples.some((s) => s.wheel === undefined)))) return;
+  let list;
+  try { list = (await store.listTimings()).map(syncRiders); } catch { return; }
+  const done = await measureWheels(wheelsToMeasure(book, list).map((x) => [x.sample, x.thumb]), () => !!session || book !== riderBook);
+  if (book !== riderBook) return;
+  for (const r of book.riders) for (const l of r.looks) l.centroid = null;
+  saveRiderBook();
+  if (done && !tb.ridersPage.hidden) renderRidersBook();
+}
+setTimeout(measureKeptRiders, 3000);
 
 function stopRiders() {
   const src = riderSource();
@@ -3311,7 +3368,7 @@ function stopRiders() {
   riderWaiting = true;
   const started = Date.now();
   const step = () => {
-    const idle = pollRiders(-Infinity);
+    const idle = pollRiders(Infinity);
     if (!idle && Date.now() - started < 120000) { riderWaitTimer = setTimeout(step, 500); return; }
     riderRun.finishAll();
     riderWaiting = false;
@@ -3333,10 +3390,20 @@ function attachRiders(s) {
   saveRiderBook();
 }
 
-/** Names (and merges) from the Riders book into a saved session; kept when they changed. */
+/** Names, merges and moved pictures from the Riders book into a saved session; kept when they changed. */
 function syncRiders(s) {
-  if (s?.riders && syncSaved(s.riders, riderBook)) persistSession(s);
+  if (!s?.riders) return s;
+  const named = syncSaved(s.riders, riderBook), moved = syncRides(s.riders, riderBook, s.id);
+  if (moved) s.editedAt = Date.now(); // a sent session says it changed since
+  if (named || moved) persistSession(s);
   return s;
+}
+
+/** A saved session whose riders changed because pictures in the riders book did. */
+function saveRides(s) {
+  s.editedAt = Date.now(); // a sent session says it changed since
+  if (lastSession?.id === s.id) lastSession.riders = s.riders;
+  persistSession(s);
 }
 
 const ridersView = new RidersView({
@@ -3351,6 +3418,7 @@ const ridersView = new RidersView({
     saveRiderBook();
     if (s === lastSession && !els.summary.hidden) ridersView.renderSummary(lastSession, riderWaiting ? 'Looking at the riders…' : null);
   },
+  saveSession: saveRides,
   closed: (s) => refreshReview(s),
 });
 
@@ -3708,6 +3776,11 @@ initRidersBook({
   available: ridersAvailable,
   on: () => settings.riders !== false,
   setOn: (v) => { settings.riders = !!v; save(); },
+  saveSession: saveRides,
+  openSession: (id, rider) => openSessionReview(id, {
+    label: riderBook.byId(rider)?.name || 'Riders',
+    back: () => { showTab('riders'); if (riderBook.byId(rider)) openRiderPage(rider); },
+  }),
 });
 
 

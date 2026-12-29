@@ -40,6 +40,12 @@ function preferred() {
   return [tg, ...(globalThis.navigator?.languages || [globalThis.navigator?.language])];
 }
 
+/** For dates: the app's language, whatever the phone's is (English keeps the phone's own kind of English). */
+export function dateLocale() {
+  if (lang === 'uk') return 'uk-UA';
+  return /^en/i.test(globalThis.navigator?.language || '') ? undefined : 'en-GB';
+}
+
 /** The English text in the language in use. */
 export function t(text) {
   if (!dict) return text;

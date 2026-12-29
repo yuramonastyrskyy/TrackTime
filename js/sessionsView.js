@@ -4,8 +4,8 @@
 // who led). DOM only; the rules are in js/history.js (Node-tested).
 import { store, sessionFiles, formatBytes, shareOrDownload } from './recorder.js';
 import { formatLap } from './detector.js';
-import { t } from './i18n.js';
-import { unsureLeaders } from './riders.js';
+import { t, dateLocale } from './i18n.js';
+import { unsureLeaders, checksOf } from './riders.js';
 import { leaderOf } from './ridersView.js';
 import { picture, sessionRiders, riderList } from './riderEditor.js';
 import { sessionStats, lapBand, lapGroups, matchRecording, loneRecordings, videoAt, groupSessions } from './history.js';
@@ -30,10 +30,10 @@ const when = (t) => {
   const d = new Date(t), now = new Date();
   const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const hm = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const hm = d.toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
   if (day === today) return `Today, ${hm}`;
   if (day === today - 86400_000) return `Yesterday, ${hm}`;
-  return `${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${hm}`;
+  return `${d.toLocaleDateString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${hm}`;
 };
 const startOf = (s) => s.startedAt ?? s.createdAt;
 const nameOf = (s) => s.workout?.def?.name || s.plan?.name || 'Free riding';
@@ -60,13 +60,14 @@ export function initSessions(c) {
     renderList();
   });
   els.sessRecBtn.addEventListener('click', () => openRecordingsFromSessions());
-  els.rvBack.addEventListener('click', () => { closeReview(); openSessions(); });
+  els.rvBack.addEventListener('click', () => { const to = cameFrom; closeReview(); if (to) to.back(); else openSessions(); });
   els.rvTabs.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) showReviewTab(b.dataset.t); });
   els.rvCheck.addEventListener('click', () => {
     if (!review?.s.riders) return;
     const d = sessionRiders(review.s, ctx.book());
-    const who = d.guesses[0] || d.unnamed[0];
-    if (d.lapsToCheck.length) ctx.openRiders(review.s, d.lapsToCheck[0]);
+    const who = d.unnamed[0];
+    if (d.checks.length) ctx.openRiders(review.s); // the questions are at the top of the sheet
+    else if (d.lapsToCheck.length) ctx.openRiders(review.s, d.lapsToCheck[0]);
     else if (who) ctx.openRiders(review.s, null, who.id);
   });
   els.rvDelVideo.addEventListener('click', () => {
@@ -125,17 +126,23 @@ export async function openSessions() {
   renderList();
 }
 
-/** Sessions, then one session's review (the after-ride sheet's Review laps). */
-export async function openSessionReview(id) {
+/** One session's review (the after-ride sheet's Review laps, a ride in a rider's profile). `from` { label, back }: where Back goes instead of Sessions. */
+export async function openSessionReview(id, from = null) {
   await openSessions();
   const s = all.list.find((x) => x.id === id);
-  if (s) openReview(s);
+  if (!s) return;
+  openReview(s);
+  cameFrom = from;
+  els.rvBack.lastChild.textContent = from ? from.label : 'Sessions';
 }
+
+/** Questions left about a session's riders: guessed lap leaders, new kits and bikes, guessed names. */
+const toCheck = (s) => unsureLeaders(s.riders, [0, ...s.laps.map((l) => l.lap)]) + checksOf(s.riders, ctx.book()).length;
 
 function wanted(s) {
   if (filter === 'video') return !!matchRecording(s, all.recs);
   if (filter === 'unsent') return s.laps.length > 0 && (!s.sentAt || changedSinceSent(s));
-  if (filter === 'check') return unsureLeaders(s.riders, [0, ...s.laps.map((l) => l.lap)]) > 0;
+  if (filter === 'check') return toCheck(s) > 0;
   return true;
 }
 
@@ -204,7 +211,7 @@ function sessionCard(s) {
   if (rec) chips.append(pill(rec.where === 'phone' ? '▶ Video on phone' : `▶ Video · ${rec.parts.length} ${rec.parts.length === 1 ? 'part' : 'parts'}`));
   const n = all.pics.get(s.id);
   if (n) chips.append(pill(`${n} photo-finish`));
-  const unsure = unsureLeaders(s.riders, [0, ...s.laps.map((l) => l.lap)]);
+  const unsure = toCheck(s);
   if (unsure) chips.append(pill(`${unsure} ${unsure === 1 ? 'rider' : 'riders'} to check`, 'warn'));
   if (s.sentAt) chips.append(changedSinceSent(s) ? pill('Changed since sent', 'warn') : pill('✓ Sent'));
   else if (s.laps.length && !active) chips.append(pill('Not sent', 'warn'));
@@ -232,6 +239,7 @@ function loneCard(r) {
 }
 
 // ---------- one session ----------
+let cameFrom = null; // openSessionReview's `from`
 let review = null; // { s, pics: Map key -> picture, rec }
 
 async function openReview(s) {
@@ -255,6 +263,8 @@ async function openReview(s) {
 }
 function closeReview() {
   freeThumbs();
+  cameFrom = null;
+  els.rvBack.lastChild.textContent = 'Sessions';
   review = null;
   if (els.lapView.open) els.lapView.close();
 }
@@ -299,13 +309,14 @@ function renderReview() {
   // Riders still to check: one banner above the tabs.
   const waiting = ctx.ridersWaiting(s);
   const d = s.riders ? sessionRiders(s, ctx.book()) : null;
-  const names = d ? [...d.guesses, ...d.unnamed] : [];
-  els.rvCheck.hidden = !d || (!d.lapsToCheck.length && !names.length);
+  const names = d ? d.unnamed : [], asks = d ? d.checks.map((c) => d.byId.get(c.id)) : [];
+  els.rvCheck.hidden = !d || (!d.lapsToCheck.length && !names.length && !asks.length);
   if (!els.rvCheck.hidden) {
     const L = d.lapsToCheck.length, N = names.length;
-    els.rvCheckTitle.textContent = [L ? `${L} ${L === 1 ? 'lap' : 'laps'} to check` : '', N ? `${N} ${N === 1 ? 'rider needs' : 'riders need'} a name` : ''].filter(Boolean).join(' · ');
-    els.rvCheckSub.textContent = L ? `Who led ${d.lapsToCheck.slice(0, 4).map((k) => (k === 0 ? t('the start') : t(`lap ${k}`))).join(', ')}${L > 4 ? '…' : ''} is a guess`
-      : names.slice(0, 4).map((r) => r.name).join(', ') + (N > 4 ? '…' : '');
+    els.rvCheckTitle.textContent = [asks.length ? `${asks.length} ${asks.length === 1 ? 'rider' : 'riders'} to check` : '', L ? `${L} ${L === 1 ? 'lap' : 'laps'} to check` : '', N && !asks.length ? `${N} ${N === 1 ? 'rider needs' : 'riders need'} a name` : ''].filter(Boolean).join(' · ');
+    const list = (rs) => rs.slice(0, 4).map((r) => r.name).join(', ') + (rs.length > 4 ? '…' : '');
+    els.rvCheckSub.textContent = asks.length ? list(asks) : L ? `Who led ${d.lapsToCheck.slice(0, 4).map((k) => (k === 0 ? t('the start') : t(`lap ${k}`))).join(', ')}${L > 4 ? '…' : ''} is a guess`
+      : list(names);
   }
 
   // Laps, in their workout blocks.

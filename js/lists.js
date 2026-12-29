@@ -3,6 +3,7 @@
 // DOM only; app.js passes in what it owns through initLists().
 import { sessionFiles, shareOrDownload, store, formatBytes } from './recorder.js';
 import { sendSession, apiFor } from './session.js';
+import { dateLocale } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -114,7 +115,7 @@ function renderSession(rec, files) {
   const box = cardBox();
   const h = document.createElement('h3');
   const d = new Date(rec.startedAt);
-  h.textContent = d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  h.textContent = d.toLocaleString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const lastMs = rec.log.events.length ? rec.log.events[rec.log.events.length - 1].ms : 0;
   const laps = rec.log.events.filter((e) => e.type === 'lap').length;
   const marks = rec.log.events.filter((e) => e.type === 'mark').length;
