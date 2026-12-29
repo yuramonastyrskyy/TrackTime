@@ -12,6 +12,7 @@ import {
 } from './riders.js';
 import { renderProfile, renderGear, gearSections, gearChips } from './riderProfileView.js';
 import { riderSeen } from './history.js';
+import { dateLocale } from './i18n.js';
 
 export const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -21,7 +22,7 @@ export function lastText(t) {
   if (!t) return '';
   const d = new Date(t), now = new Date();
   const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400_000);
-  return days === 0 ? 'today' : days === 1 ? 'yesterday' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return days === 0 ? 'today' : days === 1 ? 'yesterday' : d.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' });
 }
 
 export function picture(src, alt) {

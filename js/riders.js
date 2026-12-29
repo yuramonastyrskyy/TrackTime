@@ -1580,25 +1580,68 @@ export function wheelsToMeasure(book, sessions) {
 }
 
 /**
- * The owner split rider fromId in the Riders tab and `picks` (samples with
- * their session, RiderBook.mixedWheels) went to rider toId: sessions that
- * taught fromId only such samples were toId's rides, so their crossings
- * become toId's. Call before the samples move. Returns the ids of those sessions.
+ * Pictures moved in the Riders tab, followed in a saved session: the samples
+ * the session taught the book (tag `from` = its id) say whose its crossings
+ * really are. A rider's crossings go to the rider who has their pictures now;
+ * when only some of the pictures moved, each other crossing goes where it is
+ * most alike, and one clearly more like the old rider stays. A rider is in a
+ * lap once. The laps' leaders follow. The book is left alone. Nothing changes
+ * when no picture moved. Returns true when something did.
  */
-export function ridesOf(book, fromId, picks) {
-  const r = book.byId(fromId), mine = new Set(picks.map((p) => `${p.look}:${p.sample}`)), stay = new Set();
-  r?.looks.forEach((l, li) => l.samples.forEach((s, si) => { if (!mine.has(`${li}:${si}`)) stay.add(s.from); }));
-  return [...new Set(picks.map((p) => p.from))].filter((f) => f && !stay.has(f));
-}
-
-/** A saved session's rider fromId was `to` ({ id, name, thumb }) all along; the book is left alone. True when changed. */
-export function relabelSaved(riders, fromId, to) {
-  if (!riders?.riders?.some((x) => x.id === fromId) || riders.riders.some((x) => x.id === to.id)) return false;
-  for (const lap of Object.values(riders.laps || {})) {
-    if (lap.leader === fromId) lap.leader = to.id;
-    for (const o of lap.order || []) if (o.id === fromId) o.id = to.id;
+export function syncRides(riders, book, from) {
+  if (!riders?.laps || !book?.centre || !from) return false;
+  const al = book.aliases || {};
+  const to = (x) => { let n = 0; while (al[x] && n++ < 20) x = al[x]; return x; };
+  const taught = book.riders.flatMap((r) => r.looks.flatMap((l) => l.samples.filter((s) => s.from === from).map((s) => ({ id: r.id, s }))));
+  if (!taught.length) return false;
+  const laps = Object.values(riders.laps), by = new Map(); // label -> [{ lap, o, own: the sample's rider, or null }]
+  for (const lap of laps) for (const o of lap.order || []) {
+    if (!o.f?.col || o.id === IGNORED) continue;
+    const c = o.f.col;
+    const hit = taught.find(({ s }) => { if (s.col.length !== c.length) return false; for (let i = 0; i < c.length; i++) if (Math.abs(s.col[i] - c[i]) >= 0.0012) return false; return true; });
+    const id = to(o.id);
+    if (!by.has(id)) by.set(id, []);
+    by.get(id).push({ lap, o, own: hit?.id || null, c: hit ? { ...crossingOf(o), wheel: hit.s.wheel ?? o.f.wheel } : crossingOf(o) });
   }
-  riders.riders = riders.riders.map((x) => (x.id === fromId ? { id: to.id, name: to.name, thumb: to.thumb || x.thumb } : x));
+  const move = new Map(); // order entry -> new id
+  for (const [id, all] of by) {
+    const owners = [...new Set(all.map((x) => x.own).filter(Boolean))];
+    if (!owners.some((x) => x !== id)) continue;
+    const old = owners.includes(id) ? null : book.byId(id);
+    const means = owners.map((x) => { const m = meanCrossing(all.filter((y) => y.own === x).map((y) => y.c)); return { id: x, wheels: m.wheels, v: book.vec(m) }; });
+    const wheels = means.length > 1 && means.every((m, i) => means.every((n, j) => i === j || wheelsDiffer(m.wheels, n.wheels)));
+    for (const x of all) {
+      let best = x.own;
+      if (!best) {
+        const v = book.vec(x.c);
+        const near = (m) => (wheels && typeof x.c.wheel === 'number' ? -Math.abs(m.wheels.v - x.c.wheel) : dot(v, m.v));
+        const m = means.reduce((p, q) => (near(q) > near(p) ? q : p));
+        best = old && (book.nearestLook(old, x.c)?.sim ?? -1) > dot(v, m.v) + 0.15 ? id : m.id;
+      }
+      if (best !== id) move.set(x.o, { id: best, sure: !!x.own });
+    }
+  }
+  let changed = false;
+  for (const lap of laps) {
+    const order = lap.order || [], lead = lap.leader ? order[lap.leadAt >= 0 ? lap.leadAt : order.findIndex((o) => o.id === lap.leader)] : null;
+    for (const sure of [true, false]) for (const o of order) {
+      const m = move.get(o);
+      if (!m || m.sure !== sure) continue;
+      // Someone else in this lap is that rider already (and is not moving away): then this one isn't.
+      if (!sure && order.some((q) => q !== o && to(q.id) === m.id && !move.has(q))) continue;
+      o.id = m.id;
+      move.delete(o);
+      changed = true;
+    }
+    if (lead) lap.leader = lead.id;
+  }
+  if (!changed) return false;
+  const used = new Set(laps.flatMap((l) => (l.order || []).map((o) => o.id)));
+  for (const id of used) {
+    const r = book.byId(id);
+    if (r && !riders.riders.some((x) => x.id === id)) riders.riders.push({ id, name: r.name, thumb: r.thumb });
+  }
+  dropUnused(riders);
   return true;
 }
 

@@ -3,14 +3,14 @@
 // session, sessions, view, go, done, arm, title, body, bar), so a kit's page
 // also opens from a session's review. DOM only: what they show comes from
 // js/riderProfile.js, what they change is in js/riders.js (both Node-tested).
-import { lookPictures, ridesOf, relabelSaved } from './riders.js';
+import { lookPictures } from './riders.js';
 import { gearLabel, rideHistory, gearUse, clubSuggestions, pairKey } from './riderProfile.js';
 import { h, picture, chips, action, lastText, isDefaultName, removeSection } from './riderEditor.js';
-import { t } from './i18n.js';
+import { t, dateLocale } from './i18n.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const dayText = (at) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-const weekday = (at) => new Date(at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const dayText = (at) => new Date(at).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' });
+const weekday = (at) => new Date(at).toLocaleDateString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
 const rideName = (s) => s.workout?.def?.name || s.plan?.name || 'Free riding';
 
 const button = (cls, label, run) => { const b = h('button', cls, label); b.type = 'button'; b.addEventListener('click', run); return b; };
@@ -108,7 +108,6 @@ function twoRiders(env, r) {
   const stay = pics.find((x) => !x.other)?.thumb || null, go = pics.find((x) => x.other)?.thumb || null;
   const gave = [...new Set(picks.map((p) => p.look))].map((i) => r.looks[i]);
   const move = (to) => {
-    const rides = 'rider' in to ? ridesOf(book, r.id, picks) : [];
     const id = book.movePictures(r.id, picks, to, go);
     if (id == null) return env.done(false);
     // Pictures of the other one don't stay behind.
@@ -117,7 +116,6 @@ function twoRiders(env, r) {
       for (const l of gave) if (wrong.has(l.thumb)) l.thumb = stay;
       if (id !== r.id && wrong.has(r.thumb)) r.thumb = stay;
     }
-    for (const s of sessions) if (rides.includes(s.id) && relabelSaved(s.riders, r.id, book.byId(id))) env.saveSession?.(s);
     return env.done(true, { page: 'rider', id });
   };
   const card = h('section', 'card rcheck pf-maybe'), top = h('div', 'pf-pair'), txt = h('div', 'rtxt'), acts = h('div', 'rcheck-acts');
