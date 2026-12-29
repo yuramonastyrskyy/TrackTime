@@ -14,9 +14,31 @@ concurrency:
   group: ios-safari-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  engine:
+    name: Safari's engine on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq webkit2gtk-driver xvfb gstreamer1.0-libav gstreamer1.0-plugins-good
+      - name: TrackTime in WebKitGTK, measuring like Safari 26.2
+        env:
+          FEATURES: -GetBoundingClientRectZoomed
+        run: xvfb-run -a node test/ios/ios-safari.mjs engine-shots --webkit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-shots
+          path: engine-shots
+          retention-days: 3
   safari:
-    runs-on: macos-26 # the Intel ones take over 6 minutes just to start the simulator
-    timeout-minutes: 25
+    name: iPhone simulator
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Allow Safari to be driven
@@ -26,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-shots
+          name: ios-shots-${{ matrix.mac }}
           path: ios-shots
           retention-days: 3
       - name: Small pictures in the log (temporary)
