@@ -1679,6 +1679,40 @@ export function syncRides(riders, book, from) {
   return true;
 }
 
+/**
+ * Pictures removed from rider `id` (`gone`: their samples, taken out of the
+ * book already) are not of them, so neither are the crossings in a saved
+ * session they came from: those become a rider of that session only, without
+ * a name, for the review to sort out. When the rider has no picture of that
+ * session left (tag `from`) the rest of the ride goes along, but for crossings
+ * clearly more like the rider; else only those clearly more like the removed
+ * pictures do. Returns true when something changed.
+ */
+export function detachPictures(riders, book, id, gone, from) {
+  const r = book?.byId(id);
+  if (!riders?.laps || !r || !book.centre || !gone.length) return false;
+  const al = book.aliases || {};
+  const to = (x) => { let n = 0; while (al[x] && n++ < 20) x = al[x]; return x; };
+  const same = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < b.length; i++) if (Math.abs(a[i] - b[i]) >= 0.0012) return false; return true; };
+  const mine = Object.values(riders.laps).flatMap((l) => (l.order || []).filter((o) => o.id !== IGNORED && to(o.id) === id && o.f?.col));
+  const hit = mine.filter((o) => gone.some((s) => same(s.col, o.f.col)));
+  if (!hit.length) return false;
+  const v = book.vec(meanCrossing(hit.map(crossingOf)));
+  const margin = r.looks.some((l) => l.samples.some((s) => s.from === from)) ? 0.15 : -0.15;
+  const off = new Set(mine.filter((o) => { if (hit.includes(o)) return true; const c = crossingOf(o); return dot(book.vec(c), v) > book.nearestLook(r, c).sim + margin; }));
+  // Pictures removed one by one are one rider when they are alike.
+  const alike = (x) => { const cs = Object.values(riders.laps).flatMap((l) => l.order.filter((o) => o.id === x.id && o.f?.col)); return cs.length && dot(book.vec(meanCrossing(cs.map(crossingOf))), v) >= (book.tuning.nameMin ?? 0.5); };
+  let t = riders.riders.find((x) => x.off === id && !book.byId(x.id) && alike(x));
+  if (!t) { const n = book.nextId++; riders.riders.push(t = { id: `r${n}`, name: `Rider ${n}`, thumb: hit[0].thumb || null, off: id }); }
+  for (const lap of Object.values(riders.laps)) {
+    const lead = lap.leader ? lap.order[lap.leadAt >= 0 ? lap.leadAt : lap.order.findIndex((o) => o.id === lap.leader)] : null;
+    for (const o of lap.order || []) if (off.has(o)) o.id = t.id;
+    if (lead) lap.leader = lead.id;
+  }
+  dropUnused(riders);
+  return true;
+}
+
 /** Rider fields for the Pacemaker payload (see sessionPayload). */
 export function ridersPayload(riders, keys) {
   if (!riders || !riders.laps) return null;
