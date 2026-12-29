@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders, checksOf, sameGearSaved } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -589,6 +589,29 @@ test('a book kept before kits and bikes were apart is converted', () => {
   again.byId('r1').looks[0].samples[0].col.forEach((v, i) => assert.ok(Math.abs(v - Y.looks[0].samples[0].col[i]) < 0.0006));
   again.byId('r1').looks[0].samples[0].emb.forEach((v, i) => assert.ok(Math.abs(v - Y.looks[0].samples[0].emb[i]) < 0.0006));
   assert.ok(j.length < 0.5 * JSON.stringify(old).length);
+});
+
+test('the review asks about new kits, guessed names and club gear, until answered', () => {
+  const book = new RiderBook();
+  const [a, c] = book.nameRiders([group(1, 1, 1, 10, 3), group(4, 4, 7, 8, 90)], 2, 'day1');
+  const [n] = book.nameRiders([group(5, 5, 1, 10, 200)], 2, 'day2');
+  assert.deepEqual([n.id, n.ask.kind], [a.id, 'kit']);
+  const gear = n.ask.gear, first = book.byId(a.id).looks[0].kit;
+  const who = { kind: 'who', kit: first, bike: book.byId(c.id).looks[0].bike, maybe: [c.id, 'gone'] };
+  const R = { laps: {}, riders: [{ id: a.id, name: 'A', nameSure: false, ask: n.ask }, { id: c.id, name: 'C', nameSure: false }, { id: 'x1', name: 'Unknown', ask: who }, { id: 'r99', name: 'Sure' }] };
+  assert.deepEqual(checksOf(R, book), [{ id: a.id, ask: n.ask }, { id: c.id, ask: { kind: 'name' } }, { id: 'x1', ask: { ...who, maybe: [c.id] } }]);
+  assert.deepEqual(checksOf(null, book), []);
+  // "Same as a kit": the new kit was the old one after all, on the same bike, so one look is left.
+  assert.equal(sameGearSaved(R, book, a.id, 'k99'), false);
+  assert.equal(sameGearSaved(R, book, a.id, first), true);
+  assert.deepEqual([book.byId(a.id).looks.length, book.gear[gear], book.gear[first].ok], [1, undefined, true]);
+  assert.deepEqual(checksOf(R, book).map((x) => x.id), [c.id, 'x1']);
+  // A kit confirmed elsewhere (another session, the Riders page) is not asked about again.
+  const [m] = book.nameRiders([group(6, 6, 1, 10, 300)], 2, 'day3');
+  const S = { laps: {}, riders: [{ id: m.id, name: 'A', nameSure: false, ask: m.ask }] };
+  assert.equal(checksOf(S, book).length, 1);
+  book.confirmGear(m.ask.gear);
+  assert.equal(checksOf(S, book).length, 0);
 });
 
 test('looks moved to another rider take their own copy of the kit and bike', () => {
