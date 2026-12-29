@@ -3,7 +3,7 @@
 // session, sessions, view, go, done, arm, title, body, bar), so a kit's page
 // also opens from a session's review. DOM only: what they show comes from
 // js/riderProfile.js, what they change is in js/riders.js (both Node-tested).
-import { lookPictures } from './riders.js';
+import { lookPictures, detachPictures } from './riders.js';
 import { gearLabel, rideHistory, gearUse, clubSuggestions, pairKey } from './riderProfile.js';
 import { h, picture, chips, action, lastText, isDefaultName, removeSection } from './riderEditor.js';
 import { t, dateLocale } from './i18n.js';
@@ -326,7 +326,16 @@ function tickBar(env, r, g, ticked, pics, means) {
     bar.append(gearChips(book, r.id, others, (to) => move({ gear: to }), means, { label: kit ? 'New kit' : 'New bike', pick: () => move({ gear: null, type: g.type }) }));
     if (v.pick === 'who') bar.append(chips(book.riders.filter((x) => x.id !== r.id), (to) => move({ rider: to }), { scroll: true, withNew: true }));
     else acts.append(button('btn sm ghost', 'Someone else…', () => { env.view = { ...v, pick: 'who' }; env.redraw(); }));
-    acts.append(button('btn sm ghost danger-text', `Remove ${plural(picks.length, 'picture')}`, () => env.done(book.removePictures(r.id, picks), after())));
+    acts.append(button('btn sm ghost danger-text', `Remove ${plural(picks.length, 'picture')}`, () => {
+      const gone = picks.map((p) => book.byId(r.id).looks[p.look]?.samples[p.sample]).filter(Boolean);
+      const removed = book.removePictures(r.id, picks);
+      // Not them: the laps those pictures came from aren't theirs either.
+      if (removed) for (const x of env.sessions || []) {
+        const open = env.session?.id === x.id, s = open ? env.session : x;
+        if (detachPictures(s.riders, book, r.id, gone, s.id) && !open) env.saveSession?.(s);
+      }
+      env.done(removed, after());
+    }));
   }
   acts.append(button('btn sm ghost', 'Clear', () => { env.view = { ...v, ticked: null, pick: null }; env.redraw(); }));
   bar.append(acts);

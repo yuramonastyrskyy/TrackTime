@@ -17,9 +17,9 @@ export class RidersView {
   /**
    * book(): the riders kept between sessions. decimals(): lap time decimals.
    * changed(session): after a correction or a new name (save the session and
-   * the book). closed(session): the sheet was closed.
+   * the book). saveSession(s): another saved session changed. closed(session): the sheet was closed.
    */
-  constructor({ book, decimals, changed, closed = () => {}, sync = (s) => s, arm, savedSessions = async () => [] }) {
+  constructor({ book, decimals, changed, saveSession = () => {}, closed = () => {}, sync = (s) => s, arm, savedSessions = async () => [] }) {
     this.sync = sync;
     this.arm = arm;
     this.savedSessions = savedSessions;
@@ -27,6 +27,7 @@ export class RidersView {
     this.book = book;
     this.decimals = decimals;
     this.changed = changed;
+    this.saveSession = saveSession;
     this.closed = closed;
     this.session = null; // the session in the sheet
     // The page: { page: 'list' } | { page: 'lap', key, pick: i | null } | an editor page { page: 'rider' | 'look' | 'merge', id, ... }
@@ -117,6 +118,7 @@ export class RidersView {
       go: (v) => this.go(v),
       redraw: () => this.render(),
       done: (changed, view) => this.done(changed, view),
+      saveSession: this.saveSession,
       arm: this.arm,
       title: (t, sub = '') => this.title(t, sub),
       body: this.els.body, bar: this.els.bar,

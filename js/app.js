@@ -3398,6 +3398,13 @@ function syncRiders(s) {
   return s;
 }
 
+/** A saved session whose riders changed because pictures in the riders book did. */
+function saveRides(s) {
+  s.editedAt = Date.now(); // a sent session says it changed since
+  if (lastSession?.id === s.id) lastSession.riders = s.riders;
+  persistSession(s);
+}
+
 const ridersView = new RidersView({
   sync: syncRiders,
   arm,
@@ -3410,6 +3417,7 @@ const ridersView = new RidersView({
     saveRiderBook();
     if (s === lastSession && !els.summary.hidden) ridersView.renderSummary(lastSession, riderWaiting ? 'Looking at the riders…' : null);
   },
+  saveSession: saveRides,
   closed: (s) => refreshReview(s),
 });
 
@@ -3767,11 +3775,7 @@ initRidersBook({
   available: ridersAvailable,
   on: () => settings.riders !== false,
   setOn: (v) => { settings.riders = !!v; save(); },
-  saveSession: (s) => {
-    s.editedAt = Date.now(); // a sent session says it changed since
-    if (lastSession?.id === s.id) lastSession.riders = s.riders;
-    persistSession(s);
-  },
+  saveSession: saveRides,
   openSession: (id, rider) => openSessionReview(id, {
     label: riderBook.byId(rider)?.name || 'Riders',
     back: () => { showTab('riders'); if (riderBook.byId(rider)) openRiderPage(rider); },

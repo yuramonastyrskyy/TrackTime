@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders, checksOf, sameGearSaved, syncRides, refreshPictures, wheelsToMeasure } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders, checksOf, sameGearSaved, syncRides, refreshPictures, detachPictures, wheelsToMeasure } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -763,4 +763,42 @@ test('a ride of two people taken for one is divided by the moved pictures', () =
   book.movePictures('r1', [4, 5, 6].map((sample) => ({ look: 0, sample })), { rider: B.id });
   assert.equal(syncRides(s.riders, book, 'd1'), true);
   assert.deepEqual(ids(s), [...white.map(() => 'r1'), ...dark.map((_, i) => (i === 9 ? 'r1' : B.id))]); // B is in the last lap already
+});
+
+test('removed pictures take their laps off the rider', () => {
+  const mk = () => {
+    const book = new RiderBook();
+    const white = group(1, 1, 5, 12, 10).crossings, blue = group(4, 2, 3, 6, 500).crossings;
+    const A = book.addRider(white[0], 'A');
+    A.looks[0].samples[0].from = 'd1';
+    book.updateCentre([...white, ...blue]);
+    for (const c of white.slice(1, 5)) book.learn(A, c, true, A.looks[0], 'd1');
+    return { book, white, blue, A };
+  };
+  // A whole ride of someone else, of which one picture was kept: all of it goes.
+  const { book, white, blue, A } = mk();
+  book.learn(A, blue[2], false, A.looks[0], 'd2');
+  const d1 = savedWith('d1', white.map((c) => [[c, 'r1']])), d2 = savedWith('d2', blue.map((c, i) => [[c, 'r1'], [group(3, 3, 3, 1, 900 + i).crossings[0], 'r9']]));
+  const gone = [A.looks[0].samples[5]];
+  assert.equal(book.removePictures('r1', [{ look: 0, sample: 5 }]), true);
+  assert.equal(detachPictures(d1.riders, book, 'r1', gone, 'd1'), false);
+  assert.equal(detachPictures(d2.riders, book, 'r1', gone, 'd2'), true);
+  const [x] = ids(d2);
+  assert.deepEqual(new Set(ids(d2)), new Set([x]));
+  assert.equal(book.byId(x), null); // of this session only, nobody the app looks for
+  assert.ok(Object.values(d2.riders.laps).every((l) => l.leader === x && l.order[1].id === 'r9'));
+  assert.deepEqual(d2.riders.riders.map((r) => r.id).sort(), ['r9', x].sort());
+  assert.equal(syncRides(d2.riders, book, 'd2'), false); // and stays so
+
+  // Two bad pictures removed one after the other from a ride that is theirs: only those laps, one nameless rider.
+  const m = mk(), s = savedWith('d1', [...m.white, ...m.blue.slice(0, 2)].map((c) => [[c, 'r1']]));
+  for (const c of m.blue.slice(0, 2)) m.book.learn(m.A, c, false, m.A.looks[0], 'd1');
+  for (let i = 0; i < 2; i++) {
+    const g = [m.A.looks[0].samples.at(-1)];
+    m.book.removePictures('r1', [{ look: 0, sample: m.A.looks[0].samples.length - 1 }]);
+    assert.equal(detachPictures(s.riders, m.book, 'r1', g, 'd1'), i === 0); // the first takes the other, just like it, along
+  }
+  assert.deepEqual(ids(s).slice(0, 12), m.white.map(() => 'r1'));
+  assert.equal(ids(s)[12], ids(s)[13]);
+  assert.notEqual(ids(s)[12], 'r1');
 });

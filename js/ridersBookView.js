@@ -102,6 +102,7 @@ function render() {
     arm: ctx.arm,
     title: (t) => { els.rbTitle.textContent = t; els.rbTitle.closest('.page-head').hidden = !t; },
     openSession: ctx.openSession,
+    saveSession: (s) => { ctx.saveSession(s); seen = riderSeen(sessions); },
     body: els.rbList, bar: els.rbBar,
   };
   env.title('Riders');
