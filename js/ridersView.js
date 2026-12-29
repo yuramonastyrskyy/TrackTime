@@ -7,9 +7,9 @@
 // look and "same person as…" are the one rider editor (js/riderEditor.js),
 // the same pages as in the Riders tab.
 
-import { IGNORED, correctSaved, setLeaderSaved, leaderIndex } from './riders.js';
+import { IGNORED, correctSaved, setLeaderSaved, leaderIndex, checksOf } from './riders.js';
 import { formatLap } from './detector.js';
-import { h, picture, action, leaderThumb, sessionRiders, riderList, renderEditor, pickBar, backOf } from './riderEditor.js';
+import { h, picture, action, leaderThumb, sessionRiders, riderList, checkCard, renderEditor, pickBar, backOf } from './riderEditor.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -84,7 +84,7 @@ export class RidersView {
       imgs.push(img);
     }
     e.leaders.replaceChildren(...imgs);
-    unsure += R.riders.filter((r) => r.nameSure === false).length;
+    unsure += checksOf(R, this.book()).length;
     e.btnLabel.textContent = unsure ? `Check riders (${unsure} ?)` : 'Riders';
     e.btn.classList.toggle('send', unsure > 0);
   }
@@ -182,11 +182,21 @@ export class RidersView {
   // ---------- page: the list ----------
 
   renderList(d) {
-    const { R, keys, byId, unsure } = d;
-    this.title('Riders', unsure ? ` · ${unsure} to check` : ' · all checked');
+    const { R, keys, byId, unsure, checks } = d;
+    this.title('Riders', unsure ? '' : ' · all checked');
     this.els.intro.textContent = 'Tap a rider to name, join or split them. Tap a lap to see everyone who crossed and fix who led.';
-    const out = [h('h3', 'group-h', 'Riders today'), ...riderList(d, (id) => this.go({ page: 'rider', id }), this.listState, () => this.render())];
-    out.push(h('h3', 'group-h', 'Who led each lap'));
+    const out = [];
+    if (checks.length) {
+      const env = this.env();
+      const head = h('h3', 'group-h', 'Check these');
+      head.append(h('span', 'rcheck-n', `${checks.length} left`));
+      out.push(head, ...checks.map((c) => checkCard(env, d, c, { page: 'list' })));
+    }
+    const rows = riderList(d, (id) => this.go({ page: 'rider', id }), this.listState, () => this.render(), { withChecks: false });
+    if (rows.length) out.push(h('h3', 'group-h', checks.length ? 'Recognised' : 'Riders today'), ...rows);
+    const led = h('h3', 'group-h', 'Who led each lap');
+    if (d.lapsToCheck.length) led.append(h('span', 'rcheck-n', `${d.lapsToCheck.length} to check`));
+    out.push(led);
     const lapMs = new Map(this.session.laps.map((l) => [l.lap, l.ms]));
     const list = h('div', 'rlaps');
     for (const k of keys) {

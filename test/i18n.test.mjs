@@ -25,6 +25,9 @@ test('exact texts, patterns and counts', () => {
   assert.equal(tr('12 laps'), '12 кіл');
   assert.equal(tr('3 laps left'), 'Ще 3 кола');
   assert.equal(tr('9:58 left'), 'Ще 9:58');
+  assert.equal(tr('5 left'), 'Ще 5');
+  assert.equal(tr('Led 27 laps · in 1 lap'), 'Вів 27 кіл · на 1 коло');
+  assert.equal(tr('Club kit on Club bike 3, in 84 laps'), 'Клубна форма, Club bike 3: 84 кола');
   assert.equal(tr('24.0 s'), '24.0 с');
   assert.equal(tr('Next: Rest · 2 min'), 'Далі: Відпочинок · 2 хв');
   assert.equal(tr('▲ Slow 24.6'), '▲ Повільно 24.6');

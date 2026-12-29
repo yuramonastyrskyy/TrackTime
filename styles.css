@@ -587,8 +587,6 @@ html.native-cam .tt video { display: none; }
 .tt .rtop { display: flex; align-items: center; gap: 12px; }
 .tt .rtop > img, .tt .rtop > .noimg { width: 88px; height: 88px; flex: none; border-radius: 10px; object-fit: cover; background: var(--tt-surface-2); }
 .tt .rname { font: 600 17px var(--tt-font); color: var(--tt-text); background: var(--tt-surface-1); border: 1px solid var(--tt-border); border-radius: 8px; padding: 8px 12px; width: 100%; max-width: 220px; box-sizing: border-box; }
-.tt .rask { display: flex; gap: 8px; align-items: flex-start; border: 1.5px dashed var(--tt-amber); border-radius: 12px; padding: 12px; }
-.tt .rask > img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; flex: none; }
 .tt .racts { display: flex; flex-direction: column; gap: 8px; }
 .tt .btn.ract { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; justify-content: flex-start; padding: 12px 16px; min-height: 52px; }
 .tt .btn.ract .ic { width: 22px; flex: none; text-align: center; font-size: 18px; }
@@ -617,6 +615,25 @@ html.native-cam .tt video { display: none; }
 .tt .pick-title { margin: 0; font-weight: 500; }
 .tt .pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .tt .roster.pick .rider { cursor: pointer; }
+
+.tt .rchip.kit img, .tt .rchip.bike img { width: 88px; height: 60px; object-position: 50% 0; }
+.tt .rchip.bike img { object-position: 50% 100%; }
+.tt .rchip.kit, .tt .rchip.bike { width: 88px; }
+.tt .rchip.kit small, .tt .rchip.bike small { max-width: 88px; }
+/* The questions after Stop ("Check these") */
+.tt .rcheck-n { margin-left: auto; color: var(--tt-amber); font-weight: 600; }
+.tt .rcheck { flex: none; }
+.tt .rtxt .tag { height: auto; }
+.tt .rcheck-top { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 16px; align-items: center; }
+.tt .rcheck-top > img, .tt .rcheck-top > .noimg { display: block; width: 132px; height: 132px; object-fit: cover; background: var(--tt-surface-2); }
+.tt .rcheck h3 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.tt .rcheck p { margin: 4px 12px 0 0; font-size: 14px; color: var(--tt-text-2); }
+.tt .rcheck-was { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.tt .rcheck-was img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; }
+.tt .rcheck-acts { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.tt .rcheck-acts > p { margin: 0; }
+.tt .rcheck-row { display: flex; gap: 8px; }
+.tt .rcheck-row .btn { flex: 1; min-width: 0; padding: 0 8px; }
 
 /* ---------- UI size (see --tt-ui-scale) ---------- */
 .tt .intro, .tt .hud, .tt .toast, .tt .panel, .tt dialog.sheet { zoom: var(--tt-ui-scale); }

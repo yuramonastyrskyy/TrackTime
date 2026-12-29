@@ -7,7 +7,7 @@
 // tab). DOM only; every rule is in js/riders.js (Node-tested).
 import {
   IGNORED, renameSaved, reassignSaved, confirmSaved, moveSaved, ignoreRiderSaved, leaderIndex, unsureLeaders,
-  lookPictures, likelyRiders,
+  lookPictures, likelyRiders, checksOf, sameGearSaved,
 } from './riders.js';
 import { riderSeen } from './history.js';
 
@@ -102,21 +102,24 @@ export function sessionRiders(session, book) {
   const rest = order.filter((r) => !main.includes(r));
   const pic = (id) => today.get(id)?.src || byId.get(id)?.thumb || book.byId(id)?.thumb || null;
   const lapsToCheck = keys.filter((k) => R.laps[k]?.leader && !R.laps[k].sure);
-  const guesses = R.riders.filter((r) => r.nameSure === false);
-  const unnamed = main.filter((r) => r.nameSure !== false && isDefaultName(r.name));
-  const unsure = unsureLeaders(R, keys) + guesses.length;
-  return { R, keys, byId, led, seen, main, rest, pic, lapsToCheck, guesses, unnamed, unsure };
+  const checks = checksOf(R, book); // new kits and bikes, guessed names, riders in club gear only
+  const asks = new Map(checks.map((c) => [c.id, c.ask]));
+  const unnamed = main.filter((r) => !asks.has(r.id) && isDefaultName(r.name));
+  const unsure = unsureLeaders(R, keys) + checks.length;
+  return { R, keys, byId, led, seen, main, rest, pic, lapsToCheck, checks, asks, unnamed, unsure };
 }
+
+const ASK_TAGS = { kit: 'New kit?', bike: 'New bike?', name: 'Check name', who: 'Who is this?' };
 
 /** One row of a session's rider list: picture, name, laps led. */
 export function riderRow(r, d, onClick) {
   const n = d.led.get(r.id) || 0, m = d.seen.get(r.id) || 0;
-  const b = h('button', `rrow${r.nameSure === false ? ' guess' : ''}`);
+  const b = h('button', `rrow${d.asks.has(r.id) ? ' guess' : ''}`);
   b.type = 'button';
   b.append(picture(d.pic(r.id), r.name));
   const t = h('span', 'rtxt');
   const name = h('b', null, r.name);
-  if (r.nameSure === false) name.append(h('span', 'tag', 'Check name'));
+  if (d.asks.has(r.id)) name.append(h('span', 'tag', ASK_TAGS[d.asks.get(r.id).kind]));
   else if (isDefaultName(r.name) && d.main.includes(r)) name.append(h('span', 'tag', 'Needs a name'));
   t.append(name, h('small', null, n ? `Led ${plural(n, 'lap')} · in ${plural(m, 'lap')}` : `In ${plural(m, 'lap')}`));
   b.append(t, h('span', 'gt', '›'));
@@ -128,19 +131,100 @@ export function riderRow(r, d, onClick) {
 /**
  * The rider list of a session: riders that matter, then a fold with the
  * ones seen in passing. open(id) opens a rider; state { showAll } is kept
- * by the host and redraw() draws again.
+ * by the host and redraw() draws again. withChecks false leaves out the
+ * riders there is a question about (the sheet asks above the list).
  */
-export function riderList(d, open, state, redraw) {
-  const out = d.main.map((r) => riderRow(r, d, () => open(r.id)));
-  if (d.rest.length) {
-    if (state.showAll) out.push(h('h3', 'group-h', 'Seen in passing'), ...d.rest.map((r) => riderRow(r, d, () => open(r.id))));
+export function riderList(d, open, state, redraw, { withChecks = true } = {}) {
+  const keep = (r) => withChecks || !d.asks.has(r.id);
+  const main = d.main.filter(keep), rest = d.rest.filter(keep);
+  const out = main.map((r) => riderRow(r, d, () => open(r.id)));
+  if (rest.length) {
+    if (state.showAll) out.push(h('h3', 'group-h', 'Seen in passing'), ...rest.map((r) => riderRow(r, d, () => open(r.id))));
     const more = h('button', 'btn sm ghost', state.showAll ? 'Hide riders seen in passing'
-      : `${plural(d.rest.length, 'more rider', 'more riders')} seen in passing`);
+      : `${plural(rest.length, 'more rider', 'more riders')} seen in passing`);
     more.type = 'button';
     more.addEventListener('click', () => { state.showAll = !state.showAll; redraw(); });
     out.push(more);
   }
   return out;
+}
+
+/**
+ * One question of the review, as a card: is this a new kit (or bike) of
+ * theirs, is it them at all, or who is it (club gear only). Answers go
+ * through env.done, which draws `back` again; "someone else" opens the
+ * "same person as…" page.
+ */
+export function checkCard(env, d, { id, ask }, back = env.view) {
+  const { book, session } = env;
+  const R = session.riders, r = d.byId.get(id), kept = book.byId(id);
+  const card = h('section', 'card rcheck');
+  const top = h('div', 'rcheck-top');
+  const pic = d.pic(id);
+  const txt = h('div', 'rtxt');
+  top.append(picture(pic, ''), txt);
+  card.append(top);
+  const acts = h('div', 'rcheck-acts');
+  const btn = (cls, label, run) => { const b = h('button', `btn sm ${cls}`, label); b.type = 'button'; b.addEventListener('click', run); return b; };
+  const other = (label) => btn('ghost', label, () => env.go({ page: 'merge', id, from: back }));
+  const yes = (label) => btn('primary', label, () => env.done(confirmSaved(R, id, book), back));
+
+  if (ask.kind === 'who') {
+    const kit = book.gear[ask.kit]?.name || 'Club kit', bike = book.gear[ask.bike]?.name || 'a club bike';
+    txt.append(h('h3', null, 'Who is this?'), h('p', null, `${kit} on ${bike}, in ${plural(d.seen.get(id) || 0, 'lap')}`));
+    const who = (to) => { const now = reassignSaved(R, book, id, to, session.id ?? null); env.done(!!now, back); };
+    const row = chips(ask.maybe.slice(0, 3).map((x) => book.byId(x)), who);
+    if (ask.maybe.length) acts.append(h('p', 'note left', 'They used this bike before:'));
+    const more = h('button', 'rchip new');
+    more.type = 'button';
+    more.append(h('span', 'plus', '+'), h('small', null, 'Other…'));
+    more.addEventListener('click', () => env.go({ page: 'merge', id, from: back }));
+    row.append(more);
+    acts.append(row);
+  } else {
+    if (ask.kind === 'name') {
+      txt.append(h('h3', null, `Is this ${r.name}?`), h('p', null, "They look alike, but the app isn't sure."));
+      acts.append(yes(`Yes, ${r.name}`));
+    } else {
+      const kit = ask.kind === 'kit';
+      txt.append(h('h3', null, kit ? `New kit for ${r.name}?` : `New bike for ${r.name}?`),
+        h('p', null, kit ? `The bike is ${r.name}'s, the kit is new.` : `The kit is ${r.name}'s, the bike is new.`));
+      acts.append(yes(kit ? 'Yes, new kit' : 'Yes, new bike'));
+    }
+    // How they looked before, to compare with.
+    const old = kept && (kept.looks.find((l) => l.thumb && l.kit !== ask.gear && l.bike !== ask.gear)?.thumb || kept.thumb);
+    if (old && old !== pic) {
+      const was = h('div', 'rcheck-was');
+      was.append(picture(old, ''), h('small', null, 'Before'));
+      txt.append(was);
+    }
+    const row = h('div', 'rcheck-row');
+    const mine = ask.gear ? book.gearOf(kept, ask.kind).filter((g) => g !== ask.gear) : [];
+    if (mine.length) {
+      const on = env.view.same === id;
+      const b = btn('ghost', ask.kind === 'kit' ? 'Same as a kit…' : 'Same as a bike…', () => { env.view = { ...env.view, same: on ? null : id }; env.redraw(); });
+      b.setAttribute('aria-expanded', String(on));
+      row.append(b);
+    }
+    row.append(other(ask.kind === 'name' ? 'Someone else' : `Not ${r.name}`));
+    acts.append(row);
+    if (mine.length && env.view.same === id) acts.append(gearChips(book, id, ask.kind, mine, (to) => env.done(sameGearSaved(R, book, id, to), { ...back, same: null })));
+  }
+  card.append(acts);
+  return card;
+}
+
+/** Kits or bikes to pick from: the picture shows that half of the rider. */
+function gearChips(book, riderId, type, ids, pick) {
+  const row = h('div', 'rchips');
+  ids.forEach((g, i) => {
+    const b = h('button', `rchip ${type}`);
+    b.type = 'button';
+    b.append(picture(book.gearThumb(g, riderId), ''), h('small', null, book.gear[g].name || (type === 'kit' ? `Kit ${i + 1}` : `Bike ${i + 1}`)));
+    b.addEventListener('click', () => pick(g));
+    row.append(b);
+  });
+  return row;
 }
 
 /** Laps rider id led in the saved sessions (names merged since count as theirs). */
@@ -215,21 +299,9 @@ function renderRider(env, d, r) {
   top.append(col);
   out.push(top);
 
-  // A name taken from a kept rider who only looked a bit alike: ask once for the whole session.
-  if (r.sr?.nameSure === false) {
-    const ask = h('div', 'rask');
-    if (r.br?.thumb) ask.append(picture(r.br.thumb, `${r.name} before`));
-    const q = h('div', 'rtxt');
-    q.append(h('b', null, `Same ${r.name} as before?`), h('small', null, 'The name is a guess: they only looked a bit alike.'));
-    const yes = h('button', 'btn sm', 'Yes'); yes.type = 'button';
-    yes.addEventListener('click', () => env.done(confirmSaved(R, r.id, book)));
-    const no = h('button', 'btn sm ghost', 'Someone else'); no.type = 'button';
-    no.addEventListener('click', () => env.go({ page: 'merge', id: r.id }));
-    const btns = h('div', 'pick-actions'); btns.append(yes, no);
-    q.append(btns);
-    ask.append(q);
-    out.push(ask);
-  }
+  // What the app isn't sure about: the same question as on the list.
+  const ask = d?.asks.get(r.id);
+  if (ask) out.push(checkCard(env, d, { id: r.id, ask }));
 
   // Same person as…
   const others = book.riders.filter((x) => x.id !== r.id).length + (d ? d.R.riders.filter((x) => x.id !== r.id && !book.byId(x.id)).length : 0);
@@ -274,7 +346,7 @@ function renderRider(env, d, r) {
 
   // The next rider in this session who still needs a name.
   if (d) {
-    const next = [...d.guesses, ...d.unnamed].find((x) => x.id !== r.id);
+    const next = [...d.checks.map((c) => d.byId.get(c.id)), ...d.unnamed].find((x) => x.id !== r.id);
     if (next) {
       const b = h('button', 'btn sm ghost', `Next rider to name: ${next.name} ›`);
       b.type = 'button';
@@ -486,7 +558,8 @@ function renderMerge(env, d, r) {
   const choose = (to) => {
     if (R && r.sr) {
       const id = reassignSaved(R, book, r.id, to, session.id ?? null);
-      env.done(!!id, id ? { page: 'rider', id } : { page: 'gone' });
+      const from = env.view.from?.page === 'list' ? env.view.from : null; // asked on the list: back to the next question
+      env.done(!!id, from || (id ? { page: 'rider', id } : { page: 'gone' }));
       return;
     }
     // From the Riders tab: the one with a real name stays.
@@ -657,6 +730,7 @@ function renderLook(env, r, li) {
 
 /** Where Back goes from an editor page (null: the host's list). */
 export function backOf(view) {
+  if (view.page === 'merge' && view.from) return view.from;
   if (view.page === 'look' || view.page === 'merge') return { page: 'rider', id: view.id };
   return null;
 }

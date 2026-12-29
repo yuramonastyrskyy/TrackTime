@@ -532,11 +532,12 @@ export class RiderBook {
       const n = Math.min(cr.length, t.maxSamples), take = [];
       for (let k = 0; k < n; k++) take.push(cr[Math.floor((k + 0.5) * cr.length / n)]);
       if (o.isNew) {
-        const club = (type) => { const g = this.closestGear(means[i], type, this.clubGear(type), gearMeans); return g.sim >= (t.sameClub ?? 0.8) ? g.id : null; };
-        const kit = club('kit'), bike = club('bike');
-        if (kit && bike) {
-          this.gear[kit].last = this.gear[bike].last = this.days;
-          o.ask = { kind: 'who', kit, bike, maybe: this.ridersOf(bike) };
+        const near = { kit: this.closestGear(means[i], 'kit', this.clubGear('kit'), gearMeans), bike: this.closestGear(means[i], 'bike', this.clubGear('bike'), gearMeans) };
+        const kit = near.kit.sim >= (t.sameClub ?? 0.8) ? near.kit.id : null, bike = near.bike.sim >= (t.sameClub ?? 0.8) ? near.bike.id : null;
+        // In club kit on what may well be a club bike: better to ask than to keep someone new.
+        if (kit && near.bike.sim >= (t.sameBike ?? 0.55)) {
+          this.gear[kit].last = this.gear[near.bike.id].last = this.days;
+          o.ask = { kind: 'who', kit, bike: near.bike.id, maybe: this.ridersOf(near.bike.id) };
           o.sure = false;
           return;
         }
@@ -640,6 +641,29 @@ export class RiderBook {
     for (const k of Object.keys(this.aliases)) if (this.aliases[k] === dropId) this.aliases[k] = keepId;
     this.aliases[dropId] = keepId;
     return true;
+  }
+
+  /**
+   * Kit (or bike) `id` of a rider is really their other one, `toId`: every
+   * look on it goes to that one, and looks on the same two become one.
+   */
+  joinGear(riderId, id, toId) {
+    const r = this.byId(riderId), g = this.gear[id], to = this.gear[toId];
+    if (!r || !g || !to || g === to || g.type !== to.type) return false;
+    for (const l of r.looks) if (l[g.type] === id) l[g.type] = toId;
+    to.last = Math.max(to.last, g.last);
+    for (let a = 0; a < r.looks.length; a++) {
+      const same = r.looks.map((l, i) => i).filter((i) => r.looks[i].kit === r.looks[a].kit && r.looks[i].bike === r.looks[a].bike);
+      if (same.length > 1) this.mergeLooks(riderId, same);
+    }
+    this.tidyGear();
+    return true;
+  }
+
+  /** A picture of a kit or bike (the whole rider on it), from rider id's looks first; null when none was kept. */
+  gearThumb(gearId, riderId = null) {
+    const looks = [...(this.byId(riderId)?.looks || []), ...this.riders.flatMap((r) => r.looks)];
+    return looks.find((l) => (l.kit === gearId || l.bike === gearId) && l.thumb)?.thumb || null;
   }
 
   /** Looks that come to rider r from another: on r's own kit or bike where it is the same one. */
@@ -1193,6 +1217,33 @@ export function confirmSaved(riders, id, book = null) {
   if (r.ask?.gear) book?.confirmGear(r.ask.gear);
   delete r.ask;
   return true;
+}
+
+/**
+ * What the review asks about a session's riders: [{ id, ask }], ask as in
+ * RiderBook.nameRiders. Questions the book has had answered since (the kit
+ * was confirmed or removed, the rider forgotten) are left out, and so are
+ * riders no longer kept from `maybe`.
+ */
+export function checksOf(riders, book) {
+  const out = [];
+  for (const r of riders?.riders || []) {
+    const ask = r.ask || (r.nameSure === false ? { kind: 'name' } : null);
+    if (!ask) continue;
+    if (ask.kind === 'kit' || ask.kind === 'bike') {
+      const g = book.gear[ask.gear];
+      if (g && !g.ok && book.byId(r.id)) out.push({ id: r.id, ask });
+    } else if (ask.kind === 'who') out.push({ id: r.id, ask: { ...ask, maybe: (ask.maybe || []).filter((id) => book.byId(id)) } });
+    else out.push({ id: r.id, ask });
+  }
+  return out;
+}
+
+/** The review says the new kit (or bike) rider `id` came in is one they had already (toId). */
+export function sameGearSaved(riders, book, id, toId) {
+  const r = riders?.riders.find((x) => x.id === id);
+  if (!r?.ask?.gear || !book.joinGear(id, r.ask.gear, toId)) return false;
+  return confirmSaved(riders, id, book);
 }
 
 /** Laps (keys given) whose leader is still a guess. */
