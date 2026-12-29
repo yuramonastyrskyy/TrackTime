@@ -677,6 +677,7 @@ html.native-cam .tt video { display: none; }
 .tt .pf-ask { padding: 12px 12px 0; }
 .tt .pf-pair { display: flex; align-items: center; gap: 4px; padding: 12px 12px 0; }
 .tt .pf-pair > .pf-half { width: 60px; height: 60px; flex: none; border-radius: 8px; }
+.tt .pf-pair > :is(img, .noimg) { width: 84px; height: 84px; flex: none; border-radius: 8px; object-fit: cover; }
 .tt .pf-pair .rtxt { margin-left: 8px; }
 .tt .pf-yesno { padding: 12px; }
 .tt .seg-tabs button.dot::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--tt-amber); vertical-align: 2px; }

@@ -26,7 +26,8 @@ import { initLists, openRecordings, resetSendBtn, formatDuration, changedSinceSe
 import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
 import { initRidersBook, renderRidersBook, openRiderPage } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, MODELS_MIN, base64Bytes } from './nativeCamera.js';
-import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved } from './riders.js';
+import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved, wheelsToMeasure } from './riders.js';
+import { wheelFill } from './wheels.js';
 import { RidersView, leaderOf } from './ridersView.js';
 import { RemoteHost } from './remote.js';
 import { codeFromHash, packLaps, lapsKey } from './remoteProto.js';
@@ -3309,10 +3310,53 @@ function pollRiders(now) {
   if (!riderRun || !src) return true;
   const info = src.ridersInfo();              // first: idle now means every frame so far is in the pull below
   riderRun.addFrames(src.ridersPull());
-  const idle = !info.queued && !info.working;
-  if (idle) riderRun.finishUpTo(now);
-  return idle;
+  if (info.queued || info.working || measuring) return false;
+  const run = riderRun, todo = run.pickUpTo(now).filter((c) => c.wheel === undefined);
+  if (todo.length) { // their wheels first; the next poll matches them
+    measuring = measureWheels(todo.map((c) => [c, c.thumb])).finally(() => { measuring = null; });
+    return false;
+  }
+  run.finishUpTo(now);
+  return true;
 }
+
+/** How closed the wheels are in a rider's picture (js/wheels.js), null when they can't be seen. */
+let wheelCtx = null, measuring = null;
+async function measureWheel(thumb) {
+  try {
+    const img = new Image();
+    img.src = thumb;
+    await img.decode();
+    const w = img.naturalWidth, hh = img.naturalHeight;
+    wheelCtx ||= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    wheelCtx.canvas.width = w; wheelCtx.canvas.height = hh;
+    wheelCtx.drawImage(img, 0, 0);
+    return wheelFill(wheelCtx.getImageData(0, 0, w, hh).data, w, hh);
+  } catch { return null; }
+}
+/** Fills in `wheel` for [crossing or sample, picture] pairs, one picture per turn of the page (a few ms each). */
+async function measureWheels(pairs, stop = () => false) {
+  for (const [x, thumb] of pairs) {
+    if (stop()) return false;
+    x.wheel = thumb ? await measureWheel(thumb) : null;
+    if (thumb) await new Promise((r) => { setTimeout(r); });
+  }
+  return true;
+}
+
+/** Riders kept before wheels were measured: once, from the pictures saved sessions still have. Never while timing. */
+async function measureKeptRiders() {
+  const book = riderBook;
+  if (session || !book.riders.some((r) => r.looks.some((l) => l.samples.some((s) => s.wheel === undefined)))) return;
+  let list;
+  try { list = await store.listTimings(); } catch { return; }
+  const done = await measureWheels(wheelsToMeasure(book, list).map((x) => [x.sample, x.thumb]), () => !!session || book !== riderBook);
+  if (book !== riderBook) return;
+  for (const r of book.riders) for (const l of r.looks) l.centroid = null;
+  saveRiderBook();
+  if (done && !tb.ridersPage.hidden) renderRidersBook();
+}
+setTimeout(measureKeptRiders, 3000);
 
 function stopRiders() {
   const src = riderSource();
@@ -3323,7 +3367,7 @@ function stopRiders() {
   riderWaiting = true;
   const started = Date.now();
   const step = () => {
-    const idle = pollRiders(-Infinity);
+    const idle = pollRiders(Infinity);
     if (!idle && Date.now() - started < 120000) { riderWaitTimer = setTimeout(step, 500); return; }
     riderRun.finishAll();
     riderWaiting = false;
@@ -3720,6 +3764,11 @@ initRidersBook({
   available: ridersAvailable,
   on: () => settings.riders !== false,
   setOn: (v) => { settings.riders = !!v; save(); },
+  saveSession: (s) => {
+    s.editedAt = Date.now(); // a sent session says it changed since
+    if (lastSession?.id === s.id) lastSession.riders = s.riders;
+    persistSession(s);
+  },
   openSession: (id, rider) => openSessionReview(id, {
     label: riderBook.byId(rider)?.name || 'Riders',
     back: () => { showTab('riders'); if (riderBook.byId(rider)) openRiderPage(rider); },
