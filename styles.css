@@ -616,10 +616,6 @@ html.native-cam .tt video { display: none; }
 .tt .pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .tt .roster.pick .rider { cursor: pointer; }
 
-.tt .rchip.kit img, .tt .rchip.bike img { width: 88px; height: 60px; object-position: 50% 0; }
-.tt .rchip.bike img { object-position: 50% 100%; }
-.tt .rchip.kit, .tt .rchip.bike { width: 88px; }
-.tt .rchip.kit small, .tt .rchip.bike small { max-width: 88px; }
 /* The questions after Stop ("Check these") */
 .tt .rcheck-n { margin-left: auto; color: var(--tt-amber); font-weight: 600; }
 .tt .rcheck { flex: none; }
@@ -634,6 +630,56 @@ html.native-cam .tt video { display: none; }
 .tt .rcheck-acts > p { margin: 0; }
 .tt .rcheck-row { display: flex; gap: 8px; }
 .tt .rcheck-row .btn { flex: 1; min-width: 0; padding: 0 8px; }
+
+/* Rider profile, one kit or bike, Club gear (js/riderProfileView.js) */
+.tt .pf-half { object-fit: cover; display: block; background: var(--tt-surface-2); }
+.tt .pf-half.kit { object-position: 50% 15%; }
+.tt .pf-half.bike { object-position: 50% 100%; }
+.tt .pf-half.big { width: 100%; height: 212px; border-radius: 20px; }
+.tt .rb-list .pf-h { margin-top: 12px; padding: 0; font-size: 20px; font-weight: 600; color: var(--tt-text); }
+.tt .pf-n { margin-left: auto; font-size: 14px; font-weight: 400; color: var(--tt-text-2); }
+.tt .pf-top { gap: 16px; }
+.tt .pf-top > img, .tt .pf-top > .noimg { width: 124px; height: 124px; border-radius: 20px; }
+.tt .pf-top .tag { align-self: flex-start; margin: 0 0 4px; }
+.tt .pf-top small { font-size: 15px; }
+.tt .pf-name { display: flex; align-items: center; gap: 8px; min-height: var(--tt-hit-min); padding: 0; border: 0; background: none; color: var(--tt-text); text-align: left; font: inherit; max-width: 100%; }
+.tt .pf-name h1 { margin: 0; font-size: 32px; overflow-wrap: anywhere; min-width: 0; }
+.tt .pf-name svg { width: 20px; height: 20px; flex: none; color: var(--tt-text-2); }
+.tt .rv-stats.pf-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tt .pf-gear { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 0 12px 0 0; color: var(--tt-text); text-align: left; font: inherit; }
+.tt .pf-gear > .pf-half { width: 132px; height: 88px; }
+.tt .pf-kits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.tt .pf-kit { position: relative; display: flex; flex-direction: column; padding: 0; color: var(--tt-text); text-align: left; font: inherit; }
+.tt .pf-kit > .pf-half { width: 100%; height: 116px; }
+.tt .pf-kit .rtxt { padding: 8px 12px 12px; }
+.tt .pf-kit.ask, .tt .pf-gear.ask, .tt .pf-maybe { border-color: var(--tt-amber); }
+.tt .pf-kit i, .tt .pf-gear i { font-style: normal; font-size: 14px; font-weight: 600; color: var(--tt-amber); }
+.tt .pf-club { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 7px; background: var(--tt-text); color: var(--tt-on-light); font-size: 13px; font-weight: 600; }
+.tt .pf-chart { padding: 12px 12px 8px; }
+.tt .pf-chart > small, .tt .pf-ends small { font-size: 13px; color: var(--tt-text-2); }
+.tt .pf-bars { display: flex; align-items: flex-end; gap: 4px; height: 92px; }
+.tt .pf-bars > span { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; }
+.tt .pf-bars i { font: 600 13px var(--tt-font); margin-bottom: 4px; }
+.tt .pf-bars em { display: block; border-radius: 3px 3px 0 0; background: var(--tt-surface-3); }
+.tt .pf-bars .now em { background: var(--tt-text); }
+.tt .pf-ends { display: flex; justify-content: space-between; margin-top: 4px; }
+.tt .pf-rides { display: flex; flex-direction: column; }
+.tt .pf-ride { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; border: 0; border-top: 1px solid var(--tt-border); background: none; color: var(--tt-text); text-align: left; font: inherit; }
+.tt .pf-ride:first-child { border-top: 0; }
+.tt .pf-ride > .pf-half { width: 44px; height: 44px; flex: none; border-radius: 8px; }
+.tt .pf-ride .gt { margin-left: 0; }
+.tt .pf-num { display: flex; flex-direction: column; align-items: flex-end; font-size: 14px; color: var(--tt-text-2); }
+.tt .pf-num b { font-size: 16px; color: var(--tt-text); }
+.tt .pf-acts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.tt .pf-chip, .tt .pf-chip .pf-half { width: 88px; }
+.tt .pf-chip .pf-half { height: 60px; }
+.tt .rchip.pf-chip small { max-width: 88px; }
+.tt .pf-ask { padding: 12px 12px 0; }
+.tt .pf-pair { display: flex; align-items: center; gap: 4px; padding: 12px 12px 0; }
+.tt .pf-pair > .pf-half { width: 60px; height: 60px; flex: none; border-radius: 8px; }
+.tt .pf-pair .rtxt { margin-left: 8px; }
+.tt .pf-yesno { padding: 12px; }
+.tt .seg-tabs button.dot::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--tt-amber); vertical-align: 2px; }
 
 /* ---------- UI size (see --tt-ui-scale) ---------- */
 .tt .intro, .tt .hud, .tt .toast, .tt .panel, .tt dialog.sheet { zoom: var(--tt-ui-scale); }
@@ -1052,26 +1098,10 @@ html.native-cam .tt video { display: none; }
 .tt .rb-txt small { flex-basis: 100%; font-size: 13px; color: var(--tt-text-2); }
 .tt .hs-card .pill, .tt .rb-txt .pill { height: auto; min-height: 24px; padding: 4px 12px; line-height: 1.25; text-decoration: none; }
 .tt .rb-list > .card.rb-top { padding: 12px 16px; }
-.tt .rb-txt .pill.warn, .tt .look .pill.good { font-size: 12px; }
+.tt .rb-txt .pill.warn { font-size: 12px; }
 .tt .pill.good { background: var(--tt-blue); color: var(--tt-on-light); }
 .tt .rb-note { margin: -4px 0 0; font-size: 13px; }
 .tt .rname.wide { max-width: none; }
-.tt .look { position: relative; padding: 0; display: flex; flex-direction: column; }
-.tt .look.on { box-shadow: inset 0 0 0 2px var(--tt-blue); }
-.tt .look-open { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 12px 48px 12px 16px; border: 0; background: none; color: var(--tt-text); text-align: left; font: inherit; }
-.tt .look-open .lh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tt .look-open .lh b { font-size: 16px; }
-.tt .look-open > small { font-size: 13px; color: var(--tt-text-2); }
-.tt .look .pics { display: flex; gap: 8px; margin-top: 4px; overflow: hidden; }
-.tt .look .pics img, .tt .look .pics .more { width: 56px; height: 56px; flex: none; border-radius: 7px; object-fit: cover; background: var(--tt-surface-2); }
-.tt .look .pics .more { display: grid; place-items: center; color: var(--tt-text-2); font-size: 13px; }
-.tt .look .nopics { font-size: 13px; color: var(--tt-text-3); }
-.tt .look-ck { position: absolute; top: 6px; right: 6px; width: var(--tt-hit-min); height: var(--tt-hit-min); border: 0; background: none; padding: 0; }
-.tt .look-ck::before { content: ""; position: absolute; inset: 10px; border: 2px solid var(--tt-text); border-radius: 50%; }
-.tt .look.on .look-ck::before { background: var(--tt-blue); border-color: var(--tt-blue); }
-.tt .look.on .look-ck::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 14px; }
-.tt .look-hint { display: flex; align-items: center; gap: 8px; margin: 0 14px 12px; padding: 8px 8px 8px 12px; border: 1.5px dashed var(--tt-amber); border-radius: 8px; font-size: 13px; }
-.tt .look-hint .btn { margin-left: auto; background: var(--tt-amber); color: var(--tt-on-light); }
 .tt .rb-bar { position: sticky; bottom: calc(var(--tt-safe-bottom) + 100px); z-index: 2; box-shadow: 0 -8px 24px rgba(0, 0, 0, .4); }
 .tt .rb-edit { color: var(--tt-blue); font-weight: 500; }
 .tt .rb-ed { display: flex; align-items: flex-end; gap: 8px; padding: 0 16px 12px; }
@@ -1255,7 +1285,6 @@ body.pages-on .mode-switch, body:has(#remotePage:not([hidden])) .mode-switch { d
 .tt .rsearch { margin-top: 2px; }
 .tt .rsec { display: flex; flex-direction: column; gap: 8px; }
 .tt .rsec[hidden], .tt .rchip[hidden] { display: none; }
-.tt .look.one .look-open { padding-right: 14px; }
 .tt .rb-forget { align-self: center; margin: 18px auto 0; display: block; }
 .tt #rvMoreRow .danger-text { margin-left: auto; }
 /* Time board software update */

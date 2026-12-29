@@ -393,10 +393,6 @@ test('rider profile: looks merge, move, forget, lose pictures, and find their pi
   const same = group(1, 1, 1, 6, 900).crossings.map((c, i) => ({ ...c, thumb: `T${i}`, sure: false, from: 'day2' }));
   A.looks.push({ samples: same.map(({ col, emb, sure, from }) => ({ col, emb, sure, from })), centroid: null, thumb: 'T0' });
   A.looks.push({ samples: group(7, 7, 7, 4, 990).crossings.map(({ col, emb }) => ({ col, emb, sure: false, from: 'day2' })), centroid: null });
-  const sim = book.similarLooks(a.id);
-  assert.equal(sim.length, 1);
-  assert.deepEqual([sim[0].a, sim[0].b], [0, 1]);
-  assert.equal(book.similarLooks(a.id, 0.999).length, 0);
   // Its pictures, from a saved session that kept the crossings' features.
   const s2 = { id: 'day2', startedAt: Date.parse('2026-12-08T07:00:00Z'), riders: { riders: [{ id: a.id }], laps: { 1: { leader: a.id, order: same.map((c, i) => ({ id: a.id, thumb: `T${i}`, f: { col: Float32Array.from(c.col), emb: null } })) } } } };
   const pics = lookPictures(book, a.id, [s2]);
@@ -412,8 +408,7 @@ test('rider profile: looks merge, move, forget, lose pictures, and find their pi
   assert.equal(A.looks[0].thumb, 'T0');
   assert.equal(book.mergeLooks(a.id, [0]), false);
   // Name a look; remove a wrong picture.
-  book.nameLook(a.id, 1, ' yellow bike ');
-  assert.equal(A.looks[1].name, 'yellow bike');
+  A.looks[1].name = 'yellow bike';
   const n = A.looks[1].samples.length;
   assert.equal(book.removeSamples(a.id, 1, [0]), true);
   assert.equal(A.looks[1].samples.length, n - 1);
@@ -432,7 +427,7 @@ test('rider profile: looks merge, move, forget, lose pictures, and find their pi
   assert.equal(book.forgetLooks(b.id, [1]), true);
   assert.equal(book.setPicture(b.id, 'P'), true);
   // Names and pictures of looks are kept.
-  book.nameLook(b.id, 0, 'red');
+  book.byId(b.id).looks[0].name = 'red';
   const again = bookFromJSON(bookToJSON(book));
   assert.equal(again.byId(b.id).looks[0].name, 'red');
   assert.equal(again.byId(a.id).looks[0].thumb, 'T0');

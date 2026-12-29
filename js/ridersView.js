@@ -163,7 +163,7 @@ export class RidersView {
     const d = sessionRiders(this.session, this.book());
     if (this.view.page === 'lap' && !R.laps[this.view.key]) this.view = { page: 'list' };
     e.intro.textContent = '';
-    if (this.view.page === 'rider' || this.view.page === 'look' || this.view.page === 'merge') {
+    if (this.view.page === 'rider' || this.view.page === 'gear' || this.view.page === 'merge') {
       const env = this.env();
       if (!renderEditor(env)) { this.view = { page: 'list' }; return this.render(); }
       e.back.hidden = this.atRoot();
