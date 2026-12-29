@@ -28,12 +28,19 @@ export const RIDER_TUNING = {
   centreK: 8,          // centring grows with what was seen: weight n / (n + centreK) after n crossings...
   centreMax: 60,       // ...the centre is the mean of about the last this many crossings
   maxSamples: 12,      // samples kept per look (the most recent and the confirmed ones)
-  maxLooks: 8,         // looks kept per rider (another kit or bike is another look; the oldest unused goes)
+  dropUnseen: 5,       // a kit or bike nobody confirmed goes after this many sessions without it
   newLook: 0.5,        // a correction less like the rider's looks than this starts a new look
   nameMin: 0.5,        // after a session: a session rider takes a kept rider's name when their closest look is at least this alike...
   nameSure: 0.7,       // ...sure when at least this alike...
   nameMargin: 0.1,     // ...and this far ahead of the next kept rider
-  sameLook: 0.8,       // a session rider this like one of the kept rider's looks adds to it; less alike: a new look
+  sameLook: 0.8,       // two looks this alike are shown as one seen twice
+  sameKit: 0.7,        // kits (upper body + legs + re-ID) at least this alike are one kit; less alike: a new one
+  sameBike: 0.55,      // the same for bikes: a thin frame varies more with the light than a jersey does
+  bikeAlone: 0.9,      // a kept rider's bike under a new kit names them when it is this alike...
+  bikeAloneMargin: 0.15, // ...and this far ahead of every other rider's bike (black bikes are all alike)
+  kitAlone: 0.8,       // the same for a kit of theirs on a new bike
+  kitAloneMargin: 0.25,
+  sameClub: 0.8,       // a kit or bike this like a club one is the club one
   minNewCrossings: 6,  // a session rider not like anyone kept becomes a kept rider from this many crossings (fewer: this session only)
 };
 
@@ -112,7 +119,11 @@ const meanOf = (vs) => {
   for (const v of vs) for (let i = 0; i < m.length; i++) m[i] += v[i];
   return m.map((x) => x / vs.length);
 };
-const sub = (a, b) => a.map((v, i) => v - b[i]);
+/** The mean of some crossings, as one crossing. */
+const meanCrossing = (cs) => {
+  const embs = cs.map((c) => c.emb).filter(Boolean);
+  return { col: meanOf(cs.map((c) => c.col)), emb: embs.length ? meanOf(embs) : null };
+};
 
 /**
  * Minimum-cost assignment (Hungarian algorithm) for a rows x cols cost
@@ -148,11 +159,19 @@ export function assign(cost) {
 // ---------- riders ----------
 
 /**
- * Riders and how they look. A rider has one or more looks (a kit and a bike:
- * the same person in another jersey or on another bike is another look);
- * each look keeps a few samples (colour and re-ID vectors). A crossing is
- * compared with the mean of each look's samples, and a rider scores as their
- * closest look. Features are centred on the running mean of the crossings
+ * Riders and how they look. A look is one kit on one bike, and keeps a few
+ * samples (colour and re-ID vectors). A crossing is compared with the mean of
+ * each look's samples, and a rider scores as their closest look.
+ *
+ * The kits and bikes themselves are in `gear`: a look points at one of each
+ * (look.kit, look.bike), so a rider's kits are the kits of their looks, and
+ * a known bike under a new jersey is still that bike. Gear is one rider's
+ * own unless it is club gear (club: true), which several riders use and which
+ * says nothing about who they are. ok: false is gear the app found and nobody
+ * confirmed yet. Samples stay on the looks: a kit is the upper body, legs and
+ * re-ID vector of the samples of every look with it, a bike the bike part.
+ *
+ *  Features are centred on the running mean of the crossings
  * seen (see centreShare), so colours every rider shares (the track, the
  * hall's light) count for little.
  *
@@ -168,6 +187,9 @@ export class RiderBook {
     this.riders = [];   // { id, name, looks: [{ samples: [{ col, emb, sure }], centroid }], thumb }
     this.centre = null; // { col, emb, n }: mean of the crossings seen so far
     this.nextId = 1;
+    this.gear = {};     // id -> { id, type: 'kit' | 'bike', ok, club?, name?, last } (last: this.days when last seen)
+    this.nextGear = 1;
+    this.days = 0;      // sessions named so far
     this.fv = null;     // colour features version (the app's RiderVision.FEATURES); riders learnt with another are dropped
   }
 
@@ -209,24 +231,159 @@ export class RiderBook {
   /** A colour features version; riders learnt with another one are dropped. */
   useFeatures(fv) {
     if (this.fv === fv) return;
-    if (this.fv !== null || this.riders.length) { this.riders = []; this.centre = null; }
+    if (this.fv !== null || this.riders.length) { this.riders = []; this.gear = {}; this.centre = null; }
     this.fv = fv;
   }
 
-  addRider(c, name = null) {
+  addRider(c, name = null, kit = null, bike = null) {
     const id = `${this.prefix}${this.nextId++}`;
     const r = { id, name: name || `Rider ${this.riders.length + 1}`, looks: [], thumb: c.thumb || null };
     this.riders.push(r);
-    this.learn(r, c, true);
+    this.learn(r, c, true, this.addLook(r, kit, bike));
     return r;
   }
 
-  /** A new look for rider r (oldest dropped past maxLooks); returns it. */
-  addLook(r) {
-    const look = { samples: [], centroid: null };
+  /** A new look for rider r, on the kit and bike given (ids; a new one each when not); returns it. */
+  addLook(r, kit = null, bike = null) {
+    const look = { samples: [], centroid: null, kit: kit || this.addGear('kit'), bike: bike || this.addGear('bike') };
     r.looks.push(look);
-    while (r.looks.length > (this.tuning.maxLooks ?? 8)) r.looks.shift();
     return look;
+  }
+
+  // ---------- kits and bikes ----------
+
+  /** A new kit or bike; returns its id. */
+  addGear(type, ok = true) {
+    const id = `${type[0]}${this.nextGear++}`;
+    this.gear[id] = { id, type, ok, last: this.days };
+    return id;
+  }
+
+  /** One half of a crossing as a comparable vector: 'kit' (upper body, legs, re-ID) or 'bike'. */
+  partVec(c, type) {
+    const t = this.tuning, rw = t.regionWeights || [1, 1, 1], n = c.col.length / 3;
+    const a = this.centreShare(), cc = this.centre.col, ce = this.centre.emb;
+    const col = Array.from(c.col, (v, i) => v - a * cc[i]);
+    if (type === 'bike') return norm(col.slice(2 * n));
+    const kit = norm(col.slice(0, 2 * n).map((v, i) => v * rw[i < n ? 0 : 1])).map((v) => v * t.colourWeight);
+    const emb = c.emb ? norm(Array.from(c.emb, (v, i) => (ce ? v - a * ce[i] : v))).map((v) => v * t.reidWeight) : [];
+    return norm(kit.concat(emb));
+  }
+
+  /** Per gear id: { mean, vec }, the mean crossing of its samples and its comparable vector. */
+  gearMeans() {
+    const by = {};
+    for (const r of this.riders) for (const l of r.looks) for (const id of [l.kit, l.bike]) if (this.gear[id]) (by[id] ||= []).push(...l.samples);
+    const out = {};
+    for (const id in by) if (by[id].length) { const mean = meanCrossing(by[id]); out[id] = { mean, vec: this.partVec(mean, this.gear[id].type) }; }
+    return out;
+  }
+
+  /** Ids of rider r's kits or bikes, in the order of their looks. */
+  gearOf(r, type) { return [...new Set(r.looks.map((l) => l[type]).filter((id) => this.gear[id]))]; }
+
+  /** The gear among `ids` most like crossing c: { id, sim } (id null when none). */
+  closestGear(c, type, ids, means = this.gearMeans()) {
+    const v = this.partVec(c, type);
+    let best = { id: null, sim: -1 };
+    for (const id of ids) {
+      if (!means[id] || means[id].vec.length !== v.length) continue;
+      const sim = dot(v, means[id].vec);
+      if (sim > best.sim) best = { id, sim };
+    }
+    return best;
+  }
+
+  clubGear(type) { return Object.values(this.gear).filter((g) => g.club && g.type === type).map((g) => g.id); }
+
+  /**
+   * The look of rider r that crossing c (one, or the mean of several) belongs
+   * to: on the kit and bike of theirs it is like, else a club one, else a new
+   * one (`ok`: confirmed or not). A new look when they had not used the two
+   * together. `not` is a look it is known not to be: then at least the kit is new.
+   */
+  fitLook(r, c, ok = true, not = null) {
+    const t = this.tuning, means = this.centre ? this.gearMeans() : null;
+    const pick = (type, same) => {
+      if (!means) return null;
+      const own = this.closestGear(c, type, this.gearOf(r, type), means);
+      if (own.sim >= same) return own.id;
+      const club = this.closestGear(c, type, this.clubGear(type), means);
+      return club.sim >= (t.sameClub ?? 0.8) ? club.id : null;
+    };
+    let kit = pick('kit', t.sameKit ?? 0.7);
+    const bike = pick('bike', t.sameBike ?? 0.55);
+    if (not && kit === not.kit && bike === not.bike) kit = null;
+    const had = kit && bike ? r.looks.find((l) => l.kit === kit && l.bike === bike) : null;
+    return had || this.addLook(r, kit || this.addGear('kit', ok), bike || this.addGear('bike', ok));
+  }
+
+  /** Club gear: several riders use it. Taken back, each of them gets their own copy (tidyGear). */
+  setClub(id, on) {
+    const g = this.gear[id];
+    if (!g || !!g.club === !!on) return false;
+    if (on) { g.club = true; g.ok = true; } else delete g.club;
+    this.tidyGear();
+    return true;
+  }
+
+  /** The owner says this kit or bike is right. */
+  confirmGear(id) {
+    const g = this.gear[id];
+    if (!g || g.ok) return false;
+    g.ok = true;
+    return true;
+  }
+
+  /**
+   * Keeps gear and looks in step after a change: looks with no kit or bike
+   * (books kept before gear) get theirs, gear no look uses goes (club gear
+   * stays), and gear that ended up with two riders (a look was moved) is
+   * copied unless it is the club's.
+   */
+  tidyGear() {
+    const owner = {};
+    for (const r of this.riders) {
+      const mine = {};
+      for (const l of r.looks) {
+        if (!this.gear[l.kit] || !this.gear[l.bike]) this.gearFor(r, l);
+        for (const type of ['kit', 'bike']) {
+          const g = this.gear[l[type]];
+          if (g.club) continue;
+          if (mine[g.id]) l[type] = mine[g.id];
+          else if (owner[g.id] && owner[g.id] !== r.id) {
+            const id = this.addGear(type, g.ok);
+            Object.assign(this.gear[id], { ...g, id });
+            mine[g.id] = id;
+            l[type] = id;
+            owner[id] = r.id;
+          } else owner[g.id] = r.id;
+        }
+      }
+    }
+    const used = new Set(this.riders.flatMap((r) => r.looks.flatMap((l) => [l.kit, l.bike])));
+    for (const id of Object.keys(this.gear)) if (!used.has(id) && !this.gear[id].club) delete this.gear[id];
+  }
+
+  /** A kit and a bike for look l of rider r: theirs from another look when alike, else new ones. */
+  gearFor(r, l) {
+    const means = this.centre ? this.gearMeans() : {};
+    const mean = this.centre && l.samples.length ? meanCrossing(l.samples) : null;
+    for (const [type, same] of [['kit', this.tuning.sameKit ?? 0.7], ['bike', this.tuning.sameBike ?? 0.55]]) {
+      if (this.gear[l[type]]) continue;
+      const near = mean ? this.closestGear(mean, type, this.gearOf(r, type), means) : { sim: -1 };
+      l[type] = near.sim >= same ? near.id : this.addGear(type);
+    }
+  }
+
+  /** Kits and bikes nobody confirmed go when not seen for a while, with their looks (a rider keeps at least one). */
+  dropUnseen() {
+    const old = (id) => { const g = this.gear[id]; return g && !g.ok && this.days - g.last >= (this.tuning.dropUnseen ?? 5); };
+    for (const r of this.riders) {
+      const keep = r.looks.filter((l) => !old(l.kit) && !old(l.bike));
+      if (keep.length) r.looks = keep;
+    }
+    this.tidyGear();
   }
 
   /** The look of r closest to crossing c ({ look, sim }), or null when r has none. */
@@ -320,48 +477,54 @@ export class RiderBook {
     let r = id ? this.riders.find((x) => x.id === id) : null;
     if (!r) return this.addRider(crossing);
     const near = this.centre ? this.nearestLook(r, crossing) : null;
-    this.learn(r, crossing, true, near && near.sim < (this.tuning.newLook ?? 0.5) ? this.addLook(r) : null);
+    this.learn(r, crossing, true, near && near.sim < (this.tuning.newLook ?? 0.5) ? this.fitLook(r, crossing, true, near.look) : null);
     return r;
   }
 
   /**
    * After a session: names its riders from these profiles. `group` is one
    * entry per rider of the session ({ crossings: [{ col, emb, thumb }] },
-   * crossings in time order). Each group is compared with every look of
-   * every profile; one profile per group at most (Hungarian), and only when
-   * close enough (nameMin). A named group adds its look to the profile (to
-   * the look it matches, or as a new look); an unnamed group with at least
+   * crossings in time order). One profile per group at most (Hungarian), and
+   * only when it fits (fit): kit and bike both like theirs, or one of the two
+   * so much like theirs and nobody else's that the other must be new.
+   *
+   * A named group adds its look to the profile; a kit or bike not theirs
+   * before comes in unconfirmed. An unnamed group with at least
    * minNewCrossings crossings becomes a new profile, a smaller one stays
-   * nameless (null: the session keeps it as a rider of its own).
-   * Returns per group { id, sim, margin, sure, isNew }.
+   * nameless (id null: the session keeps it as a rider of its own), and so
+   * does club kit on a club bike, which could be anyone.
+   *
+   * Returns per group { id, name, sim, margin, sure, isNew, newLook, ask }.
+   * `ask` is what the review should check, or null: { kind: 'kit' | 'bike',
+   * gear } a new kit or bike, { kind: 'name' } the name is a guess,
+   * { kind: 'who', kit, bike, maybe } club gear only (maybe: ids of the riders
+   * who used that bike, most often first).
    */
   nameRiders(groups, fv = 1, from = null) {
     const t = this.tuning;
     this.useFeatures(fv);
     if (!groups.length) return [];
+    this.days++;
     this.updateCentre(groups.flatMap((g) => g.crossings));
-    const R = this.riders.length;
-    const means = groups.map((g) => norm(meanOf(g.crossings.map((c) => this.vec(c)))));
-    const S = means.map((m) => this.riders.map((r) => {
-      let best = -1;
-      for (const look of r.looks) best = Math.max(best, dot(m, this.lookCentroid(look)));
-      return best;
-    }));
+    this.tidyGear();
+    const R = this.riders.length, gearMeans = this.gearMeans();
+    const means = groups.map((g) => meanCrossing(g.crossings));
+    const fits = means.map((m, i) => this.fitAll(m, norm(meanOf(groups[i].crossings.map((c) => this.vec(c)))), gearMeans));
     const nameMin = t.nameMin ?? 0.5;
-    const cost = S.map((row, i) => {
-      const r = row.map((s) => -s);
+    const cost = fits.map((row, i) => {
+      const r = row.map((f) => (f.ok ? -f.score : 1e6));
       for (let k = 0; k < groups.length; k++) r.push(k === i ? -nameMin : 1e6);
       return r;
     });
     const pick = R ? assign(cost) : groups.map((_, i) => i);
     const out = groups.map((g, i) => {
-      const j = pick[i], row = S[i];
+      const j = pick[i], row = fits[i];
       if (j < R) {
-        const sim = row[j], others = row.filter((_, k) => k !== j);
-        const margin = sim - (others.length ? Math.max(...others) : -1);
-        return { r: this.riders[j], sim, margin, sure: sim >= (t.nameSure ?? 0.7) && margin >= (t.nameMargin ?? 0.1), isNew: false };
+        const f = row[j], others = row.filter((_, k) => k !== j).map((x) => x.sim);
+        const margin = f.sim - (others.length ? Math.max(...others) : -1);
+        return { r: this.riders[j], f, sim: f.sim, margin, sure: !f.alone && f.sim >= (t.nameSure ?? 0.7) && margin >= (t.nameMargin ?? 0.1), isNew: false };
       }
-      return { r: null, sim: row.length ? Math.max(...row) : -1, margin: 0, sure: true, isNew: true };
+      return { r: null, sim: row.length ? Math.max(...row.map((f) => f.sim)) : -1, margin: 0, sure: true, isNew: true };
     });
     out.forEach((o, i) => {
       const cr = groups[i].crossings;
@@ -369,27 +532,83 @@ export class RiderBook {
       const n = Math.min(cr.length, t.maxSamples), take = [];
       for (let k = 0; k < n; k++) take.push(cr[Math.floor((k + 0.5) * cr.length / n)]);
       if (o.isNew) {
+        const club = (type) => { const g = this.closestGear(means[i], type, this.clubGear(type), gearMeans); return g.sim >= (t.sameClub ?? 0.8) ? g.id : null; };
+        const kit = club('kit'), bike = club('bike');
+        if (kit && bike) {
+          this.gear[kit].last = this.gear[bike].last = this.days;
+          o.ask = { kind: 'who', kit, bike, maybe: this.ridersOf(bike) };
+          o.sure = false;
+          return;
+        }
         if (cr.length < (t.minNewCrossings ?? 3)) return;
-        o.r = this.addRider(take[0]);
+        o.r = this.addRider(take[0], null, kit, bike);
         o.r.looks[0].samples[0].from = from;
         for (const c of take.slice(1)) this.learn(o.r, c, false, o.r.looks[0], from);
         return;
       }
-      // Same look as one kept (close enough) or a new one.
-      let bestLook = null, bestSim = -1;
-      for (const look of o.r.looks) {
-        const s = dot(means[i], this.lookCentroid(look));
-        if (s > bestSim) { bestSim = s; bestLook = look; }
-      }
-      const look = bestSim >= (t.sameLook ?? 0.8) ? bestLook : this.addLook(o.r);
-      if (look !== bestLook) o.newLook = true;
+      const had = o.r.looks.length;
+      const look = this.fitLook(o.r, means[i], false);
+      o.newLook = o.r.looks.length > had;
       // A look seen again takes a third of its samples from this session (the rest stay, so a wrong name can be taken back).
-      const add = look === bestLook ? take.filter((_, k) => k % 3 === 1).slice(0, Math.ceil(t.maxSamples / 3)) : take;
+      const add = o.newLook ? take : take.filter((_, k) => k % 3 === 1).slice(0, Math.ceil(t.maxSamples / 3));
       for (const c of add) this.learn(o.r, c, false, look, from);
-      // Keep the look just used last, so the oldest unused one goes first.
+      // Keep the look just used last.
       o.r.looks = o.r.looks.filter((l) => l !== look).concat(look);
+      const kit = this.gear[look.kit], bike = this.gear[look.bike];
+      kit.last = bike.last = this.days;
+      if (!kit.ok) o.ask = { kind: 'kit', gear: kit.id };
+      else if (!bike.ok) o.ask = { kind: 'bike', gear: bike.id };
+      else if (!o.sure) o.ask = { kind: 'name' };
+      if (o.ask) o.sure = false;
     });
-    return out.map((o) => ({ id: o.r ? o.r.id : null, name: o.r ? o.r.name : null, sim: o.sim, margin: o.margin, sure: o.sure, isNew: o.isNew, newLook: !!o.newLook }));
+    this.dropUnseen();
+    return out.map((o) => ({ id: o.r ? o.r.id : null, name: o.r ? o.r.name : null, sim: o.sim, margin: o.margin, sure: o.sure, isNew: o.isNew, newLook: !!o.newLook, ask: o.ask || null }));
+  }
+
+  /**
+   * How a session's rider (mean crossing m, mean vector v) fits every kept
+   * rider: { sim, ok, score, alone }. sim is the likeness to their closest
+   * look, or to a kit and a bike of theirs not seen together before (club kit
+   * on a club bike says nothing, so it is left out). ok when both halves fit,
+   * or, alone: 'bike' | 'kit', when that half is theirs and nobody else's.
+   */
+  fitAll(m, v, means) {
+    const t = this.tuning;
+    const near = (type) => this.riders.map((r) => this.closestGear(m, type, this.gearOf(r, type), means));
+    const kits = near('kit'), bikes = near('bike');
+    const club = (type) => this.closestGear(m, type, this.clubGear(type), means).sim;
+    const clubSim = { kit: club('kit'), bike: club('bike') };
+    const isClub = (id) => !!this.gear[id]?.club;
+    // One half says who it is: very much like this rider's own, and well ahead of everyone else's.
+    const alone = (all, j, type, min, margin) => {
+      const { id, sim } = all[j];
+      return !!id && !isClub(id) && sim >= min && all.every((x, k) => k === j || sim - x.sim >= margin) && sim - clubSim[type] >= margin;
+    };
+    const n = m.col.length / 3 * 2;
+    return this.riders.map((r, j) => {
+      let sim = -1;
+      const seen = new Set();
+      for (const l of r.looks) {
+        seen.add(`${l.kit}+${l.bike}`);
+        if (!(isClub(l.kit) && isClub(l.bike))) sim = Math.max(sim, dot(v, this.lookCentroid(l)));
+      }
+      const { id: kit, sim: ks } = kits[j], { id: bike, sim: bs } = bikes[j];
+      if (kit && bike && !seen.has(`${kit}+${bike}`) && !(isClub(kit) && isClub(bike))) {
+        const a = means[kit].mean, b = means[bike].mean;
+        sim = Math.max(sim, dot(v, this.vec({ col: a.col.slice(0, n).concat(b.col.slice(n)), emb: a.emb })));
+      }
+      if (sim >= (t.nameMin ?? 0.5) && ks >= (t.sameKit ?? 0.7) && bs >= (t.sameBike ?? 0.55)) return { sim, ok: true, score: sim };
+      const half = alone(bikes, j, 'bike', t.bikeAlone ?? 0.9, t.bikeAloneMargin ?? 0.15) ? 'bike'
+        : alone(kits, j, 'kit', t.kitAlone ?? 0.8, t.kitAloneMargin ?? 0.25) ? 'kit' : null;
+      // Just ahead of "someone new", behind anyone who fits whole.
+      return half ? { sim, ok: true, score: (t.nameMin ?? 0.5) + 0.01, alone: half } : { sim, ok: false };
+    });
+  }
+
+  /** Ids of the riders with a look on this kit or bike, most samples first. */
+  ridersOf(gearId) {
+    const n = (r) => r.looks.filter((l) => l.kit === gearId || l.bike === gearId).reduce((k, l) => k + l.samples.length, 0);
+    return this.riders.map((r) => [r.id, n(r)]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
   }
 
   rename(id, name) {
@@ -407,14 +626,13 @@ export class RiderBook {
   }
 
   /**
-   * Two riders that are one person: dropId's looks go to keepId (the oldest
-   * go first past maxLooks) and dropId is gone.
+   * Two riders that are one person: dropId's looks go to keepId and dropId
+   * is gone. Kits and bikes the two had alike become one.
    */
   merge(keepId, dropId) {
     const keep = this.byId(keepId), drop = this.byId(dropId);
     if (!keep || !drop || keep === drop) return false;
-    keep.looks = keep.looks.concat(drop.looks);
-    while (keep.looks.length > (this.tuning.maxLooks ?? 8)) keep.looks.shift();
+    this.adoptLooks(keep, drop.looks);
     keep.thumb ||= drop.thumb;
     this.riders = this.riders.filter((x) => x !== drop);
     // Saved sessions still say dropId: syncSaved moves them to keepId.
@@ -422,6 +640,22 @@ export class RiderBook {
     for (const k of Object.keys(this.aliases)) if (this.aliases[k] === dropId) this.aliases[k] = keepId;
     this.aliases[dropId] = keepId;
     return true;
+  }
+
+  /** Looks that come to rider r from another: on r's own kit or bike where it is the same one. */
+  adoptLooks(r, looks) {
+    this.tidyGear();
+    const means = this.centre ? this.gearMeans() : {};
+    const own = { kit: this.gearOf(r, 'kit'), bike: this.gearOf(r, 'bike') };
+    for (const l of looks) {
+      for (const [type, same] of [['kit', this.tuning.sameKit ?? 0.7], ['bike', this.tuning.sameBike ?? 0.55]]) {
+        const m = means[l[type]];
+        if (!m || this.gear[l[type]].club) continue;
+        const near = this.closestGear(m.mean, type, own[type].filter((id) => !this.gear[id].club), means);
+        if (near.sim >= same) l[type] = near.id;
+      }
+    }
+    r.looks = r.looks.concat(looks);
   }
 
   /**
@@ -517,8 +751,7 @@ export class RiderBook {
       this.riders.push(to);
     }
     from.looks = from.looks.filter((l) => !looks.includes(l));
-    to.looks = to.looks.concat(looks);
-    while (to.looks.length > (this.tuning.maxLooks ?? 8)) to.looks.shift();
+    this.adoptLooks(to, looks);
     to.thumb ||= looks.find((l) => l.thumb)?.thumb || null;
     if (!from.looks.length) this.riders = this.riders.filter((x) => x !== from);
     return to;
@@ -578,7 +811,7 @@ export class RiderBook {
     }
     look.samples = keep;
     look.centroid = null;
-    if (!target) target = this.addLook(dest);
+    if (!target) target = this.fitLook(dest, meanCrossing(moved), true, dest === r ? look : null);
     target.samples = target.samples.concat(moved);
     while (target.samples.length > this.tuning.maxSamples) {
       const drop = target.samples.findIndex((x) => !x.sure);
@@ -720,9 +953,10 @@ export class RiderRun {
     ids.forEach((id, k) => {
       let r = res[k];
       if (!r.id) {
-        // Seen too little to keep: a rider of this session only, with an id the book never gives out.
+        // Seen too little to keep, or in club gear only: a rider of this session only, with an id the book never gives out.
         const tid = `r${this.book.nextId++}`;
-        r = { ...r, id: tid, name: `Rider ${tid.slice(1)}`, thumb: by.get(id)[0].thumb || null, temp: true };
+        const on = r.ask?.kind === 'who' && this.book.gear[r.ask.bike];
+        r = { ...r, id: tid, name: on ? `Unknown on ${on.name || 'a club bike'}` : `Rider ${tid.slice(1)}`, thumb: by.get(id)[0].thumb || null, temp: true };
       }
       this.named.set(id, r);
     });
@@ -764,9 +998,10 @@ export class RiderRun {
       for (const c of w.crossings) if (c.rider !== IGNORED) used.add(c.rider);
     }
     // nameSure false: the name is a guess (the closest kept rider, but not by much); the review asks.
-    const guess = new Set([...this.named.values()].filter((n) => !n.isNew && !n.sure).map((n) => n.id));
-    const riders = this.book.riders.filter((r) => used.has(r.id)).map((r) => ({ id: r.id, name: r.name, thumb: r.thumb, ...(guess.has(r.id) ? { nameSure: false } : {}) }));
-    for (const n of this.named.values()) if (n.temp && used.has(n.id)) riders.push({ id: n.id, name: n.name, thumb: n.thumb });
+    // ask: what to check about them (RiderBook.nameRiders).
+    const guess = new Map([...this.named.values()].filter((n) => !n.isNew && !n.sure).map((n) => [n.id, n.ask]));
+    const riders = this.book.riders.filter((r) => used.has(r.id)).map((r) => ({ id: r.id, name: r.name, thumb: r.thumb, ...(guess.has(r.id) ? { nameSure: false, ask: guess.get(r.id) } : {}) }));
+    for (const n of this.named.values()) if (n.temp && used.has(n.id)) riders.push({ id: n.id, name: n.name, thumb: n.thumb, ...(n.ask ? { ask: n.ask } : {}) });
     return { v: 1, riders, laps };
   }
 }
@@ -937,25 +1172,26 @@ export function reassignSaved(riders, book, fromId, toId, from = null) {
   } else if (!r) {
     r = { id: `r${book.nextId++}`, name: `Rider ${riders.riders.length + 1}`, thumb: all[0].thumb || null };
   } else if (book.byId(r.id) && take.length && book.centre) {
-    // These crossings are one look of r: the closest kept one when alike, else a new one.
-    const near = book.nearestLook(r, take[0]);
-    const look = near && near.sim >= (t.sameLook ?? 0.8) ? near.look : book.addLook(r);
+    // These crossings are one look of r: on a kit and bike of theirs when alike, else new ones.
+    const look = book.fitLook(r, meanCrossing(take));
     for (const c of take) book.learn(r, c, true, look, from);
   }
   for (const o of all) { o.id = r.id; o.sure = true; }
   for (const lap of Object.values(riders.laps)) if (lap.leader === fromId) lap.leader = r.id;
   riders.riders = riders.riders.filter((x) => x.id !== fromId);
   const had = riders.riders.find((x) => x.id === r.id);
-  if (had) delete had.nameSure;
+  if (had) { delete had.nameSure; delete had.ask; }
   else riders.riders.push({ id: r.id, name: r.name, thumb: r.thumb || all[0].thumb || null });
   return r.id;
 }
 
-/** The review says a guessed name is right. */
-export function confirmSaved(riders, id) {
+/** The review says a guessed name is right, and with it the new kit or bike the rider came in (book). */
+export function confirmSaved(riders, id, book = null) {
   const r = riders?.riders.find((x) => x.id === id);
   if (!r || r.nameSure !== false) return false;
   delete r.nameSure;
+  if (r.ask?.gear) book?.confirmGear(r.ask.gear);
+  delete r.ask;
   return true;
 }
 
@@ -965,14 +1201,42 @@ export function unsureLeaders(riders, keys) {
   return keys.filter((k) => riders.laps[k]?.leader && !riders.laps[k].sure).length;
 }
 
-/** The book as plain data (rounded), to keep between sessions. */
-export function bookToJSON(book) {
+// Samples are kept as text, about 0.4 of the size of JSON numbers: phones keep
+// 5 MB for the whole app, and a rider's every kit stays until it is removed.
+// Values are thousandths, two characters each; in the colours (mostly zeros)
+// "~" and a character stands for a run of zeros.
+const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const packNum = (v) => { const n = Math.max(0, Math.min(4095, Math.round(v * 1000) + 2048)); return DIGITS[n >> 6] + DIGITS[n & 63]; };
+function pack(a) {
+  let out = '';
+  for (let i = 0; i < a.length;) {
+    let z = 0;
+    while (z < 63 && i + z < a.length && Math.round(a[i + z] * 1000) === 0) z++;
+    if (z > 1) { out += `~${DIGITS[z]}`; i += z; } else out += packNum(a[i++]);
+  }
+  return out;
+}
+function unpack(s) {
+  if (typeof s !== 'string') return s || null; // plain numbers: a book kept before this
+  const out = [];
+  for (let i = 0; i < s.length; i += 2) {
+    if (s[i] === '~') for (let z = DIGITS.indexOf(s[i + 1]); z > 0; z--) out.push(0);
+    else out.push((DIGITS.indexOf(s[i]) * 64 + DIGITS.indexOf(s[i + 1]) - 2048) / 1000);
+  }
+  return out;
+}
+
+/** The book as plain data (rounded), to keep between sessions; at most maxSamples samples per look. */
+export function bookToJSON(book, maxSamples = Infinity) {
+  book.tidyGear();
+  const few = (xs) => (xs.length <= maxSamples ? xs : Array.from({ length: maxSamples }, (_, k) => xs[Math.floor((k + 0.5) * xs.length / maxSamples)]));
   return {
     v: 1, nextId: book.nextId, fv: book.fv, ...(book.aliases && Object.keys(book.aliases).length ? { aliases: book.aliases } : {}),
-    centre: book.centre && { col: book.centre.col.map(r3), emb: book.centre.emb ? book.centre.emb.map(r3) : null, n: book.centre.n },
+    centre: book.centre && { col: Array.from(book.centre.col, r3), emb: book.centre.emb ? Array.from(book.centre.emb, r3) : null, n: book.centre.n },
+    days: book.days, nextGear: book.nextGear, gear: Object.values(book.gear),
     riders: book.riders.map((r) => ({
       id: r.id, name: r.name, thumb: r.thumb,
-      looks: r.looks.map((l) => ({ ...(l.name ? { name: l.name } : {}), ...(l.thumb ? { thumb: l.thumb } : {}), samples: l.samples.map((s) => ({ col: Array.from(s.col, r3), emb: s.emb ? Array.from(s.emb, r3) : null, sure: !!s.sure, ...(s.from ? { from: s.from } : {}) })) })),
+      looks: r.looks.map((l) => ({ kit: l.kit, bike: l.bike, ...(l.name ? { name: l.name } : {}), ...(l.thumb ? { thumb: l.thumb } : {}), samples: few(l.samples).map((s) => ({ col: pack(s.col), emb: s.emb ? pack(s.emb) : null, sure: !!s.sure, ...(s.from ? { from: s.from } : {}) })) })),
     })),
   };
 }
@@ -984,16 +1248,23 @@ export function bookFromJSON(o, tuning = RIDER_TUNING) {
   b.fv = Number(o.fv) || 1;
   if (o.aliases && typeof o.aliases === 'object') b.aliases = { ...o.aliases };
   b.centre = o.centre && Array.isArray(o.centre.col) ? { col: o.centre.col, emb: o.centre.emb || null, n: Number(o.centre.n) || 20 } : null;
-  const sample = (s) => ({ col: s.col, emb: s.emb || null, sure: !!s.sure, ...(s.from ? { from: String(s.from) } : {}) });
+  for (const g of Array.isArray(o.gear) ? o.gear : []) {
+    if (!g?.id || (g.type !== 'kit' && g.type !== 'bike')) continue;
+    b.gear[g.id] = { id: String(g.id), type: g.type, ok: g.ok !== false, last: Number(g.last) || 0, ...(g.club ? { club: true } : {}), ...(typeof g.name === 'string' && g.name ? { name: g.name } : {}) };
+  }
+  b.nextGear = Math.max(Number(o.nextGear) || 1, ...Object.keys(b.gear).map((id) => Number(id.slice(1)) + 1 || 1));
+  b.days = Number(o.days) || 0;
+  const sample = (s) => ({ col: unpack(s.col), emb: unpack(s.emb), sure: !!s.sure, ...(s.from ? { from: String(s.from) } : {}) });
   // Books kept before looks (one list of samples per rider) become one look each.
   const looksOf = (r) => (Array.isArray(r.looks) ? r.looks : [{ samples: r.samples }])
     .filter((l) => Array.isArray(l?.samples) && l.samples.length)
-    .map((l) => ({ samples: l.samples.map(sample), centroid: null, ...(typeof l.name === 'string' && l.name ? { name: l.name } : {}), ...(typeof l.thumb === 'string' ? { thumb: l.thumb } : {}) }));
+    .map((l) => ({ kit: l.kit, bike: l.bike, samples: l.samples.map(sample), centroid: null, ...(typeof l.name === 'string' && l.name ? { name: l.name } : {}), ...(typeof l.thumb === 'string' ? { thumb: l.thumb } : {}) }));
   // ...and riders such a book learnt from one crossing, never named, go (passers-by, half-seen riders).
   const stray = (r) => !Array.isArray(r.looks) && (r.samples?.length || 0) < 2 && /^Rider \d+$/.test(String(r.name || ''));
   b.riders = o.riders.filter((r) => r && r.id && !stray(r)).map((r) => ({
     id: String(r.id), name: String(r.name || r.id), thumb: typeof r.thumb === 'string' ? r.thumb : null, looks: looksOf(r),
   })).filter((r) => r.looks.length);
+  b.tidyGear(); // looks kept before kits and bikes were apart get theirs
   return b;
 }
 

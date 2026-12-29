@@ -3281,7 +3281,11 @@ function loadRiderBook() {
   try { return bookFromJSON(JSON.parse(localStorage.getItem(RIDERS_KEY))); } catch { return new RiderBook(); }
 }
 function saveRiderBook() {
-  try { localStorage.setItem(RIDERS_KEY, JSON.stringify(bookToJSON(riderBook))); } catch { /* full or private: kept for this run only */ }
+  // Full: fewer samples per look (the riders stay, a little less exact) before giving up.
+  for (const samples of [Infinity, 6, 3]) {
+    try { localStorage.setItem(RIDERS_KEY, JSON.stringify(bookToJSON(riderBook, samples))); return; } catch { /* full or private */ }
+  }
+  showToast('No room left on the phone to keep the riders. Remove kits or riders you don\'t need.', 'warn');
 }
 
 function startRiders(info) {
