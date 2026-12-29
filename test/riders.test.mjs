@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders, checksOf, sameGearSaved } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders, checksOf, sameGearSaved, ridesOf, relabelSaved, wheelsToMeasure } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -622,4 +622,81 @@ test('looks moved to another rider take their own copy of the kit and bike', () 
   book.merge(a.id, b.id);
   book.tidyGear();
   assert.equal(book.gearOf(book.byId(a.id), 'bike').length, 2);
+});
+
+// Two riders in the same black kit on the same blue bike, one on thin spokes, one on five thick ones.
+const spokes = (i) => 0.02 + (i % 4) * 0.03, five = (i) => 0.4 + (i % 4) * 0.04;
+const twin = (n, wheel, seed) => Array.from({ length: n }, (_, i) => ({ ...kit(1, 1, 1, seed + i * 7), wheel: wheel(i) }));
+
+test('like riders on like bikes with other wheels are two riders in a session', () => {
+  const run = new RiderRun(line, new RiderBook());
+  const a = twin(12, spokes, 5), b = twin(12, five, 900);
+  // Mostly in one lap together, so each lap has both; some laps have only one of them.
+  for (let k = 0; k < 12; k++) {
+    run.addCrossing(k, k * 30000);
+    const cr = k % 4 === 3 ? [b[k]] : k % 4 === 2 ? [a[k]] : [a[k], b[k]];
+    run.window(k).picked = cr.map((c, i) => ({ ...c, t: k * 30000 + i * 200, fv: 2 }));
+  }
+  run.finishAll();
+  const keys = Array.from({ length: 12 }, (_, k) => k), s = run.summary(keys);
+  assert.equal(s.riders.length, 2);
+  const of = new Map();
+  for (const k of keys) for (const o of s.laps[k].order) {
+    const kind = o.f.wheel > 0.25 ? 'five' : 'spokes';
+    assert.equal(of.get(kind) ?? o.id, o.id, `lap ${k}`);
+    of.set(kind, o.id);
+  }
+  assert.notEqual(of.get('five'), of.get('spokes'));
+});
+
+test('a kept rider is not named by a like rider on other wheels, nor without them', () => {
+  const book = new RiderBook();
+  const [a] = book.nameRiders([{ crossings: twin(10, spokes, 5) }], 2, 'd1');
+  // Both ride: the one on spokes keeps the name.
+  const both = book.nameRiders([{ crossings: twin(10, five, 900) }, { crossings: twin(10, spokes, 300) }], 2, 'd2');
+  assert.equal(both[1].id, a.id);
+  assert.ok(both[0].isNew);
+  // From then on each is found alone.
+  const back = bookFromJSON(JSON.parse(JSON.stringify(bookToJSON(book))));
+  assert.equal(back.nameRiders([{ crossings: twin(8, five, 77) }], 2, 'd3')[0].id, both[0].id);
+  assert.equal(back.nameRiders([{ crossings: twin(8, spokes, 78) }], 2, 'd4')[0].id, a.id);
+  // Wheels not seen: as before wheels were measured.
+  assert.ok(back.nameRiders([{ crossings: twin(8, () => null, 79) }], 2, 'd5')[0].id);
+});
+
+test('two riders kept as one are found by the wheels and split, with their rides', () => {
+  const book = new RiderBook();
+  const strip = (cs) => cs.map(({ wheel, ...c }, i) => ({ ...c, thumb: `${wheel > 0.25 ? 'five' : 'thin'}${i}` }));
+  const days = [['d1', strip(twin(8, spokes, 5))], ['d2', strip(twin(12, five, 900))]];
+  const id = book.nameRiders([{ crossings: days[0][1] }], 2, 'd1')[0].id;
+  assert.equal(book.nameRiders([{ crossings: days[1][1] }], 2, 'd2')[0].id, id); // no wheels known: one rider
+  assert.equal(book.mixedWheels(id), null);
+  const sessions = days.map(([sid, cs], d) => ({ id: sid, startedAt: d + 1, riders: { riders: [{ id, name: 'Rider 1', thumb: null }], laps: Object.fromEntries(cs.map((c, k) => [k, { leader: id, sure: true, order: [{ id, t: 0, sure: true, thumb: c.thumb, f: { col: Float32Array.from(c.col), emb: null } }] }])) } }));
+  const todo = wheelsToMeasure(book, sessions);
+  assert.equal(todo.length, book.sampleCount(id));
+  todo.forEach((x, i) => { x.sample.wheel = x.thumb.startsWith('five') ? five(i) : spokes(i); });
+  assert.equal(wheelsToMeasure(book, sessions).length, 0);
+
+  const mixed = book.mixedWheels(id);
+  assert.ok(mixed.picks.every((p) => p.from === 'd2'));
+  const rides = ridesOf(book, id, mixed.picks);
+  assert.deepEqual(rides, ['d2']);
+  const to = book.movePictures(id, mixed.picks, { rider: null });
+  assert.notEqual(to, id);
+  assert.equal(book.mixedWheels(id), null);
+  assert.equal(relabelSaved(sessions[1].riders, id, book.byId(to)), true);
+  assert.equal(sessions[1].riders.laps[0].leader, to);
+  assert.deepEqual(sessions[1].riders.riders.map((r) => r.id), [to]);
+  assert.equal(book.nameRiders([{ crossings: twin(8, five, 50) }], 2, 'd3')[0].id, to);
+});
+
+test('one bike with its wheels changed is not asked about again', () => {
+  const book = new RiderBook();
+  const r = book.addRider(twin(1, spokes, 5)[0]);
+  book.updateCentre(twin(5, spokes, 5));
+  for (const c of [...twin(5, spokes, 40), ...twin(5, five, 60)]) book.learn(r, c, true, r.looks[0]);
+  const { bike } = book.mixedWheels(r.id);
+  assert.equal(book.setAnyWheels(bike), true);
+  assert.equal(book.mixedWheels(r.id), null);
+  assert.equal(bookFromJSON(JSON.parse(JSON.stringify(bookToJSON(book)))).mixedWheels(r.id), null);
 });

@@ -15,7 +15,8 @@ const els = Object.fromEntries(['rbNoApp', 'rbOn', 'rbList', 'rbForgetAll', 'rbB
  * ctx: book() the RiderBook; saved() after a change (keep it);
  * forgetAll(); available() true in the Android app with riders;
  * on() / setOn(v) the Recognise riders setting; arm(btn, onArm, onDisarm);
- * openSession(id, rider) a ride of theirs, Back comes back to them.
+ * openSession(id, rider) a ride of theirs, Back comes back to them;
+ * saveSession(s) a saved session whose riders changed.
  */
 let ctx = null;
 // The page: null (the list of `tab`) | { page: 'rider' | 'gear' | 'merge', id, ... } | { page: 'addclub' }
@@ -91,7 +92,7 @@ function render() {
     done: (changed, v = view) => { if (changed) ctx.saved(); const same = v === view || (v?.page === view?.page && v?.id === view?.id && v?.gear === view?.gear); if (same) { show(v); render(); } else go(v); },
     arm: ctx.arm,
     title: (t) => { els.rbTitle.textContent = t; els.rbTitle.closest('.page-head').hidden = !t; },
-    openSession: ctx.openSession,
+    openSession: ctx.openSession, saveSession: (s) => { ctx.saveSession(s); seen = riderSeen(sessions); },
     body: els.rbList, bar: els.rbBar,
   };
   env.title('Riders');
@@ -135,7 +136,8 @@ function renderList(book) {
     txt.append(h('small', null, `${sn ? `Seen in ${plural(sn.sessions, 'session')} · last ${lastText(sn.last)}` : 'In no saved session'}`));
     const kits = book.gearOf(r, 'kit'), bikes = book.gearOf(r, 'bike');
     txt.append(h('small', null, [kits.length > 1 ? plural(kits.length, 'kit') : gearLabel(book, kits[0], null, means), bikes.length > 1 ? plural(bikes.length, 'bike') : gearLabel(book, bikes[0], null, means)].join(' · ')));
-    if ([...kits, ...bikes].some((id) => !book.gear[id].ok)) txt.append(h('span', 'pill warn', 'To check'));
+    if (book.mixedWheels(r.id)) txt.append(h('span', 'pill warn', 'Two riders?'));
+    else if ([...kits, ...bikes].some((id) => !book.gear[id].ok)) txt.append(h('span', 'pill warn', 'To check'));
     top.append(txt, h('span', 'gt', '›'));
     top.addEventListener('click', () => go({ page: 'rider', id: r.id }));
     return top;

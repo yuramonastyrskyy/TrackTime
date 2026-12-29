@@ -3,7 +3,7 @@
 // session, sessions, view, go, done, arm, title, body, bar), so a kit's page
 // also opens from a session's review. DOM only: what they show comes from
 // js/riderProfile.js, what they change is in js/riders.js (both Node-tested).
-import { lookPictures } from './riders.js';
+import { lookPictures, ridesOf, relabelSaved } from './riders.js';
 import { gearLabel, rideHistory, gearUse, clubSuggestions, pairKey } from './riderProfile.js';
 import { h, picture, chips, action, lastText, isDefaultName, removeSection } from './riderEditor.js';
 import { t } from './i18n.js';
@@ -72,6 +72,8 @@ export function renderProfile(env, r) {
     s.append(h('b', null, String(n)), h('span', null, k));
     stats.append(s);
   }
+  const two = twoRiders(env, r.br);
+  if (two) out.push(two);
   out.push(stats, ...gearSections(env, r, rides, means));
 
   if (rides.length) {
@@ -94,6 +96,38 @@ export function renderProfile(env, r) {
   if (book.riders.length > 1) acts.append(action('⇄', 'Same person as…', `Join ${r.name} with another rider, kits and rides`, () => env.go({ page: 'merge', id: r.id })));
   out.push(acts, removeSection(env, r));
   env.body.replaceChildren(...out);
+}
+
+/** The question when a bike's pictures show two kinds of wheel: two people in like kit taken for one, or null. */
+function twoRiders(env, r) {
+  const { book, sessions } = env, mixed = book.mixedWheels(r.id);
+  if (!mixed) return null;
+  const { bike, picks } = mixed, keys = new Set(picks.map((p) => `${p.look}:${p.sample}`));
+  const on = new Set(book.looksOn(r.id, bike));
+  const pics = lookPictures(book, r.id, sessions).flatMap((p, look) => (on.has(look) ? p.pics.map((x) => ({ ...x, other: keys.has(`${look}:${x.sample}`) })) : []));
+  const stay = pics.find((x) => !x.other)?.thumb || null, go = pics.find((x) => x.other)?.thumb || null;
+  const gave = [...new Set(picks.map((p) => p.look))].map((i) => r.looks[i]);
+  const move = (to) => {
+    const rides = 'rider' in to ? ridesOf(book, r.id, picks) : [];
+    const id = book.movePictures(r.id, picks, to, go);
+    if (id == null) return env.done(false);
+    // Pictures of the other one don't stay behind.
+    if (stay) {
+      const wrong = new Set(pics.filter((x) => x.other).map((x) => x.thumb));
+      for (const l of gave) if (wrong.has(l.thumb)) l.thumb = stay;
+      if (id !== r.id && wrong.has(r.thumb)) r.thumb = stay;
+    }
+    for (const s of sessions) if (rides.includes(s.id) && relabelSaved(s.riders, r.id, book.byId(id))) env.saveSession?.(s);
+    return env.done(true, { page: 'rider', id });
+  };
+  const card = h('section', 'card rcheck pf-maybe'), top = h('div', 'pf-pair'), txt = h('div', 'rtxt'), acts = h('div', 'rcheck-acts');
+  top.append(picture(stay, ''), picture(go, ''), txt);
+  txt.append(h('h3', null, 'Two riders here?'), h('p', null, `The bike has other wheels on ${plural(picks.length, 'picture')}`));
+  acts.append(button('btn sm primary', 'Yes, two riders', () => move({ rider: null })),
+    button('btn sm ghost', 'One rider, two bikes', () => move({ gear: null, type: 'bike' })),
+    button('btn sm ghost', 'One bike, wheels changed', () => env.done(book.setAnyWheels(bike))));
+  card.append(top, acts);
+  return card;
 }
 
 /** Laps led in the last sessions, oldest first, the latest one light. */

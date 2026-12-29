@@ -3,6 +3,7 @@
 // from their colours, the rides of a rider, who used a kit or bike, and which
 // kits or bikes may be the club's. No browser APIs (tested in Node).
 import { IGNORED } from './riders.js';
+import { wheelsDiffer } from './wheels.js';
 
 // ---------- names from colours ----------
 
@@ -150,7 +151,7 @@ export function clubSuggestions(book, sessions, { min = 0.75, means = book.gearM
     if (book.apart.has(pairKey(a, b)) || owners[b].some((x) => owners[a].includes(x))) continue;
     let sim = 0;
     for (let k = 0; k < means[a].vec.length; k++) sim += means[a].vec[k] * means[b].vec[k];
-    if (sim < min) continue;
+    if (sim < min || (type === 'bike' && wheelsDiffer(means[a].mean.wheels, means[b].mean.wheels))) continue;
     if (type === 'bike' && owners[a].some((x) => owners[b].some((y) => together(x, y)))) continue;
     out.push({ type, a, b, sim });
   }
