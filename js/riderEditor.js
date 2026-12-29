@@ -222,7 +222,7 @@ function renderRider(env, d, r) {
     const q = h('div', 'rtxt');
     q.append(h('b', null, `Same ${r.name} as before?`), h('small', null, 'The name is a guess: they only looked a bit alike.'));
     const yes = h('button', 'btn sm', 'Yes'); yes.type = 'button';
-    yes.addEventListener('click', () => env.done(confirmSaved(R, r.id)));
+    yes.addEventListener('click', () => env.done(confirmSaved(R, r.id, book)));
     const no = h('button', 'btn sm ghost', 'Someone else'); no.type = 'button';
     no.addEventListener('click', () => env.go({ page: 'merge', id: r.id }));
     const btns = h('div', 'pick-actions'); btns.append(yes, no);
