@@ -60,7 +60,7 @@ export function initSessions(c) {
     renderList();
   });
   els.sessRecBtn.addEventListener('click', () => openRecordingsFromSessions());
-  els.rvBack.addEventListener('click', () => { closeReview(); openSessions(); });
+  els.rvBack.addEventListener('click', () => { const to = cameFrom; closeReview(); if (to) to.back(); else openSessions(); });
   els.rvTabs.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) showReviewTab(b.dataset.t); });
   els.rvCheck.addEventListener('click', () => {
     if (!review?.s.riders) return;
@@ -126,11 +126,14 @@ export async function openSessions() {
   renderList();
 }
 
-/** Sessions, then one session's review (the after-ride sheet's Review laps). */
-export async function openSessionReview(id) {
+/** One session's review (the after-ride sheet's Review laps, a ride in a rider's profile). `from` { label, back }: where Back goes instead of Sessions. */
+export async function openSessionReview(id, from = null) {
   await openSessions();
   const s = all.list.find((x) => x.id === id);
-  if (s) openReview(s);
+  if (!s) return;
+  openReview(s);
+  cameFrom = from;
+  els.rvBack.lastChild.textContent = from ? from.label : 'Sessions';
 }
 
 /** Questions left about a session's riders: guessed lap leaders, new kits and bikes, guessed names. */
@@ -236,6 +239,7 @@ function loneCard(r) {
 }
 
 // ---------- one session ----------
+let cameFrom = null; // openSessionReview's `from`
 let review = null; // { s, pics: Map key -> picture, rec }
 
 async function openReview(s) {
@@ -259,6 +263,8 @@ async function openReview(s) {
 }
 function closeReview() {
   freeThumbs();
+  cameFrom = null;
+  els.rvBack.lastChild.textContent = 'Sessions';
   review = null;
   if (els.lapView.open) els.lapView.close();
 }

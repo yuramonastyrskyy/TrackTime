@@ -24,7 +24,7 @@ import { VoiceQueue, WORKOUT_CLIPS, secondTeamPhrase } from './workoutVoice.js';
 import { initWorkouts, renderStrip, lapResults, intervalLine, blockLines } from './workoutView.js';
 import { initLists, openRecordings, resetSendBtn, formatDuration, changedSinceSent } from './lists.js';
 import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
-import { initRidersBook, renderRidersBook } from './ridersBookView.js';
+import { initRidersBook, renderRidersBook, openRiderPage } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, MODELS_MIN, base64Bytes } from './nativeCamera.js';
 import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved } from './riders.js';
 import { RidersView, leaderOf } from './ridersView.js';
@@ -3720,6 +3720,10 @@ initRidersBook({
   available: ridersAvailable,
   on: () => settings.riders !== false,
   setOn: (v) => { settings.riders = !!v; save(); },
+  openSession: (id, rider) => openSessionReview(id, {
+    label: riderBook.byId(rider)?.name || 'Riders',
+    back: () => { showTab('riders'); if (riderBook.byId(rider)) openRiderPage(rider); },
+  }),
 });
 
 

@@ -1,20 +1,20 @@
-// One rider editor, the same page from a session's review and from the
-// Riders tab: name, "Same person as…", this session's pictures (from a
-// session), the looks the app keeps (kit + bike) and, at the bottom, Remove
-// (Not a rider in this session, or Forget). Three pages: the rider, one look
-// (its pictures) and "same person as…" (who this rider really is). Hosts:
-// js/ridersView.js (the review sheet) and js/ridersBookView.js (the Riders
-// tab). DOM only; every rule is in js/riders.js (Node-tested).
+// A rider's pages, for a session's review and for the Riders tab. From a
+// session: name, what to check, "Same person as…", this session's pictures,
+// their bike and kits and, at the bottom, Remove (Not a rider in this session,
+// or Forget). From the Riders tab the rider page is their profile, which is in
+// js/riderProfileView.js with the page of one kit or bike. "Same person as…"
+// (who this rider really is) is here for both. Hosts: js/ridersView.js (the
+// review sheet) and js/ridersBookView.js (the Riders tab). DOM only; every
+// rule is in js/riders.js (Node-tested).
 import {
   IGNORED, renameSaved, reassignSaved, confirmSaved, moveSaved, ignoreRiderSaved, leaderIndex, unsureLeaders,
-  lookPictures, likelyRiders, checksOf, sameGearSaved,
+  likelyRiders, checksOf, sameGearSaved,
 } from './riders.js';
+import { renderProfile, renderGear, gearSections, gearChips } from './riderProfileView.js';
 import { riderSeen } from './history.js';
 
 export const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const dayText = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-const lookTitle = (look, i) => `Look ${i + 1}${look.name ? ` · ${look.name}` : ''}`;
 export const isDefaultName = (name) => /^Rider \d+$/.test(name || '');
 
 export function lastText(t) {
@@ -208,72 +208,59 @@ export function checkCard(env, d, { id, ask }, back = env.view) {
     }
     row.append(other(ask.kind === 'name' ? 'Someone else' : `Not ${r.name}`));
     acts.append(row);
-    if (mine.length && env.view.same === id) acts.append(gearChips(book, id, ask.kind, mine, (to) => env.done(sameGearSaved(R, book, id, to), { ...back, same: null })));
+    if (mine.length && env.view.same === id) acts.append(gearChips(book, id, mine, (to) => env.done(sameGearSaved(R, book, id, to), { ...back, same: null })));
   }
   card.append(acts);
   return card;
 }
 
-/** Kits or bikes to pick from: the picture shows that half of the rider. */
-function gearChips(book, riderId, type, ids, pick) {
-  const row = h('div', 'rchips');
-  ids.forEach((g, i) => {
-    const b = h('button', `rchip ${type}`);
-    b.type = 'button';
-    b.append(picture(book.gearThumb(g, riderId), ''), h('small', null, book.gear[g].name || (type === 'kit' ? `Kit ${i + 1}` : `Bike ${i + 1}`)));
-    b.addEventListener('click', () => pick(g));
-    row.append(b);
-  });
-  return row;
-}
-
-/** Laps rider id led in the saved sessions (names merged since count as theirs). */
-function lapsLed(book, id, sessions) {
-  const al = book.aliases || {};
-  const to = (x) => { let n = 0; while (al[x] && n++ < 20) x = al[x]; return x; };
-  let n = 0;
-  for (const s of sessions) for (const [k, l] of Object.entries(s.riders?.laps || {})) if (+k > 0 && l.leader && l.leader !== IGNORED && to(l.leader) === id) n++;
-  return n;
-}
-
 /**
  * Draws the editor page env.view into env.body / env.bar.
  * env: { book, session (or null from the Riders tab), sessions (saved, for
- * look pictures and counts), view ({ page: 'rider' | 'look' | 'merge', id,
- * ... }), go(view), redraw(), done(changed, view) (save, then draw view),
- * arm(btn, onArm, onDisarm), title(text, sub), body, bar }.
+ * pictures and rides), view ({ page: 'rider' | 'gear' | 'merge', id, ... }),
+ * go(view), redraw(), done(changed, view) (save, then draw view),
+ * arm(btn, onArm, onDisarm), title(text, sub), openSession(id, rider) (Riders
+ * tab), body, bar }.
  * Returns false when the rider is gone (the host shows its list).
  */
 export function renderEditor(env) {
-  const { book, session, view } = env;
+  const { book, session } = env;
+  // A kit or bike that is gone (joined to another, removed): back to its rider.
+  if (env.view.page === 'gear' && !book.gear[env.view.gear]) env.view = { page: 'rider', id: env.view.id };
+  if (env.view.page === 'gear' && !env.view.id) { startPage(env); renderGear(env); return true; }
+  const { view } = env;
   const d = session?.riders ? sessionRiders(session, book) : null;
   const sr = d?.byId.get(view.id) || null;
   const br = book.byId(view.id);
   if (!sr && !br) return false;
-  if (view.page === 'look' && !br?.looks[view.look]) env.view = { page: 'rider', id: view.id };
-  env.bar.hidden = true;
-  env.bar.replaceChildren();
+  if (view.page === 'gear' && !br) env.view = { page: 'rider', id: view.id };
+  startPage(env);
   const r = { id: view.id, name: sr?.name || br.name, sr, br };
   if (env.view.page === 'merge') renderMerge(env, d, r);
-  else if (env.view.page === 'look') renderLook(env, r, env.view.look);
+  else if (env.view.page === 'gear') renderGear(env);
+  else if (!d) renderProfile(env, r);
   else renderRider(env, d, r);
   return true;
 }
 
-// ---------- page: the rider ----------
+function startPage(env) {
+  env.bar.hidden = true;
+  env.bar.replaceChildren();
+}
+
+// ---------- page: the rider in a session ----------
 
 function renderRider(env, d, r) {
   const { book, session, sessions } = env;
   const v = env.view;
   v.ticked ||= new Set();  // this session's pictures, 'key:i'
-  v.looks ||= new Set();   // look indexes
-  const R = session?.riders;
+  const R = session.riders;
   env.title(r.name);
   const out = [];
 
   // Picture, name, counts.
   const top = h('div', 'rtop');
-  top.append(picture(d ? d.pic(r.id) : r.br.thumb, r.name));
+  top.append(picture(d.pic(r.id), r.name));
   const col = h('div', 'rtxt');
   const inp = h('input', 'rname');
   inp.type = 'text'; inp.value = r.name; inp.maxLength = 30; inp.autocomplete = 'off';
@@ -283,36 +270,32 @@ function renderRider(env, d, r) {
   inp.addEventListener('change', () => {
     const name = inp.value.trim();
     if (!name || name === r.name) return;
-    if (R) env.done(renameSaved(R, book, r.id, name) || !!r.br);
-    else { book.rename(r.id, name); env.done(true); }
+    env.done(renameSaved(R, book, r.id, name) || !!r.br);
   });
   const lines = [];
-  if (d && r.sr) {
+  if (r.sr) {
     const n = d.led.get(r.id) || 0, m = d.seen.get(r.id) || 0;
     lines.push(`This session: ${n ? `led ${plural(n, 'lap')}, ` : ''}in ${plural(m, 'lap')}`);
   }
   if (r.br) {
-    const sn = riderSeen(sessions).get(r.id), led = lapsLed(book, r.id, sessions);
-    lines.push(sn ? `Seen in ${plural(sn.sessions, 'session')} · last ${lastText(sn.last)}${led && !d ? ` · led ${plural(led, 'lap')}` : ''}` : 'In no saved session');
-  } else if (d) lines.push('Seen only in this session');
+    const sn = riderSeen(sessions).get(r.id);
+    lines.push(sn ? `Seen in ${plural(sn.sessions, 'session')} · last ${lastText(sn.last)}` : 'In no saved session');
+  } else lines.push('Seen only in this session');
   col.append(inp, ...lines.map((x) => h('small', null, x)));
   top.append(col);
   out.push(top);
 
   // What the app isn't sure about: the same question as on the list.
-  const ask = d?.asks.get(r.id);
+  const ask = d.asks.get(r.id);
   if (ask) out.push(checkCard(env, d, { id: r.id, ask }));
 
   // Same person as…
-  const others = book.riders.filter((x) => x.id !== r.id).length + (d ? d.R.riders.filter((x) => x.id !== r.id && !book.byId(x.id)).length : 0);
-  if (others || R) {
-    const acts = h('div', 'racts');
-    acts.append(action('⇄', 'Same person as…', R ? `${r.name} is really someone else` : `Join ${r.name} with another rider, looks and all`, () => env.go({ page: 'merge', id: r.id })));
-    out.push(acts);
-  }
+  const acts = h('div', 'racts');
+  acts.append(action('⇄', 'Same person as…', `${r.name} is really someone else`, () => env.go({ page: 'merge', id: r.id })));
+  out.push(acts);
 
   // This session's pictures: tick the wrong ones and say who they are.
-  if (R && r.sr) {
+  if (r.sr) {
     out.push(h('h3', 'group-h', 'In this session · tick any that aren\'t them'));
     const grid = h('div', 'rgrid');
     for (const k of d.keys) {
@@ -332,7 +315,7 @@ function renderRider(env, d, r) {
         c.addEventListener('click', () => {
           const t = new Set(v.ticked);
           if (on) t.delete(id); else t.add(id);
-          env.view = { ...v, ticked: t, looks: new Set(), remove: false };
+          env.view = { ...v, ticked: t, remove: false };
           env.redraw();
         });
         grid.append(c);
@@ -341,18 +324,16 @@ function renderRider(env, d, r) {
     out.push(grid);
   }
 
-  // The looks the app keeps for them.
-  if (r.br) out.push(...looksSection(env, r));
+  // The bike and kits the app keeps for them.
+  if (r.br) out.push(...gearSections(env, r));
 
   // The next rider in this session who still needs a name.
-  if (d) {
-    const next = [...d.checks.map((c) => d.byId.get(c.id)), ...d.unnamed].find((x) => x.id !== r.id);
-    if (next) {
-      const b = h('button', 'btn sm ghost', `Next rider to name: ${next.name} ›`);
-      b.type = 'button';
-      b.addEventListener('click', () => env.go({ page: 'rider', id: next.id }));
-      out.push(b);
-    }
+  const next = [...d.checks.map((c) => d.byId.get(c.id)), ...d.unnamed].find((x) => x.id !== r.id);
+  if (next) {
+    const b = h('button', 'btn sm ghost', `Next rider to name: ${next.name} ›`);
+    b.type = 'button';
+    b.addEventListener('click', () => env.go({ page: 'rider', id: next.id }));
+    out.push(b);
   }
 
   // Remove, at the bottom.
@@ -366,118 +347,18 @@ function renderRider(env, d, r) {
       const id = moveSaved(R, book, picks, to);
       env.done(id != null, { ...v, ticked: new Set() });
     }, () => { env.view = { ...v, ticked: new Set() }; env.redraw(); });
-  } else if (v.looks.size) lookBar(env, r);
-}
-
-function looksSection(env, r) {
-  const { book, sessions } = env;
-  const v = env.view;
-  const looks = r.br.looks, many = looks.length > 1;
-  const pics = lookPictures(book, r.id, sessions);
-  const alike = book.similarLooks(r.id);
-  const out = [h('h3', 'group-h', many ? `Looks the app knows · ${looks.length}` : 'How the app knows them')];
-  out.push(h('p', 'note left rb-note', many ? 'Each look is a kit and bike. Tap one to see its pictures; tick looks to merge, move or forget them.'
-    : 'One look: a kit and bike. Tap it to see its pictures.'));
-  looks.forEach((look, i) => {
-    const p = pics[i] || { pics: [], days: [], missing: look.samples.length };
-    const on = v.looks.has(i);
-    const card = h('div', `card look${on ? ' on' : ''}${many ? '' : ' one'}`);
-    const open = h('button', 'look-open');
-    open.type = 'button';
-    const lh = h('span', 'lh');
-    lh.append(h('b', null, lookTitle(look, i)));
-    const main = r.br.thumb && (look.thumb === r.br.thumb || p.pics.some((x) => x.thumb === r.br.thumb));
-    if (main && many) lh.append(h('span', 'pill good', 'Main picture'));
-    open.append(lh, h('small', null, `${plural(look.samples.length, 'picture')}${p.days.length ? ` · ${p.days.map(dayText).join(', ')}` : ''}`));
-    const row = h('span', 'pics');
-    const thumbs = p.pics.map((x) => x.thumb);
-    if (!thumbs.length && look.thumb) thumbs.push(look.thumb);
-    thumbs.slice(0, 5).forEach((t) => row.append(picture(t, '')));
-    if (thumbs.length > 5) row.append(h('span', 'more', `+${thumbs.length - 5}`));
-    if (!thumbs.length) row.append(h('span', 'nopics', 'No pictures kept for this look'));
-    open.append(row);
-    open.addEventListener('click', () => env.go({ page: 'look', id: r.id, look: i }));
-    card.append(open);
-    if (many) {
-      const ck = h('button', 'look-ck');
-      ck.type = 'button';
-      ck.setAttribute('aria-pressed', String(on));
-      ck.setAttribute('aria-label', `Tick ${lookTitle(look, i)}`);
-      ck.addEventListener('click', () => {
-        const t = new Set(v.looks);
-        if (on) t.delete(i); else t.add(i);
-        env.view = { ...v, looks: t, ticked: new Set(), moving: null, remove: false };
-        env.redraw();
-      });
-      card.append(ck);
-    }
-    // A look that repeats an earlier one: merge in one tap.
-    const twin = alike.find((x) => x.b === i);
-    if (twin) {
-      const hint = h('div', 'look-hint');
-      hint.append(h('span', null, `Looks like Look ${twin.a + 1} (${Math.round(twin.sim * 100)}%)`));
-      const mb = h('button', 'btn sm', 'Merge');
-      mb.type = 'button';
-      mb.addEventListener('click', () => env.done(book.mergeLooks(r.id, [twin.a, i]), { page: 'rider', id: r.id }));
-      hint.append(mb);
-      card.append(hint);
-    }
-    out.push(card);
-  });
-  return out;
-}
-
-/** What to do with ticked looks: merge, move to a rider, forget. */
-function lookBar(env, r) {
-  const { book } = env;
-  const v = env.view, bar = env.bar;
-  const idx = [...v.looks].sort((a, b) => a - b);
-  bar.append(h('p', 'pick-title', `${plural(idx.length, 'look')} ticked`));
-  const acts = h('div', 'pick-actions');
-  if (idx.length > 1) {
-    const m = h('button', 'btn sm', 'Merge into one look');
-    m.type = 'button';
-    m.addEventListener('click', () => env.done(book.mergeLooks(r.id, idx), { page: 'rider', id: r.id }));
-    acts.append(m);
   }
-  const mv = h('button', 'btn sm ghost', 'Move to rider…');
-  mv.type = 'button';
-  mv.addEventListener('click', () => { env.view = { ...v, moving: v.moving === 'looks' ? null : 'looks' }; env.redraw(); });
-  acts.append(mv);
-  const all = idx.length >= r.br.looks.length;
-  const fg = h('button', 'btn sm ghost danger-text', all ? 'Forget (use Remove)' : 'Forget');
-  fg.type = 'button';
-  fg.disabled = all;
-  fg.addEventListener('click', () => {
-    const second = env.arm(fg, () => { fg.classList.add('armed'); fg.textContent = 'Tap again to forget'; }, () => { fg.classList.remove('armed'); fg.textContent = 'Forget'; });
-    if (second) env.done(book.forgetLooks(r.id, idx), { page: 'rider', id: r.id });
-  });
-  acts.append(fg);
-  const cl = h('button', 'btn sm ghost', 'Clear');
-  cl.type = 'button';
-  cl.addEventListener('click', () => { env.view = { ...v, looks: new Set(), moving: null }; env.redraw(); });
-  acts.append(cl);
-  bar.append(acts);
-  if (v.moving === 'looks') {
-    const others = book.riders.filter((x) => x.id !== r.id);
-    bar.append(h('p', 'pick-title', 'They are…'), chips(others, (to) => {
-      const moved = book.moveLooks(r.id, idx, to);
-      if (!moved) return;
-      env.done(true, book.byId(r.id) ? { page: 'rider', id: r.id } : { page: 'rider', id: moved.id });
-    }, { scroll: true, withNew: true }));
-  }
-  bar.hidden = false;
 }
 
 /** Remove: Not a rider (this session) and Forget (the app stops recognising them), each tap-again. */
-function removeSection(env, r) {
+export function removeSection(env, r) {
   const { book, session } = env;
   const v = env.view;
   const box = h('div', 'rremove');
   if (!v.remove) {
     const b = h('button', 'btn ghost full danger-text', `Remove ${r.name}…`);
     b.type = 'button';
-    b.addEventListener('click', () => { env.view = { ...v, remove: true, ticked: new Set(), looks: new Set() }; env.redraw(); });
+    b.addEventListener('click', () => { env.view = { ...v, remove: true, ticked: new Set() }; env.redraw(); });
     box.append(b);
     return box;
   }
@@ -553,7 +434,7 @@ function renderMerge(env, d, r) {
   top.append(picture(d ? d.pic(r.id) : r.br.thumb, r.name));
   top.append(h('p', 'note left', R && r.sr
     ? `Pick who this really is. ${r.name}'s ${plural(m, 'lap')} in this session move to them, and the app learns this look for them.`
-    : `Pick who this really is. ${r.name}'s looks join that rider.`));
+    : `Pick who this really is. ${r.name}'s kits and rides join that rider.`));
   out.push(top);
   const choose = (to) => {
     if (R && r.sr) {
@@ -610,127 +491,11 @@ function renderMerge(env, d, r) {
   env.body.replaceChildren(...out);
 }
 
-// ---------- page: one look ----------
-
-function renderLook(env, r, li) {
-  const { book, sessions } = env;
-  const v = env.view;
-  v.ticked ||= new Set();
-  const br = r.br, look = br.looks[li];
-  env.title(lookTitle(look, li), ` · ${r.name}`);
-  const allPics = lookPictures(book, r.id, sessions);
-  const p = allPics[li] || { pics: [], days: [], missing: look.samples.length };
-  const out = [];
-  const inp = h('input', 'rname wide');
-  inp.value = look.name || ''; inp.maxLength = 30; inp.placeholder = 'Name this look (optional), e.g. yellow bike';
-  inp.setAttribute('aria-label', 'Name of this look');
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
-  inp.addEventListener('change', () => env.done(book.nameLook(r.id, li, inp.value)));
-  out.push(inp);
-  out.push(h('p', 'note left rb-note', p.pics.length
-    ? `The pictures the app learnt this look from${p.days.length ? ` (${p.days.map(dayText).join(', ')})` : ''}. Tick any that don't belong: move them to another look or rider, or remove them.`
-    : 'No pictures kept for this look: the sessions it was learnt from were deleted or saved before pictures were kept.'));
-  if (p.pics.length) {
-    const grid = h('div', 'rgrid');
-    for (const x of p.pics) {
-      const on = v.ticked.has(x.sample);
-      const c = h('button', `cell${on ? ' on' : ''}${x.thumb === br.thumb ? ' ld' : ''}`);
-      c.type = 'button';
-      c.setAttribute('aria-pressed', String(on));
-      c.append(picture(x.thumb, ''), h('span', 'ck'));
-      if (x.thumb === br.thumb) c.append(h('span', 'first', 'main'));
-      c.append(h('small', null, dayText(x.at)));
-      c.addEventListener('click', () => {
-        const t = new Set(v.ticked);
-        if (on) t.delete(x.sample); else t.add(x.sample);
-        env.view = { ...v, ticked: t };
-        env.redraw();
-      });
-      grid.append(c);
-    }
-    out.push(grid);
-  }
-  if (p.missing && p.pics.length) out.push(h('p', 'note left rb-note', `${plural(p.missing, 'more picture')} not found in saved sessions.`));
-
-  const acts = h('div', 'racts');
-  const ticked = p.pics.filter((x) => v.ticked.has(x.sample));
-  const mainPic = ticked.length === 1 ? ticked[0].thumb : look.thumb || p.pics[0]?.thumb;
-  if (mainPic && mainPic !== br.thumb) {
-    acts.append(action('★', ticked.length === 1 ? 'Use the ticked picture as main picture' : 'Use as main picture', `Shows for ${r.name} in the lists`, () => env.done(book.setPicture(r.id, mainPic))));
-  }
-  const others = book.riders.filter((x) => x.id !== r.id);
-  acts.append(action('→', 'Move this look to another rider', 'It was someone else all along', () => { env.view = { ...v, moving: v.moving ? null : 'look' }; env.redraw(); }));
-  out.push(acts);
-  if (v.moving === 'look') {
-    const box = h('div', 'rider-pick');
-    box.append(h('p', 'pick-title', 'This look is…'), chips(others, (to) => {
-      const moved = book.moveLooks(r.id, [li], to);
-      if (moved) env.done(true, book.byId(r.id) ? { page: 'rider', id: r.id } : { page: 'rider', id: moved.id });
-    }, { withNew: true }));
-    out.push(box);
-  }
-  if (br.looks.length > 1) {
-    const fg = h('button', 'btn ghost full danger-text', 'Forget this look');
-    fg.type = 'button';
-    fg.addEventListener('click', () => {
-      const second = env.arm(fg, () => { fg.classList.add('armed'); fg.textContent = 'Tap again to forget this look'; }, () => { fg.classList.remove('armed'); fg.textContent = 'Forget this look'; });
-      if (second) env.done(book.forgetLooks(r.id, [li]), { page: 'rider', id: r.id });
-    });
-    const box = h('div', 'rremove');
-    box.append(fg);
-    out.push(box);
-  }
-  env.body.replaceChildren(...out);
-
-  if (v.ticked.size) {
-    const bar = env.bar;
-    const left = look.samples.length - v.ticked.size;
-    const rm = h('button', 'btn sm ghost danger-text', left > 0 ? `Remove ${plural(v.ticked.size, 'picture')}` : 'A look keeps one picture at least');
-    rm.type = 'button';
-    rm.disabled = left <= 0;
-    rm.addEventListener('click', () => env.done(book.removeSamples(r.id, li, [...v.ticked]), { ...v, ticked: new Set() }));
-    const cl = h('button', 'btn sm ghost', 'Clear');
-    cl.type = 'button';
-    cl.addEventListener('click', () => { env.view = { ...v, ticked: new Set() }; env.redraw(); });
-    const mv = h('button', 'btn sm', 'Move to…');
-    mv.type = 'button';
-    mv.disabled = left <= 0;
-    mv.addEventListener('click', () => { env.view = { ...v, moving: v.moving === 'pics' ? null : 'pics' }; env.redraw(); });
-    const a = h('div', 'pick-actions');
-    a.append(mv, rm, cl);
-    bar.append(h('p', 'pick-title', `${plural(v.ticked.size, 'picture')} ticked`), a);
-    if (v.moving === 'pics' && left > 0) {
-      const idx = [...v.ticked];
-      const thumb = p.pics.find((x) => v.ticked.has(x.sample))?.thumb || null;
-      const move = (to) => {
-        const res = book.moveSamples(r.id, li, idx, to, thumb);
-        if (res) env.done(true, { page: 'look', id: r.id, look: li, ticked: new Set() });
-      };
-      // Another look of this rider, or a new one.
-      const looks = h('div', 'rchips');
-      br.looks.forEach((l, i) => {
-        if (i === li) return;
-        const b = h('button', 'rchip');
-        b.type = 'button';
-        b.append(picture(l.thumb || allPics[i]?.pics[0]?.thumb || null, ''), h('small', null, lookTitle(l, i)));
-        b.addEventListener('click', () => move({ look: i }));
-        looks.append(b);
-      });
-      const nl = h('button', 'rchip new');
-      nl.type = 'button';
-      nl.append(h('span', 'plus', '+'), h('small', null, 'New look'));
-      nl.addEventListener('click', () => move(null));
-      looks.append(nl);
-      bar.append(h('p', 'pick-title', `Another look of ${r.name}`), looks);
-      bar.append(h('p', 'pick-title', 'Someone else'), chips(others, (id) => move({ rider: id }), { withNew: true }));
-    }
-    bar.hidden = false;
-  }
-}
-
 /** Where Back goes from an editor page (null: the host's list). */
 export function backOf(view) {
   if (view.page === 'merge' && view.from) return view.from;
-  if (view.page === 'look' || view.page === 'merge') return { page: 'rider', id: view.id };
-  return null;
+  if (view.page === 'merge') return { page: 'rider', id: view.id };
+  if (view.page === 'gear') return view.from || (view.id ? { page: 'rider', id: view.id } : { page: 'club' });
+  if (view.page === 'addclub') return { page: 'club' };
+  return view.from || null;
 }

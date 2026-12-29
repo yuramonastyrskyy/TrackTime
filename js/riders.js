@@ -189,6 +189,7 @@ export class RiderBook {
     this.nextId = 1;
     this.gear = {};     // id -> { id, type: 'kit' | 'bike', ok, club?, name?, last } (last: this.days when last seen)
     this.nextGear = 1;
+    this.apart = new Set(); // 'k1|k4': two riders' kits (bikes) the owner says are not the same one
     this.days = 0;      // sessions named so far
     this.fv = null;     // colour features version (the app's RiderVision.FEATURES); riders learnt with another are dropped
   }
@@ -652,10 +653,125 @@ export class RiderBook {
     if (!r || !g || !to || g === to || g.type !== to.type) return false;
     for (const l of r.looks) if (l[g.type] === id) l[g.type] = toId;
     to.last = Math.max(to.last, g.last);
+    this.mergeSame(r);
+    this.tidyGear();
+    return true;
+  }
+
+  /** A name for a kit or bike; empty takes it back (then its colours name it). */
+  nameGear(id, name) {
+    const g = this.gear[id], n = String(name || '').trim().slice(0, 30);
+    if (!g || (g.name || '') === n) return false;
+    if (n) g.name = n; else delete g.name;
+    return true;
+  }
+
+  /** Indexes of rider id's looks on a kit or bike. */
+  looksOn(id, gearId) { return (this.byId(id)?.looks || []).flatMap((l, i) => (l.kit === gearId || l.bike === gearId ? [i] : [])); }
+
+  /** A kit or bike of a rider goes, with the looks on it; never their only one. */
+  removeGear(riderId, gearId) {
+    if (!this.forgetLooks(riderId, this.looksOn(riderId, gearId))) return false;
+    this.tidyGear();
+    return true;
+  }
+
+  /** Two riders use the same kit (or bike), the club's: both ride gear `id` from now on. */
+  joinClub(id, otherId) {
+    const g = this.gear[id], o = this.gear[otherId];
+    if (!g || !o || g === o || g.type !== o.type) return false;
+    g.club = true; g.ok = true;
+    if (o.name) g.name ||= o.name;
+    g.last = Math.max(g.last, o.last);
+    for (const r of this.riders) {
+      if (!r.looks.some((l) => l[g.type] === otherId)) continue;
+      for (const l of r.looks) if (l[g.type] === otherId) l[g.type] = id;
+      this.mergeSame(r);
+    }
+    delete this.gear[otherId];
+    this.tidyGear();
+    return true;
+  }
+
+  /** Not the same kit or bike after all: don't suggest the pair again. */
+  keepApart(key) { if (this.apart.has(key)) return false; this.apart.add(key); return true; }
+
+  /**
+   * Club gear that belongs to rider `riderId` now. The others lose their
+   * looks on it; one who has no other look keeps a copy of their own.
+   */
+  giveClub(id, riderId) {
+    const g = this.gear[id], r = this.byId(riderId);
+    if (!g?.club || !r || !this.looksOn(riderId, id).length) return false;
+    for (const x of this.riders) if (x !== r) this.forgetLooks(x.id, this.looksOn(x.id, id));
+    delete g.club;
+    const order = this.riders;
+    this.riders = [r, ...order.filter((x) => x !== r)]; // the owner first: tidyGear copies for the others
+    this.tidyGear();
+    this.riders = order;
+    return true;
+  }
+
+  /** Looks of rider r on the same kit and bike become one. */
+  mergeSame(r) {
     for (let a = 0; a < r.looks.length; a++) {
       const same = r.looks.map((l, i) => i).filter((i) => r.looks[i].kit === r.looks[a].kit && r.looks[i].bike === r.looks[a].bike);
-      if (same.length > 1) this.mergeLooks(riderId, same);
+      if (same.length > 1) this.mergeLooks(r.id, same);
     }
+  }
+
+  /**
+   * Pictures of a rider ({ look, sample } picks) go elsewhere: `to` is
+   * { gear } another kit or bike of theirs, { gear: null, type } a new one, or
+   * { rider } someone else (null: new). Never every picture a rider has.
+   * Returns the id of the rider they went to, or null.
+   */
+  movePictures(id, picks, to, thumb = null) {
+    const r = this.byId(id);
+    if (!r) return null;
+    const by = new Map();
+    for (const p of picks) { const l = r.looks[p.look]; if (l?.samples[p.sample]) by.set(l, (by.get(l) || new Set()).add(p.sample)); }
+    const n = [...by.values()].reduce((t, x) => t + x.size, 0);
+    if (!n || n >= r.looks.reduce((t, l) => t + l.samples.length, 0)) return null;
+    let toId = id;
+    if ('rider' in to) {
+      if (to.rider === id) return null;
+      toId = to.rider;
+      for (const [l, idx] of by) {
+        const li = r.looks.indexOf(l);
+        if (idx.size === l.samples.length) toId = this.moveLooks(id, [li], toId)?.id ?? toId;
+        else toId = this.moveSamples(id, li, [...idx], { rider: toId }, thumb)?.rider ?? toId;
+      }
+    } else {
+      const type = to.gear ? this.gear[to.gear]?.type : to.type;
+      if (type !== 'kit' && type !== 'bike') return null;
+      const gear = to.gear || this.addGear(type);
+      for (const [l, idx] of by) {
+        if (l[type] === gear) continue;
+        const moved = l.samples.filter((_, i) => idx.has(i));
+        l.samples = l.samples.filter((_, i) => !idx.has(i));
+        l.centroid = null;
+        const look = this.addLook(r, type === 'kit' ? gear : l.kit, type === 'bike' ? gear : l.bike);
+        look.samples = moved;
+        if (thumb) look.thumb = thumb;
+      }
+      r.looks = r.looks.filter((l) => l.samples.length);
+      this.mergeSame(r);
+    }
+    this.tidyGear();
+    return toId;
+  }
+
+  /** Pictures that show nobody or the wrong thing go; a rider keeps at least one. */
+  removePictures(id, picks) {
+    const r = this.byId(id);
+    const n = new Set(picks.map((p) => `${p.look}:${p.sample}`)).size;
+    if (!r || !n || n >= r.looks.reduce((t, l) => t + l.samples.length, 0)) return false;
+    r.looks.forEach((l, li) => {
+      const drop = new Set(picks.filter((p) => p.look === li).map((p) => p.sample));
+      if (drop.size) { l.samples = l.samples.filter((_, i) => !drop.has(i)); l.centroid = null; }
+    });
+    r.looks = r.looks.filter((l) => l.samples.length);
     this.tidyGear();
     return true;
   }
@@ -717,21 +833,6 @@ export class RiderBook {
     r.looks = r.looks.filter((l) => l.samples.length);
     if (!r.looks.length) this.riders = this.riders.filter((x) => x !== r);
     return gone;
-  }
-
-  /**
-   * Looks of rider id that look alike (centroids at least `min` alike,
-   * sameLook by default): [{ a, b, sim }] with look indexes, most alike first.
-   */
-  similarLooks(id, min = this.tuning.sameLook ?? 0.8) {
-    const r = this.byId(id);
-    if (!r || !this.centre || r.looks.length < 2) return [];
-    const out = [];
-    for (let a = 0; a < r.looks.length; a++) for (let b = a + 1; b < r.looks.length; b++) {
-      const sim = dot(this.lookCentroid(r.looks[a]), this.lookCentroid(r.looks[b]));
-      if (sim >= min) out.push({ a, b, sim });
-    }
-    return out.sort((x, y) => y.sim - x.sim);
   }
 
   /**
@@ -845,15 +946,6 @@ export class RiderBook {
     if (!target.thumb && thumb) target.thumb = thumb;
     if (!dest.thumb && thumb) dest.thumb = thumb;
     return { rider: dest.id, look: dest.looks.indexOf(target) };
-  }
-
-  /** A name for look `li` of rider id ('' takes it away). */
-  nameLook(id, li, name) {
-    const look = this.byId(id)?.looks[li];
-    if (!look) return false;
-    const clean = String(name || '').trim().slice(0, 30);
-    if (clean) look.name = clean; else delete look.name;
-    return true;
   }
 
   /** The rider's picture (the Riders tab, guesses in the review). */
@@ -1284,7 +1376,7 @@ export function bookToJSON(book, maxSamples = Infinity) {
   return {
     v: 1, nextId: book.nextId, fv: book.fv, ...(book.aliases && Object.keys(book.aliases).length ? { aliases: book.aliases } : {}),
     centre: book.centre && { col: Array.from(book.centre.col, r3), emb: book.centre.emb ? Array.from(book.centre.emb, r3) : null, n: book.centre.n },
-    days: book.days, nextGear: book.nextGear, gear: Object.values(book.gear),
+    days: book.days, nextGear: book.nextGear, gear: Object.values(book.gear), ...(book.apart.size ? { apart: [...book.apart].filter((k) => k.split('|').every((id) => book.gear[id])) } : {}),
     riders: book.riders.map((r) => ({
       id: r.id, name: r.name, thumb: r.thumb,
       looks: r.looks.map((l) => ({ kit: l.kit, bike: l.bike, ...(l.name ? { name: l.name } : {}), ...(l.thumb ? { thumb: l.thumb } : {}), samples: few(l.samples).map((s) => ({ col: pack(s.col), emb: s.emb ? pack(s.emb) : null, sure: !!s.sure, ...(s.from ? { from: s.from } : {}) })) })),
@@ -1305,6 +1397,7 @@ export function bookFromJSON(o, tuning = RIDER_TUNING) {
   }
   b.nextGear = Math.max(Number(o.nextGear) || 1, ...Object.keys(b.gear).map((id) => Number(id.slice(1)) + 1 || 1));
   b.days = Number(o.days) || 0;
+  if (Array.isArray(o.apart)) b.apart = new Set(o.apart.map(String));
   const sample = (s) => ({ col: unpack(s.col), emb: unpack(s.emb), sure: !!s.sure, ...(s.from ? { from: String(s.from) } : {}) });
   // Books kept before looks (one list of samples per rider) become one look each.
   const looksOf = (r) => (Array.isArray(r.looks) ? r.looks : [{ samples: r.samples }])
