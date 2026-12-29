@@ -106,16 +106,9 @@ function twoRiders(env, r) {
   const on = new Set(book.looksOn(r.id, bike));
   const pics = lookPictures(book, r.id, sessions).flatMap((p, look) => (on.has(look) ? p.pics.map((x) => ({ ...x, other: keys.has(`${look}:${x.sample}`) })) : []));
   const stay = pics.find((x) => !x.other)?.thumb || null, go = pics.find((x) => x.other)?.thumb || null;
-  const gave = [...new Set(picks.map((p) => p.look))].map((i) => r.looks[i]);
   const move = (to) => {
     const id = book.movePictures(r.id, picks, to, go);
     if (id == null) return env.done(false);
-    // Pictures of the other one don't stay behind.
-    if (stay) {
-      const wrong = new Set(pics.filter((x) => x.other).map((x) => x.thumb));
-      for (const l of gave) if (wrong.has(l.thumb)) l.thumb = stay;
-      if (id !== r.id && wrong.has(r.thumb)) r.thumb = stay;
-    }
     return env.done(true, { page: 'rider', id });
   };
   const card = h('section', 'card rcheck pf-maybe'), top = h('div', 'pf-pair'), txt = h('div', 'rtxt'), acts = h('div', 'rcheck-acts');

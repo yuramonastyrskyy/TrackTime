@@ -3349,7 +3349,7 @@ async function measureKeptRiders() {
   const book = riderBook;
   if (session || !book.riders.some((r) => r.looks.some((l) => l.samples.some((s) => s.wheel === undefined)))) return;
   let list;
-  try { list = await store.listTimings(); } catch { return; }
+  try { list = (await store.listTimings()).map(syncRiders); } catch { return; }
   const done = await measureWheels(wheelsToMeasure(book, list).map((x) => [x.sample, x.thumb]), () => !!session || book !== riderBook);
   if (book !== riderBook) return;
   for (const r of book.riders) for (const l of r.looks) l.centroid = null;

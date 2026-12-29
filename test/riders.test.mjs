@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders, checksOf, sameGearSaved, syncRides, wheelsToMeasure } from '../js/riders.js';
+import { assign, pickCrossings, isRider, RiderBook, RiderRun, RIDER_TUNING, lapLeader, IGNORED, bookToJSON, bookFromJSON, ridersPayload, correctSaved, renameSaved, unsureLeaders, reassignSaved, confirmSaved, syncSaved, setLeaderSaved, moveSaved, ignoreRiderSaved, leaderIndex, lookPictures, likelyRiders, checksOf, sameGearSaved, syncRides, refreshPictures, wheelsToMeasure } from '../js/riders.js';
 import { newSession, sessionPayload } from '../js/session.js';
 
 const line = { top: { x: 0.5, y: 0.2 }, inner: { x: 0.5, y: 0.8 } };
@@ -728,6 +728,28 @@ test('rides follow the pictures moved to another rider', () => {
   assert.ok(Object.values(d2.riders.laps).every((l) => l.leader === to));
   assert.deepEqual(d2.riders.riders.map((r) => r.id).sort(), [to, 'r9'].sort());
   assert.equal(syncRides(d2.riders, book, 'd2'), false);             // once is enough
+});
+
+test('kits, bikes and riders show pictures that are theirs after pictures moved', () => {
+  const book = new RiderBook();
+  const white = group(1, 1, 5, 6, 10).crossings.map((c, i) => ({ ...c, thumb: `white${i}` })), dark = group(1, 1, 2, 6, 500).crossings.map((c, i) => ({ ...c, thumb: `dark${i}` }));
+  const A = book.addRider(dark[0]);
+  A.looks[0].samples[0].from = 'd1';
+  book.updateCentre([...white, ...dark]);
+  for (const c of [...dark.slice(1, 3), ...white.slice(0, 4)]) book.learn(A, c, false, A.looks[0], 'd1');
+  const s = savedWith('d1', [...dark, ...white].map((c) => [[c, 'r1']]));
+  Object.values(s.riders.laps).forEach((l, i) => { l.order[0].thumb = [...dark, ...white][i].thumb; });
+  assert.equal(A.thumb, 'dark0');
+  assert.equal(refreshPictures(book, [s]), false); // all theirs
+  const to = book.byId(book.movePictures('r1', [0, 1, 2].map((sample) => ({ look: 0, sample })), { rider: null }));
+  assert.equal(syncRides(s.riders, book, 'd1'), true);
+  assert.equal(refreshPictures(book, [s]), true);
+  assert.match(book.gearThumb(A.looks[0].kit), /^white/);
+  assert.match(book.gearThumb(A.looks[0].bike), /^white/);
+  assert.match(A.thumb, /^white/);
+  assert.match(book.gearThumb(to.looks[0].bike), /^dark/);
+  assert.equal(refreshPictures(book, [s]), false);
+  assert.equal(refreshPictures(book, []), false); // sessions deleted: what is there stays
 });
 
 test('a ride of two people taken for one is divided by the moved pictures', () => {

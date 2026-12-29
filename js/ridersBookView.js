@@ -4,7 +4,7 @@
 // only; the rules are in riders.js and riderProfile.js.
 import { store } from './recorder.js';
 import { riderSeen } from './history.js';
-import { syncRides } from './riders.js';
+import { syncRides, refreshPictures } from './riders.js';
 import { renderEditor, backOf, picture, lastText, isDefaultName, h } from './riderEditor.js';
 import { renderClubList, renderAddClub } from './riderProfileView.js';
 import { clubSuggestions, gearLabel } from './riderProfile.js';
@@ -50,11 +50,12 @@ export async function renderRidersBook() {
   render();
 }
 
-/** Rides follow the pictures: saved sessions whose riders' pictures went to someone else. */
+/** What follows when pictures went to someone else: the saved rides they came from, then the pictures shown for riders, kits and bikes. */
 function followMoves() {
   let n = 0;
   for (const s of sessions) if (syncRides(s.riders, ctx.book(), s.id)) { ctx.saveSession(s); n++; }
   if (n) seen = riderSeen(sessions);
+  if (refreshPictures(ctx.book(), sessions)) ctx.saved();
 }
 
 function go(v) {
@@ -97,7 +98,7 @@ function render() {
     set view(v) { view = v; },
     go, redraw: render,
     // Drawn in place: a switch or a tick must not jump to the top.
-    done: (changed, v = view) => { if (changed) { ctx.saved(); followMoves(); } const same = v === view || (v?.page === view?.page && v?.id === view?.id && v?.gear === view?.gear); if (same) { show(v); render(); } else go(v); },
+    done: (changed, v = view) => { if (changed) { ctx.saved(); if (sessions.length) followMoves(); } const same = v === view || (v?.page === view?.page && v?.id === view?.id && v?.gear === view?.gear); if (same) { show(v); render(); } else go(v); },
     arm: ctx.arm,
     title: (t) => { els.rbTitle.textContent = t; els.rbTitle.closest('.page-head').hidden = !t; },
     openSession: ctx.openSession,

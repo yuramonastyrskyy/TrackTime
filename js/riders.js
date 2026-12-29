@@ -1462,7 +1462,7 @@ export function bookToJSON(book, maxSamples = Infinity) {
   book.tidyGear();
   const few = (xs) => (xs.length <= maxSamples ? xs : Array.from({ length: maxSamples }, (_, k) => xs[Math.floor((k + 0.5) * xs.length / maxSamples)]));
   return {
-    v: 1, nextId: book.nextId, fv: book.fv, ...(book.aliases && Object.keys(book.aliases).length ? { aliases: book.aliases } : {}),
+    v: 1, wv: 2, nextId: book.nextId, fv: book.fv, ...(book.aliases && Object.keys(book.aliases).length ? { aliases: book.aliases } : {}),
     centre: book.centre && { col: Array.from(book.centre.col, r3), emb: book.centre.emb ? Array.from(book.centre.emb, r3) : null, n: book.centre.n },
     days: book.days, nextGear: book.nextGear, gear: Object.values(book.gear), ...(book.apart.size ? { apart: [...book.apart].filter((k) => k.split('|').every((id) => book.gear[id])) } : {}),
     riders: book.riders.map((r) => ({
@@ -1486,7 +1486,8 @@ export function bookFromJSON(o, tuning = RIDER_TUNING) {
   b.nextGear = Math.max(Number(o.nextGear) || 1, ...Object.keys(b.gear).map((id) => Number(id.slice(1)) + 1 || 1));
   b.days = Number(o.days) || 0;
   if (Array.isArray(o.apart)) b.apart = new Set(o.apart.map(String));
-  const sample = (s) => ({ col: unpack(s.col), emb: unpack(s.emb), sure: !!s.sure, ...(s.wheel === null || typeof s.wheel === 'number' ? { wheel: s.wheel } : {}), ...(s.from ? { from: String(s.from) } : {}) });
+  // wv 1 looked for moved pictures under the wrong rider and noted "no wheels": those are measured again.
+  const sample = (s) => ({ col: unpack(s.col), emb: unpack(s.emb), sure: !!s.sure, ...((s.wheel === null && o.wv === 2) || typeof s.wheel === 'number' ? { wheel: s.wheel } : {}), ...(s.from ? { from: String(s.from) } : {}) });
   // Books kept before looks (one list of samples per rider) become one look each.
   const looksOf = (r) => (Array.isArray(r.looks) ? r.looks : [{ samples: r.samples }])
     .filter((l) => Array.isArray(l?.samples) && l.samples.length)
@@ -1564,6 +1565,39 @@ export function lookPictures(book, id, sessions) {
     for (const p of pics) days.add(new Date(p.at).toDateString());
     return { pics, days: [...days].map((d) => Date.parse(d)).sort((a, b) => a - b), missing: l.samples.length - pics.length };
   });
+}
+
+/**
+ * The pictures of kits, bikes and riders are of them: a look whose picture
+ * went to someone else (or to another kit) takes the most typical of its own,
+ * and a rider's main picture that is someone else now is replaced too. After
+ * syncRides. Pictures no saved session has are left. Returns true when
+ * something changed.
+ */
+export function refreshPictures(book, sessions) {
+  if (!book?.centre) return false;
+  const al = book.aliases || {};
+  const to = (x) => { let n = 0; while (al[x] && n++ < 20) x = al[x]; return x; };
+  const whose = new Map(); // picture -> rider in the saved sessions
+  for (const s of sessions || []) for (const lap of Object.values(s.riders?.laps || {})) for (const o of lap.order || []) if (o.thumb) whose.set(o.thumb, to(o.id));
+  let changed = false;
+  for (const r of book.riders) {
+    const pics = lookPictures(book, r.id, sessions);
+    r.looks.forEach((l, i) => {
+      const own = pics[i].pics;
+      if (own.some((p) => p.thumb === l.thumb)) return;
+      const like = (p) => dot(book.vec(l.samples[p.sample]), book.lookCentroid(l));
+      const best = own.length ? own.reduce((a, b) => (like(b) > like(a) ? b : a)).thumb : whose.has(l.thumb) && whose.get(l.thumb) !== r.id ? null : l.thumb;
+      if ((best || null) === (l.thumb || null)) return;
+      if (best) l.thumb = best; else delete l.thumb;
+      changed = true;
+    });
+    if (r.thumb && whose.has(r.thumb) && whose.get(r.thumb) !== r.id) {
+      r.thumb = [...r.looks].reverse().find((l) => l.thumb)?.thumb || null;
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 /**
