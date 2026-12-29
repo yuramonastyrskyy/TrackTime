@@ -4,7 +4,7 @@
 // who led). DOM only; the rules are in js/history.js (Node-tested).
 import { store, sessionFiles, formatBytes, shareOrDownload } from './recorder.js';
 import { formatLap } from './detector.js';
-import { t } from './i18n.js';
+import { t, dateLocale } from './i18n.js';
 import { unsureLeaders, checksOf } from './riders.js';
 import { leaderOf } from './ridersView.js';
 import { picture, sessionRiders, riderList } from './riderEditor.js';
@@ -30,10 +30,10 @@ const when = (t) => {
   const d = new Date(t), now = new Date();
   const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const hm = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const hm = d.toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
   if (day === today) return `Today, ${hm}`;
   if (day === today - 86400_000) return `Yesterday, ${hm}`;
-  return `${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${hm}`;
+  return `${d.toLocaleDateString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${hm}`;
 };
 const startOf = (s) => s.startedAt ?? s.createdAt;
 const nameOf = (s) => s.workout?.def?.name || s.plan?.name || 'Free riding';

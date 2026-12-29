@@ -1,7 +1,7 @@
 // Coach remote, the coach's phone: connect / remembered phones / live remote.
 // What it shows comes from the tripod phone's state messages (js/remote.js);
 // the workout block and lap colours are worked out here with the same engine.
-import { shown } from './i18n.js';
+import { shown, dateLocale } from './i18n.js';
 import { RemoteClient } from './remote.js';
 import { cleanCode, hostNow } from './remoteProto.js';
 import { unrollWorkout } from './workout.js';
@@ -30,7 +30,7 @@ function h(tag, cls, text) { const x = document.createElement(tag); if (cls) x.c
 const ago = (t) => {
   if (!t) return '';
   const d = new Date(t);
-  return d.toDateString() === new Date().toDateString() ? `today ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return d.toDateString() === new Date().toDateString() ? `today ${d.toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' })}` : d.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' });
 };
 
 /**

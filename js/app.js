@@ -4,7 +4,7 @@ import {
 } from './detector.js';
 import { SecondTeam, leadCrossings, secondLaps, SECOND, teamsBehind, teamsSpanMs } from './secondTeam.js';
 import { Announcer } from './speech.js';
-import { initI18n, t, shown, onLangChange, langSetting, setLangSetting, speechLang, currentLang, LANGS } from './i18n.js';
+import { initI18n, t, shown, onLangChange, langSetting, setLangSetting, speechLang, dateLocale, currentLang, LANGS } from './i18n.js';
 import { GLSampler } from './glsampler.js';
 import { buildStripLine, unionBox, readStripRGBA, StripBuffer, PF, buildBandLine, bandText, bandCols } from './photofinish.js';
 import { PhotoFinishViewer } from './finishView.js';
@@ -26,7 +26,7 @@ import { initLists, openRecordings, resetSendBtn, formatDuration, changedSinceSe
 import { initSessions, openSessions, openSessionReview, refreshReview } from './sessionsView.js';
 import { initRidersBook, renderRidersBook, openRiderPage } from './ridersBookView.js';
 import { nativeApi, NativeCamera, exposureText, openInAppLink, RIDERS_MIN, MODELS_MIN, base64Bytes } from './nativeCamera.js';
-import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved, wheelsToMeasure } from './riders.js';
+import { RiderRun, RiderBook, bookFromJSON, bookToJSON, syncSaved, syncRides, wheelsToMeasure } from './riders.js';
 import { wheelFill } from './wheels.js';
 import { RidersView, leaderOf } from './ridersView.js';
 import { RemoteHost } from './remote.js';
@@ -1116,7 +1116,7 @@ function renderRemoteSheet() {
     lbl.className = 'lbl';
     const b = document.createElement('b'); b.textContent = r.name;
     const sm = document.createElement('small');
-    sm.textContent = host.isPresent(r.id) ? 'Connected now' : r.last ? `Last connected ${new Date(r.last).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not connected yet';
+    sm.textContent = host.isPresent(r.id) ? 'Connected now' : r.last ? `Last connected ${new Date(r.last).toLocaleString(dateLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not connected yet';
     lbl.append(b, sm);
     row.append(lbl);
     if (host.isPresent(r.id)) { const p = document.createElement('span'); p.className = 'rc-on'; p.textContent = 'Live'; row.append(p); }
@@ -3162,7 +3162,7 @@ els.clearBtn.addEventListener('click', () => {
 });
 els.copyBtn.addEventListener('click', async () => {
   const dec = settings.decimals;
-  const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const date = new Date().toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
   const text = [t(`TrackTime, ${date}`), ...counter.laps.map((l) => t(`Lap ${l.lap}: ${formatLap(l.ms, dec)}`))].join('\n');
   try {
     await navigator.clipboard.writeText(text);
@@ -3349,7 +3349,7 @@ async function measureKeptRiders() {
   const book = riderBook;
   if (session || !book.riders.some((r) => r.looks.some((l) => l.samples.some((s) => s.wheel === undefined)))) return;
   let list;
-  try { list = await store.listTimings(); } catch { return; }
+  try { list = (await store.listTimings()).map(syncRiders); } catch { return; }
   const done = await measureWheels(wheelsToMeasure(book, list).map((x) => [x.sample, x.thumb]), () => !!session || book !== riderBook);
   if (book !== riderBook) return;
   for (const r of book.riders) for (const l of r.looks) l.centroid = null;
@@ -3389,9 +3389,12 @@ function attachRiders(s) {
   saveRiderBook();
 }
 
-/** Names (and merges) from the Riders book into a saved session; kept when they changed. */
+/** Names, merges and moved pictures from the Riders book into a saved session; kept when they changed. */
 function syncRiders(s) {
-  if (s?.riders && syncSaved(s.riders, riderBook)) persistSession(s);
+  if (!s?.riders) return s;
+  const named = syncSaved(s.riders, riderBook), moved = syncRides(s.riders, riderBook, s.id);
+  if (moved) s.editedAt = Date.now(); // a sent session says it changed since
+  if (named || moved) persistSession(s);
   return s;
 }
 

@@ -882,6 +882,8 @@ export default {
   'Known riders': 'Відомі гонщики',
   'Kits and bikes that more than one rider uses': 'Форма й велосипеди, якими користується кілька гонщиків',
   'Last seen {}': 'Востаннє: {}',
+  'today': 'сьогодні',
+  'yesterday': 'вчора',
   'Riding here since {}': 'Їздить тут з {}',
   'Laps led': 'Вів кіл',
   'Laps led per session': 'Скільки кіл вів за заїзд',
