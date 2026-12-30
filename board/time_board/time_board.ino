@@ -35,7 +35,7 @@
 #include <Update.h>
 
 // Firmware version: bump with every change (TrackTime compares it).
-#define FW_VERSION 4
+#define FW_VERSION 5
 
 // ---- wiring (same as the tests) ----
 const int CLK_PIN = 16;  // RX2  (33 if you wired D33)
@@ -159,6 +159,7 @@ const char *shortTime(char *buf) {
 
 int dimPct = 100;      // drawTime brightness, % (the dimmed waiting screen)
 const int BAR_W = 3;   // riding-line bar on the right edge
+const int LEFT_MARGIN = 4; // empty columns on the left: a stretched (Bluetooth glitch) first digit stays readable
 
 void drawTime(const char *msg) {
   panel->fillScreen(0);
@@ -173,7 +174,7 @@ void drawTime(const char *msg) {
   if (bar) { line = bar[1]; *bar = 0; }
   const char *s = buf;
   if (SHORT_TIME) s = shortTime(buf);
-  const int AREA = line ? 64 - BAR_W - 2 : 64;
+  const int AREA = 64 - LEFT_MARGIN - (line ? BAR_W + 2 : 0);
   if (line) panel->fillRect(64 - BAR_W, 0, BAR_W, 32, dim565(colorFor(line), dimPct));
   // Pick the widest digits that fit (22 px max). Short texts ("0.9", "--")
   // get wide gaps so the digits read apart from far away.
@@ -188,7 +189,7 @@ void drawTime(const char *msg) {
     if (n > 1) total += (n - 1) * GAP;
     if (total <= AREA) break;
   }
-  int x = (AREA - total) / 2;
+  int x = LEFT_MARGIN + (AREA - total) / 2;
   for (const char *p = s; *p; p++) {
     char ch = *p;
     int cw = charWidth(ch, w, t);
