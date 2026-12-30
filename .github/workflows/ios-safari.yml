@@ -1,11 +1,16 @@
-# Opens TrackTime in real iPhone Safari on the iOS Simulator (free Macs for
-# public repositories): layout, buttons, the board steps, a pretend board and
-# lap timing on a made-up clip. See test/ios/ios-safari.mjs. The simulator has
-# no Bluetooth or camera, so a real iPhone still has to check those.
-# The screenshots are in the run's artifact "ios-shots".
+# TrackTime in Safari: layout, buttons, the board steps, a pretend board and
+# lap timing on a made-up clip (test/ios/ios-safari.mjs). Every pull request
+# that touches the page: Safari's engine on Linux, 2 minutes. After a merge, or
+# by hand: real iPhone Safari on the iOS Simulator; not on pull requests, because
+# GitHub is often out of Macs and then the check fails without having run.
+# Neither has Bluetooth or a camera: those need a real iPhone.
+# Screenshots: the run's artifacts "engine-shots" and "ios-shots".
 name: iPhone Safari
 on:
   pull_request:
+    paths: ['index.html', 'styles.css', 'js/**', 'test/ios/**', '.github/workflows/ios-safari.yml']
+  push:
+    branches: [main]
     paths: ['index.html', 'styles.css', 'js/**', 'test/ios/**', '.github/workflows/ios-safari.yml']
   workflow_dispatch:
 permissions:
@@ -33,27 +38,18 @@ jobs:
           retention-days: 3
   safari:
     name: iPhone simulator
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 35
+    if: github.event_name != 'pull_request'
+    runs-on: macos-26 # not -intel: 5 to 7 fps there, too slow to time laps
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Allow Safari to be driven
         run: sudo safaridriver --enable
       - name: TrackTime in Safari
-        run: node test/ios/ios-safari.mjs ios-shots --only=timing
+        run: node test/ios/ios-safari.mjs ios-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-shots-${{ matrix.mac }}
+          name: ios-shots
           path: ios-shots
           retention-days: 3
-      - name: Small pictures in the log (temporary)
-        if: always()
-        run: |
-          mkdir small
-          for f in ios-shots/*.png; do sips -s format jpeg -s formatOptions 50 --resampleWidth 330 "$f" --out "small/$(basename "$f" .png).jpg" >/dev/null; done
-          tar cz small | base64 | tr -d '\n' | fold -w 4000 | sed 's/^/PIC /'

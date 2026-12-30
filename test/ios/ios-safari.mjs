@@ -6,9 +6,10 @@
 //   node test/ios/ios-safari.mjs [shots-dir] --local   the same steps in Chromium (Playwright), to
 //                                                      check this script; it proves nothing about Safari
 //   xvfb-run -a node test/ios/ios-safari.mjs [shots-dir] --webkit
-//                                                      in WebKitGTK, Safari's engine on Linux ; with
+//                                                      in WebKitGTK, Safari's engine on Linux; with
 //                                                      FEATURES=-GetBoundingClientRectZoomed it measures
 //                                                      zoomed elements like Safari 26.2
+//   --only=timing                                      only the parts with that in their name
 //   IOS_DEVICE="iPhone 17 Pro"                         which simulator
 //
 // The simulator has no Bluetooth, camera or App Store: the board is a stand-in
@@ -298,7 +299,7 @@ try {
     // From the page and in one go: on a slow Mac the clip has played on by now, and a tap takes seconds.
     await d.js(() => { document.getElementById('demoRestart').click(); document.getElementById('startBtn').click(); });
     const progress = () => d.js(() => { const v = document.querySelector('video'); return JSON.stringify({ at: +v.currentTime.toFixed(1), paused: v.paused, seeking: v.seeking, ready: v.readyState, ...__frames, fps: document.getElementById('fps')?.textContent, state: document.querySelector('.status')?.textContent.trim().slice(0, 30), errors: __errs }); });
-    for (let k = 0; k < 6; k++) { await sleep(1500); console.log(`     ${await progress()}`); }
+    for (let k = 0; k < 2; k++) { await sleep(1500); console.log(`     ${await progress()}`); }
     await until('lap 1 is timed', async () => (await d.js(() => document.querySelectorAll('#laps li[data-lap]').length)) >= 1, 45000);
     console.log(`     ${await progress()}`);
     await screen('camera-timing');
