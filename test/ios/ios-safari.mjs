@@ -290,7 +290,8 @@ try {
     await screen('camera-settings', 'dialog#settings');
     await d.tap('dialog#settings .back, dialog#settings [value=cancel], dialog#settings .sheet-foot button');
     await until('Settings closes', async () => !(await visible('dialog#settings')));
-    await d.tap('#startBtn');
+    // From the page and in one go: on a slow Mac the clip has played on by now, and a tap takes seconds.
+    await d.js(() => { document.getElementById('demoRestart').click(); document.getElementById('startBtn').click(); });
     await until('lap 1 is timed', async () => (await d.js(() => document.querySelectorAll('#laps li[data-lap]').length)) >= 1, 45000);
     await screen('camera-timing');
     await until('lap 2 is timed', async () => (await d.js(() => document.querySelectorAll('#laps li[data-lap]').length)) >= 2, 30000);
