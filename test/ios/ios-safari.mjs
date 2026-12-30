@@ -38,7 +38,7 @@ window.__errs = [];
 window.__frames = { asked: 0, given: 0 };
 const rvfc = HTMLVideoElement.prototype.requestVideoFrameCallback;
 if (rvfc) HTMLVideoElement.prototype.requestVideoFrameCallback = function (f) { __frames.asked++; return rvfc.call(this, (...a) => { __frames.given++; f(...a); }); };
-addEventListener('error', (e) => __errs.push((e.message && `${e.message} ${(e.error?.stack || '').split('\\n').slice(0, 5).join(' < ')}`) || 'could not load ' + (e.target.src || e.target.href)), true);
+addEventListener('error', (e) => __errs.push(e.message ? e.message + ' ' + String(e.error && e.error.stack || '').split(/\\n/).slice(0, 5).join(' < ') : 'could not load ' + (e.target.src || e.target.href)), true);
 addEventListener('unhandledrejection', (e) => __errs.push('rejected: ' + (e.reason && e.reason.message || e.reason)));
 // Boxes in on-screen pixels: Safari 26.2 leaves the CSS zoom out (js/screenRect.js does this for the app).
 window.__box = (el) => {
