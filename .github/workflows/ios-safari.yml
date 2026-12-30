@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-26-intel]
+        mac: [macos-26, macos-26-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 35
     steps:

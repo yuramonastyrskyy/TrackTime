@@ -201,7 +201,7 @@ try {
   d = gtk ? await webkitGtk() : local ? await chromium() : await safari();
   const visible = (sel) => d.js((s) => !!document.querySelector(s)?.checkVisibility(), sel);
   const text = (sel) => d.js((s) => document.querySelector(s)?.textContent.trim() ?? '', sel);
-  const until = async (what, f, ms = 8000) => {
+  const until = async (what, f, ms = local || gtk ? 8000 : 60000) => {
     const end = Date.now() + ms;
     while (Date.now() < end) { if (await f()) return true; await sleep(250); }
     check(false, what, 'waited too long');
@@ -215,7 +215,7 @@ try {
     check(!bad.length, `${name}: layout`, bad.join('; '));
   };
   const only = args.find((a) => a.startsWith('--only='))?.slice(7); // --only=timing: that part alone
-  const step = async (what, f) => { if (only && !what.includes(only)) return; try { await f(); } catch (e) { check(false, what, e.message.split('\n')[0]); await d.shot(`fail-${what.replace(/\W+/g, '-')}`).catch(() => {}); } };
+  const step = async (what, f) => { if (only && !what.includes(only)) return; try { await f(); } catch (e) { check(false, what, e.message.split('\n')[0]); console.log(`     page errors: ${await d.js(() => window.__errs.join('; ')).catch(() => '?')}`); await d.shot(`fail-${what.replace(/\W+/g, '-')}`).catch(() => {}); } };
   const errors = async (where) => { const e = await d.js(() => window.__errs); check(!e.length, `${where}: no page errors`, e.join('; ')); };
   const site = `http://localhost:${PORT}/preview/`;
   const open = async (url) => { await d.go(url); await until(`${url} opens`, () => visible('#hub')); await sleep(300); };
@@ -298,7 +298,7 @@ try {
     // From the page and in one go: on a slow Mac the clip has played on by now, and a tap takes seconds.
     await d.js(() => { document.getElementById('demoRestart').click(); document.getElementById('startBtn').click(); });
     const progress = () => d.js(() => { const v = document.querySelector('video'); return JSON.stringify({ at: +v.currentTime.toFixed(1), paused: v.paused, seeking: v.seeking, ready: v.readyState, ...__frames, fps: document.getElementById('fps')?.textContent, state: document.querySelector('.status')?.textContent.trim().slice(0, 30), errors: __errs }); });
-    for (let k = 0; k < 4; k++) { await sleep(1500); console.log(`     ${await progress()}`); }
+    for (let k = 0; k < 6; k++) { await sleep(1500); console.log(`     ${await progress()}`); }
     await until('lap 1 is timed', async () => (await d.js(() => document.querySelectorAll('#laps li[data-lap]').length)) >= 1, 45000);
     console.log(`     ${await progress()}`);
     await screen('camera-timing');
