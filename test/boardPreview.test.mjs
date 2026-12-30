@@ -16,12 +16,13 @@ test('"g|23.8|b": green 3.8, blue bar on the right, link dot bottom-left', () =>
   const f = timeFrame('g|23.8|b');
   assert.equal(at(f, 62, 10), BOARD_RGB.b, 'bar');
   assert.equal(at(f, 0, 31), 'rgb(0,0,255)', 'link dot moves left with a bar');
-  // "3.8": 22 px digits, 5 px gaps = 59 px, the whole area left of the bar
-  assert.equal(at(f, 0, 1), BOARD_RGB.g, 'top of the 3');
-  assert.equal(at(f, 0, 10), null, 'a 3 has no top-left stroke');
-  assert.equal(at(f, 27, 28), BOARD_RGB.g, 'the dot');
-  assert.equal(at(f, 32, 10), null, 'gap after the dot');
-  assert.equal(at(f, 37, 10), BOARD_RGB.g, 'left stroke of the 8');
+  // "3.8": 4 empty columns on the left, then 20 px digits, 5 px gaps = 55 px, left of the bar
+  assert.equal(at(f, 3, 1), null, 'left margin');
+  assert.equal(at(f, 4, 1), BOARD_RGB.g, 'top of the 3');
+  assert.equal(at(f, 4, 10), null, 'a 3 has no top-left stroke');
+  assert.equal(at(f, 29, 28), BOARD_RGB.g, 'the dot');
+  assert.equal(at(f, 34, 10), null, 'gap after the dot');
+  assert.equal(at(f, 39, 10), BOARD_RGB.g, 'left stroke of the 8');
 });
 
 test('no colour: amber; no bar: link dot bottom-right', () => {

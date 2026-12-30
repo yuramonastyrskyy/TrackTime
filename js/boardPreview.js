@@ -17,7 +17,7 @@ const LINK_DOT = 'rgb(0,0,255)';
 
 // 7-segment bits as in the firmware: a top, b top-right, c bottom-right, d bottom, e bottom-left, f top-left, g middle.
 const SEG = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
-const TOP = 1, H = 30, BAR_W = 3;
+const TOP = 1, H = 30, BAR_W = 3, LEFT_MARGIN = 4;
 
 const charWidth = (ch, w, t) => (/[0-9-]/.test(ch) ? w : ch === '.' || ch === ':' ? t : 0);
 
@@ -62,7 +62,7 @@ export function timeFrame(msg, { connected = true, short = true } = {}) {
   if (bar >= 0) { line = s[bar + 1] || ''; s = s.slice(0, bar); }
   s = s.slice(0, 15);
   if (short) s = shortTime(s);
-  const area = line ? BOARD_W - BAR_W - 2 : BOARD_W;
+  const area = BOARD_W - LEFT_MARGIN - (line ? BAR_W + 2 : 0);
   if (line) rect(f, BOARD_W - BAR_W, 0, BAR_W, BOARD_H, colour(line));
   const chars = [...s].filter((ch) => charWidth(ch, 1, 1));
   const n = chars.length;
@@ -73,7 +73,7 @@ export function timeFrame(msg, { connected = true, short = true } = {}) {
     total = chars.reduce((sum, ch) => sum + charWidth(ch, w, t), 0) + (n > 1 ? (n - 1) * gap : 0);
     if (total <= area) break;
   }
-  let x = Math.trunc((area - total) / 2);
+  let x = LEFT_MARGIN + Math.trunc((area - total) / 2);
   for (const ch of chars) {
     const cw = charWidth(ch, w, t);
     if (/[0-9]/.test(ch)) digit(f, x, SEG[ch.charCodeAt(0) - 48], w, t, c);
