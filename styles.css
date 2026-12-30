@@ -105,7 +105,8 @@ html, body { height: 100%; margin: 0; }
 }
 .tt [hidden] { display: none !important; }
 .tt button, .tt input, .tt select { font: inherit; color: inherit; }
-.tt button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+/* Not selectable: on an iPhone a finger held on a button would pick out its text instead. */
+.tt button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .tt .num { font-variant-numeric: tabular-nums lining-nums; }
 .tt .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tt button:focus-visible, .tt input:focus-visible, .tt a:focus-visible { outline: 3px solid var(--tt-blue); outline-offset: 2px; }
@@ -385,20 +386,22 @@ html.native-cam .tt video { display: none; }
 /* ---------- sheets: Settings / Sessions / Recordings (native <dialog>) ---------- */
 .tt dialog.sheet {
   position: fixed; inset: auto 0 0 0; margin: 0 auto;
-  /* Zoomed (see --tt-ui-scale): sizes from the viewport are divided back out. */
-  width: calc(100vw / var(--tt-ui-scale)); max-width: calc(560px / var(--tt-ui-scale)); max-height: calc((100dvh - 44px) / var(--tt-ui-scale));
+  /* Zoomed (see --tt-ui-scale): px are divided back out. Sizes from the screen are
+     in %, not vw/dvh: Safari doesn't zoom those, so dividing made the sheet too big. */
+  width: 100%; max-width: calc(560px / var(--tt-ui-scale)); max-height: calc(100% - 44px / var(--tt-ui-scale));
   padding: 0; border: 0; border-top: 1px solid var(--tt-border); border-radius: 22px 22px 0 0;
   background: var(--tt-bg); color: var(--tt-text); overflow: hidden;
 }
 .tt dialog.sheet[open] { display: flex; flex-direction: column; }
 .tt dialog.sheet::backdrop { background: rgba(5, 11, 17, .82); }
-.tt .sheet-form { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
+/* flex: 1 1 auto, not 1: in Safari a 0 basis collapses a sheet that is as tall as its content. */
+.tt .sheet-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 0; }
 .tt .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--tt-surface-3); margin: 8px auto 0; flex: none; }
 .tt .sheet-head { display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 6px max(12px, var(--tt-safe-right)) 8px max(20px, var(--tt-safe-left)); border-bottom: 1px solid var(--tt-border); flex: none; }
 .tt .sheet-head h2 { flex: 1; margin: 0; font-size: var(--tt-fs-title); font-weight: 600; }
 .tt .sheet-head .back { width: var(--tt-hit-min); height: var(--tt-hit-min); margin-left: -12px; border: 0; background: transparent; border-radius: 50%; display: grid; place-items: center; }
 .tt .sheet-head .back svg { width: 24px; height: 24px; }
-.tt .sheet-body { padding: 16px var(--tt-gutter-r) 32px var(--tt-gutter-l); display: flex; flex-direction: column; gap: 24px; overflow-y: auto; overscroll-behavior: contain; flex: 1; min-height: 0; }
+.tt .sheet-body { padding: 16px var(--tt-gutter-r) 32px var(--tt-gutter-l); display: flex; flex-direction: column; gap: 24px; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; }
 .tt .sheet-intro { margin: 0; font-size: 15px; color: var(--tt-text-2); }
 .tt .group { display: flex; flex-direction: column; gap: 8px; }
 .tt .group-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px; font-size: 15px; font-weight: 500; color: var(--tt-text-2); }
@@ -565,7 +568,7 @@ html.native-cam .tt video { display: none; }
 .tt .xing.picking { border-color: var(--tt-blue); border-style: solid; }
 /* Riders sheet pages (js/ridersView.js): list rows, rider page, lap page, pickers. */
 .tt #ridersTitle small { font-size: 16px; font-weight: 600; color: var(--tt-text-2); }
-.tt dialog#riders.sheet[open] { height: calc(88dvh / var(--tt-ui-scale)); }
+.tt dialog#riders.sheet[open] { height: 88%; }
 .tt .rider-body { display: flex; flex-direction: column; gap: 8px; }
 .tt .rider-body .group-h { margin: 8px 0 0; }
 .tt .rrow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--tt-surface-1); border: 0; border-radius: 12px; padding: 8px 12px 8px 8px; color: var(--tt-text); font: inherit; }
@@ -756,7 +759,7 @@ html.native-cam .tt video { display: none; }
 .tt .wk-block.rest { background: transparent; border-style: dashed; }
 .tt .wk-bh { display: flex; align-items: center; gap: 8px; }
 .tt .wk-bh b { flex: 1; font-size: 16px; }
-.tt .wk-grip { flex: none; width: 28px; height: 36px; display: grid; place-items: center; color: var(--tt-text-3); font-size: 18px; touch-action: none; cursor: grab; user-select: none; }
+.tt .wk-grip { flex: none; width: 28px; height: 36px; display: grid; place-items: center; color: var(--tt-text-3); font-size: 18px; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
 .tt .wk-x { flex: none; width: 40px; height: 40px; border: 0; border-radius: 12px; background: transparent; color: var(--tt-text-2); font-size: 24px; }
 .tt .wk-lbl { display: block; font-size: 14px; font-weight: 600; color: var(--tt-text-2); margin-bottom: 4px; }
 .tt .wk-num { display: inline-flex; align-items: baseline; gap: 4px; padding: 0 12px; min-height: 44px; border-radius: 12px; background: var(--tt-surface-2); cursor: text; }
@@ -949,10 +952,11 @@ html.native-cam .tt video { display: none; }
 .tt .hub-tile:nth-child(2n) { align-items: flex-end; text-align: right; }
 .tt .hub-tile:nth-child(n+3) { justify-content: flex-end; }
 .tt .hub-tile:active { background: var(--tt-surface-2); }
-.tt .hub-ic { width: 50px; height: 50px; border-radius: 15px; background: var(--tt-surface-2); display: grid; place-items: center; color: var(--tt-text-2); flex: none; }
-.tt .hub-ic svg { width: 28px; height: 28px; }
-.tt .hub-tile b { margin-top: 4px; font-size: 22px; font-weight: 600; }
-.tt .hub-tile small { font-size: 16px; color: var(--tt-text-2); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Smaller on a short screen (iPhone Safari), so the button in the middle covers no text. */
+.tt .hub-ic { width: clamp(34px, 11.6cqmin, 50px); height: clamp(34px, 11.6cqmin, 50px); border-radius: 15px; background: var(--tt-surface-2); display: grid; place-items: center; color: var(--tt-text-2); flex: none; }
+.tt .hub-ic svg { width: 56%; height: 56%; }
+.tt .hub-tile b { margin-top: clamp(0px, 1cqmin, 4px); font-size: clamp(18px, 5.1cqmin, 22px); font-weight: 600; }
+.tt .hub-tile small { font-size: clamp(14px, 3.7cqmin, 16px); color: var(--tt-text-2); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Only the colour changes: the general .warn box (padding, background) would make the tile taller and move the rows. */
 .tt .hub-tile small.warn { display: block; padding: 0; border-radius: 0; background: none; color: var(--tt-amber); }
 /* The velodrome: the logo's blue and red lines as the track, the white bar as the finish line. */
@@ -1112,7 +1116,7 @@ html.native-cam .tt video { display: none; }
 .tt .note.left { text-align: left; }
 
 /* Settings as a page of its own from the hub (non-modal) */
-.tt dialog.sheet.page { inset: 0; z-index: 31; max-height: none; height: calc(100dvh / var(--tt-ui-scale)); max-width: calc(560px / var(--tt-ui-scale)); border: 0; border-radius: 0; }
+.tt dialog.sheet.page { inset: 0; z-index: 31; max-height: none; height: 100%; max-width: calc(560px / var(--tt-ui-scale)); border: 0; border-radius: 0; }
 .tt dialog.sheet.page .grab, .tt dialog.sheet.page .sheet-foot { display: none; }
 .tt dialog.sheet.page .sheet-head { border-bottom: 0; padding-top: calc(var(--tt-safe-top) + 8px); }
 .tt dialog.sheet.page .sheet-head h2 { font-size: 32px; }
