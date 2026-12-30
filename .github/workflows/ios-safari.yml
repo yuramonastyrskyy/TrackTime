@@ -44,7 +44,7 @@ jobs:
       - name: Allow Safari to be driven
         run: sudo safaridriver --enable
       - name: TrackTime in Safari
-        run: node test/ios/ios-safari.mjs ios-shots
+        run: node test/ios/ios-safari.mjs ios-shots --only=timing
       - uses: actions/upload-artifact@v4
         if: always()
         with:

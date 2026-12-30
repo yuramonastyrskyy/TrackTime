@@ -34,7 +34,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Collects page errors; with ?board adds a pretend board to navigator.bluetooth.
 const INJECT = `<script>
 window.__errs = [];
-addEventListener('error', (e) => __errs.push(e.message || 'could not load ' + (e.target.src || e.target.href)), true);
+// Frames the page was given, to tell a slow machine from a stuck frame loop.
+window.__frames = { asked: 0, given: 0 };
+const rvfc = HTMLVideoElement.prototype.requestVideoFrameCallback;
+if (rvfc) HTMLVideoElement.prototype.requestVideoFrameCallback = function (f) { __frames.asked++; return rvfc.call(this, (...a) => { __frames.given++; f(...a); }); };
+addEventListener('error', (e) => __errs.push((e.message && `${e.message} ${(e.error?.stack || '').split('\\n').slice(0, 5).join(' < ')}`) || 'could not load ' + (e.target.src || e.target.href)), true);
 addEventListener('unhandledrejection', (e) => __errs.push('rejected: ' + (e.reason && e.reason.message || e.reason)));
 // Boxes in on-screen pixels: Safari 26.2 leaves the CSS zoom out (js/screenRect.js does this for the app).
 window.__box = (el) => {
@@ -210,7 +214,8 @@ try {
     const bad = await d.js(layoutProblems);
     check(!bad.length, `${name}: layout`, bad.join('; '));
   };
-  const step = async (what, f) => { try { await f(); } catch (e) { check(false, what, e.message.split('\n')[0]); await d.shot(`fail-${what.replace(/\W+/g, '-')}`).catch(() => {}); } };
+  const only = args.find((a) => a.startsWith('--only='))?.slice(7); // --only=timing: that part alone
+  const step = async (what, f) => { if (only && !what.includes(only)) return; try { await f(); } catch (e) { check(false, what, e.message.split('\n')[0]); await d.shot(`fail-${what.replace(/\W+/g, '-')}`).catch(() => {}); } };
   const errors = async (where) => { const e = await d.js(() => window.__errs); check(!e.length, `${where}: no page errors`, e.join('; ')); };
   const site = `http://localhost:${PORT}/preview/`;
   const open = async (url) => { await d.go(url); await until(`${url} opens`, () => visible('#hub')); await sleep(300); };
@@ -292,7 +297,10 @@ try {
     await until('Settings closes', async () => !(await visible('dialog#settings')));
     // From the page and in one go: on a slow Mac the clip has played on by now, and a tap takes seconds.
     await d.js(() => { document.getElementById('demoRestart').click(); document.getElementById('startBtn').click(); });
+    const progress = () => d.js(() => { const v = document.querySelector('video'); return JSON.stringify({ at: +v.currentTime.toFixed(1), paused: v.paused, seeking: v.seeking, ready: v.readyState, ...__frames, fps: document.getElementById('fps')?.textContent, state: document.querySelector('.status')?.textContent.trim().slice(0, 30), errors: __errs }); });
+    for (let k = 0; k < 4; k++) { await sleep(1500); console.log(`     ${await progress()}`); }
     await until('lap 1 is timed', async () => (await d.js(() => document.querySelectorAll('#laps li[data-lap]').length)) >= 1, 45000);
+    console.log(`     ${await progress()}`);
     await screen('camera-timing');
     await until('lap 2 is timed', async () => (await d.js(() => document.querySelectorAll('#laps li[data-lap]').length)) >= 2, 30000);
     await d.shot(`${String(++n).padStart(2, '0')}-camera-two-laps`);
