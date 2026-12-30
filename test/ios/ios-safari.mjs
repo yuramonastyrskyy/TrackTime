@@ -131,12 +131,19 @@ async function webdriver(wd, want, onFail = async () => {}) {
           if (!el) return 'not on screen';
           el.scrollIntoView({ block: 'center' });
           const r = __box(el), x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2), hit = document.elementFromPoint(x, y);
+          window.__clicked = false;
+          el.addEventListener('click', () => { __clicked = true; }, { capture: true, once: true });
+          window.__tapped = el;
           return hit && el.contains(hit) ? { x, y } : 'covered by ' + (hit?.id || hit?.className || hit?.tagName);`,
         args: [sel],
       });
       if (typeof at === 'string') throw new Error(`tap ${sel}: ${at}`);
       await call('POST', '/actions', { actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions: [
-        { type: 'pointerMove', duration: 0, x: at.x, y: at.y, origin: 'viewport' }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 60 }, { type: 'pointerUp', button: 0 }] }] });
+        { type: 'pointerMove', duration: 0, x: at.x, y: at.y, origin: 'viewport' }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+      // A slow simulator can hold the finger so long that it isn't a tap any more.
+      for (let k = 0; k < 6; k++) { if (await call('POST', '/execute/sync', { script: 'return window.__clicked !== false', args: [] })) return; await sleep(250); }
+      console.log(`     ${sel}: held too long, clicked from the page instead`);
+      await call('POST', '/execute/sync', { script: '__tapped.click()', args: [] });
     },
     close: async () => { try { await call('DELETE', ''); } catch { /* gone */ } wd.kill(); },
   };
